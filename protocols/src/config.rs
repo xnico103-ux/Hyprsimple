@@ -1,0 +1,497 @@
+//! Schéma de configuration TOML, partagé par le cœur, l'interface et le fond d'écran.
+//!
+//! Un fichier par composant dans `~/.config/hyprsimple/` :
+//! `core.toml`, `wallpaper.toml`, `theme.toml`, `hyprland.toml`, `bar.toml`.
+//! Chaque fichier est chargé et validé indépendamment : un fichier cassé ne
+//! touche jamais les autres composants.
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// Tout fichier de configuration sait se valider et se (dé)sérialiser.
+pub trait Component: Sized + Default + Serialize + for<'de> Deserialize<'de> {
+    /// Nom du fichier sans extension (`wallpaper` → `wallpaper.toml`).
+    const FILE: &'static str;
+    fn validate(&self) -> Result<(), String>;
+
+    fn parse(text: &str) -> Result<Self, String> {
+        let v: Self = toml::from_str(text).map_err(|e| format!("{}.toml: {e}", Self::FILE))?;
+        v.validate().map_err(|e| format!("{}.toml: {e}", Self::FILE))?;
+        Ok(v)
+    }
+    fn render(&self) -> Result<String, String> {
+        toml::to_string_pretty(self).map_err(|e| e.to_string())
+    }
+    /// Fichier absent → valeurs par défaut. Fichier invalide → erreur.
+    fn load_from(dir: &Path) -> Result<Self, String> {
+        match std::fs::read_to_string(dir.join(format!("{}.toml", Self::FILE))) {
+            Ok(t) => Self::parse(&t),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(format!("{}.toml: {e}", Self::FILE)),
+        }
+    }
+    fn load() -> Result<Self, String> {
+        Self::load_from(&config_dir())
+    }
+}
+
+/// `$XDG_CONFIG_HOME/hyprsimple` ou `~/.config/hyprsimple`.
+pub fn config_dir() -> PathBuf {
+    if let Ok(x) = std::env::var("XDG_CONFIG_HOME") {
+        if !x.is_empty() {
+            return PathBuf::from(x).join("hyprsimple");
+        }
+    }
+    PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config/hyprsimple")
+}
+
+pub fn is_hex_color(s: &str) -> bool {
+    let b = s.as_bytes();
+    matches!(b.len(), 7 | 9) && b[0] == b'#' && b[1..].iter().all(u8::is_ascii_hexdigit)
+}
+
+// ───────────────────────── core.toml ─────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CoreCfg {
+    /// Profil actif (dossier `profiles/<nom>/`), vide = configuration racine.
+    pub profile: String,
+    /// Nombre de sauvegardes conservées par fichier.
+    pub backups_kept: usize,
+    /// Widgets lancés automatiquement (nom du binaire sans préfixe `hyprsimple-widget-`).
+    pub widgets: Vec<String>,
+}
+impl Default for CoreCfg {
+    fn default() -> Self {
+        Self { profile: String::new(), backups_kept: 10, widgets: vec![] }
+    }
+}
+impl Component for CoreCfg {
+    const FILE: &'static str = "core";
+    fn validate(&self) -> Result<(), String> {
+        if !(1..=100).contains(&self.backups_kept) {
+            return Err("backups_kept doit être entre 1 et 100".into());
+        }
+        if !self.profile.is_empty() && !is_name(&self.profile) {
+            return Err("profile: nom invalide (a-z, 0-9, - et _)".into());
+        }
+        for w in &self.widgets {
+            if !is_name(w) {
+                return Err(format!("widgets: nom invalide « {w} »"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Nom sûr utilisable comme nom de fichier ou de binaire.
+pub fn is_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 48
+        && s.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'_')
+}
+
+// ───────────────────────── wallpaper.toml ─────────────────────────
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// Déduit de l'extension : png/jpg → image, webp → image (animée si besoin),
+    /// mp4/webm/mkv → vidéo, glsl/frag → shader.
+    #[default]
+    Auto,
+    Image,
+    Video,
+    Shader,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fit {
+    #[default]
+    Fill,
+    Contain,
+    Stretch,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Source {
+    pub path: Option<String>,
+    pub kind: Kind,
+    pub fit: Fit,
+    /// Cadence maximale (animations, shaders, vidéos). 1..=240.
+    pub fps: u32,
+}
+impl Default for Source {
+    fn default() -> Self {
+        Self { path: None, kind: Kind::Auto, fit: Fit::Fill, fps: 30 }
+    }
+}
+impl Source {
+    pub fn resolved_kind(&self) -> Option<Kind> {
+        let path = self.path.as_deref()?;
+        if self.kind != Kind::Auto {
+            return Some(self.kind);
+        }
+        let ext = Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
+        Some(match ext.as_str() {
+            "mp4" | "webm" | "mkv" | "mov" => Kind::Video,
+            "glsl" | "frag" => Kind::Shader,
+            _ => Kind::Image,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WallpaperCfg {
+    #[serde(flatten)]
+    pub default: Source,
+    /// Remplacements par écran (clé = nom de sortie Wayland, ex. `DP-1`).
+    pub outputs: BTreeMap<String, Source>,
+    pub pause_on_fullscreen: bool,
+    pub pause_when_screen_off: bool,
+    /// Décodage matériel (VA-API) quand disponible.
+    pub hw_decode: bool,
+}
+impl Default for WallpaperCfg {
+    fn default() -> Self {
+        Self {
+            default: Source::default(),
+            outputs: BTreeMap::new(),
+            pause_on_fullscreen: true,
+            pause_when_screen_off: true,
+            hw_decode: true,
+        }
+    }
+}
+impl WallpaperCfg {
+    /// Source effective pour un écran.
+    pub fn for_output(&self, name: &str) -> &Source {
+        self.outputs.get(name).unwrap_or(&self.default)
+    }
+}
+impl Component for WallpaperCfg {
+    const FILE: &'static str = "wallpaper";
+    fn validate(&self) -> Result<(), String> {
+        for (n, s) in std::iter::once(("défaut", &self.default))
+            .chain(self.outputs.iter().map(|(k, v)| (k.as_str(), v)))
+        {
+            if !(1..=240).contains(&s.fps) {
+                return Err(format!("{n}: fps doit être entre 1 et 240"));
+            }
+            if s.path.as_deref().is_some_and(str::is_empty) {
+                return Err(format!("{n}: path vide"));
+            }
+        }
+        Ok(())
+    }
+}
+
+// ───────────────────────── theme.toml ─────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ThemeCfg {
+    pub name: String,
+    pub background: String,
+    pub foreground: String,
+    pub accent: String,
+    pub border_inactive: String,
+    /// Opacité des fenêtres inactives et de la barre, 0.0..=1.0.
+    pub opacity: f32,
+    /// Rayon des coins en pixels.
+    pub rounding: u32,
+    pub border_size: u32,
+    pub gaps_in: u32,
+    pub gaps_out: u32,
+    pub blur: bool,
+    pub font: String,
+}
+impl Default for ThemeCfg {
+    fn default() -> Self {
+        Self {
+            name: "nuit".into(),
+            background: "#11111b".into(),
+            foreground: "#cdd6f4".into(),
+            accent: "#89b4fa".into(),
+            border_inactive: "#45475a".into(),
+            opacity: 0.95,
+            rounding: 10,
+            border_size: 2,
+            gaps_in: 4,
+            gaps_out: 8,
+            blur: false,
+            font: "Sans".into(),
+        }
+    }
+}
+impl Component for ThemeCfg {
+    const FILE: &'static str = "theme";
+    fn validate(&self) -> Result<(), String> {
+        for (n, c) in [
+            ("background", &self.background),
+            ("foreground", &self.foreground),
+            ("accent", &self.accent),
+            ("border_inactive", &self.border_inactive),
+        ] {
+            if !is_hex_color(c) {
+                return Err(format!("{n}: couleur #RRGGBB ou #RRGGBBAA attendue"));
+            }
+        }
+        if !(0.0..=1.0).contains(&self.opacity) {
+            return Err("opacity doit être entre 0 et 1".into());
+        }
+        if self.rounding > 64 || self.border_size > 16 || self.gaps_in > 64 || self.gaps_out > 128 {
+            return Err("rounding ≤ 64, border_size ≤ 16, gaps_in ≤ 64, gaps_out ≤ 128".into());
+        }
+        if self.font.is_empty() || self.font.contains(['"', '\\', '\n']) {
+            return Err("font invalide".into());
+        }
+        Ok(())
+    }
+}
+
+// ───────────────────────── hyprland.toml ─────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Monitor {
+    /// Nom de sortie (`DP-1`) ou vide pour le repli (`""` = tous les autres).
+    pub name: String,
+    /// `préféré`, ou `1920x1080@144`.
+    #[serde(default = "d_mode")]
+    pub mode: String,
+    /// `auto` ou `1920x0`.
+    #[serde(default = "d_pos")]
+    pub position: String,
+    #[serde(default = "d_scale")]
+    pub scale: f32,
+    #[serde(default)]
+    pub disabled: bool,
+}
+fn d_mode() -> String { "preferred".into() }
+fn d_pos() -> String { "auto".into() }
+fn d_scale() -> f32 { 1.0 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bind {
+    /// Ex. `SUPER`, `SUPER SHIFT`, ou vide.
+    #[serde(default)]
+    pub mods: String,
+    pub key: String,
+    pub action: BindAction,
+    /// Commande à lancer (`exec`), numéro d'espace (`workspace`, `move_to_workspace`).
+    #[serde(default)]
+    pub arg: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BindAction {
+    Exec,
+    Close,
+    Fullscreen,
+    Float,
+    Workspace,
+    MoveToWorkspace,
+    Exit,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Animations {
+    pub enabled: bool,
+    /// Durée de base en dixièmes de seconde (Hyprland), 1..=50.
+    pub speed: u32,
+}
+impl Default for Animations {
+    fn default() -> Self {
+        Self { enabled: true, speed: 4 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HyprlandCfg {
+    pub monitors: Vec<Monitor>,
+    pub binds: Vec<Bind>,
+    pub animations: Animations,
+    pub terminal: String,
+    pub launcher: String,
+    pub layout: String,
+}
+impl Default for HyprlandCfg {
+    fn default() -> Self {
+        let b = |mods: &str, key: &str, action, arg: &str| Bind {
+            mods: mods.into(),
+            key: key.into(),
+            action,
+            arg: arg.into(),
+        };
+        let mut binds = vec![
+            b("SUPER", "Return", BindAction::Exec, "$terminal"),
+            b("SUPER", "D", BindAction::Exec, "$launcher"),
+            b("SUPER", "Q", BindAction::Close, ""),
+            b("SUPER", "F", BindAction::Fullscreen, ""),
+            b("SUPER", "V", BindAction::Float, ""),
+            b("SUPER SHIFT", "E", BindAction::Exit, ""),
+        ];
+        for i in 1..=9 {
+            let k = i.to_string();
+            binds.push(b("SUPER", &k, BindAction::Workspace, &k));
+            binds.push(b("SUPER SHIFT", &k, BindAction::MoveToWorkspace, &k));
+        }
+        Self {
+            monitors: vec![],
+            binds,
+            animations: Animations::default(),
+            terminal: "foot".into(),
+            launcher: "fuzzel".into(),
+            layout: "dwindle".into(),
+        }
+    }
+}
+impl Component for HyprlandCfg {
+    const FILE: &'static str = "hyprland";
+    fn validate(&self) -> Result<(), String> {
+        if !(1..=50).contains(&self.animations.speed) {
+            return Err("animations.speed doit être entre 1 et 50".into());
+        }
+        if !matches!(self.layout.as_str(), "dwindle" | "master") {
+            return Err("layout: dwindle ou master".into());
+        }
+        // Les chaînes finissent dans un fichier Lua : pas de caractères qui sortent d'un littéral.
+        let safe = |s: &str| !s.contains(['"', '\\', '\n', '\r', '\0']);
+        for (n, s) in [("terminal", &self.terminal), ("launcher", &self.launcher)] {
+            if s.is_empty() || !safe(s) {
+                return Err(format!("{n}: vide ou caractère interdit"));
+            }
+        }
+        for m in &self.monitors {
+            if !safe(&m.name) || !safe(&m.mode) || !safe(&m.position) {
+                return Err("monitors: caractère interdit".into());
+            }
+            if !(0.25..=4.0).contains(&m.scale) {
+                return Err(format!("monitors {}: scale entre 0.25 et 4", m.name));
+            }
+        }
+        for b in &self.binds {
+            if b.key.is_empty() || !safe(&b.key) || !safe(&b.mods) || !safe(&b.arg) {
+                return Err(format!("bind {}: vide ou caractère interdit", b.key));
+            }
+            let needs_arg = matches!(
+                b.action,
+                BindAction::Exec | BindAction::Workspace | BindAction::MoveToWorkspace
+            );
+            if needs_arg && b.arg.is_empty() {
+                return Err(format!("bind {}: arg requis", b.key));
+            }
+        }
+        Ok(())
+    }
+}
+
+// ───────────────────────── bar.toml ─────────────────────────
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BarPosition {
+    #[default]
+    Top,
+    Bottom,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BarCfg {
+    pub enabled: bool,
+    pub position: BarPosition,
+    pub height: u32,
+    /// Modules Ironbar natifs (`workspaces`, `clock`, `tray`, `volume`…) ou `widget:<nom>`
+    /// pour un widget Hyprsimple.
+    pub left: Vec<String>,
+    pub center: Vec<String>,
+    pub right: Vec<String>,
+}
+impl Default for BarCfg {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            position: BarPosition::Top,
+            height: 32,
+            left: vec!["workspaces".into()],
+            center: vec!["clock".into()],
+            right: vec!["tray".into()],
+        }
+    }
+}
+impl Component for BarCfg {
+    const FILE: &'static str = "bar";
+    fn validate(&self) -> Result<(), String> {
+        if !(16..=96).contains(&self.height) {
+            return Err("height doit être entre 16 et 96".into());
+        }
+        for m in self.left.iter().chain(&self.center).chain(&self.right) {
+            let name = m.strip_prefix("widget:").unwrap_or(m);
+            if !is_name(name) {
+                return Err(format!("module invalide « {m} »"));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_valid() {
+        CoreCfg::default().validate().unwrap();
+        WallpaperCfg::default().validate().unwrap();
+        ThemeCfg::default().validate().unwrap();
+        HyprlandCfg::default().validate().unwrap();
+        BarCfg::default().validate().unwrap();
+    }
+
+    #[test]
+    fn defaults_roundtrip_through_toml() {
+        let t = ThemeCfg::default();
+        assert_eq!(ThemeCfg::parse(&t.render().unwrap()).unwrap(), t);
+        let h = HyprlandCfg::default();
+        assert_eq!(HyprlandCfg::parse(&h.render().unwrap()).unwrap(), h);
+        let w = WallpaperCfg::default();
+        assert_eq!(WallpaperCfg::parse(&w.render().unwrap()).unwrap(), w);
+    }
+
+    #[test]
+    fn rejects_unknown_keys_and_bad_values() {
+        assert!(ThemeCfg::parse("couleur = 1").is_err());
+        assert!(ThemeCfg::parse("accent = 'rouge'").is_err());
+        assert!(WallpaperCfg::parse("fps = 0").is_err());
+        assert!(HyprlandCfg::parse("terminal = 'a\"b'").is_err());
+        assert!(BarCfg::parse("height = 3").is_err());
+    }
+
+    #[test]
+    fn wallpaper_per_output_and_kind() {
+        let c = WallpaperCfg::parse(
+            "path = '/a/b.png'\n[outputs.DP-1]\npath = '/a/v.mp4'\nfps = 60",
+        )
+        .unwrap();
+        assert_eq!(c.for_output("HDMI-A-1").resolved_kind(), Some(Kind::Image));
+        assert_eq!(c.for_output("DP-1").resolved_kind(), Some(Kind::Video));
+        assert_eq!(c.for_output("DP-1").fps, 60);
+        assert_eq!(Source::default().resolved_kind(), None);
+    }
+
+    #[test]
+    fn missing_file_gives_defaults() {
+        let d = std::env::temp_dir().join("hs-nonexistent-cfg-dir");
+        assert_eq!(ThemeCfg::load_from(&d).unwrap(), ThemeCfg::default());
+    }
+}
