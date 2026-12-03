@@ -81,6 +81,7 @@ struct App {
     qh: QueueHandle<App>,
     handle: LoopHandle<'static, App>,
     egl: Egl,
+    dmabuf: Option<egl::DmabufImporter>,
     gl: Option<glow::Context>,
     renderer: Option<Renderer>,
     cfg: WallpaperCfg,
@@ -181,6 +182,14 @@ impl App {
             }
         }
         self.gl = Some(gl);
+        self.dmabuf = self
+            .egl
+            .dmabuf_importer()
+            .filter(|_| self.renderer.as_ref().is_some_and(|r| r.has_external()));
+        eprintln!(
+            "DMA-BUF zéro-copie: {}",
+            if self.dmabuf.is_some() { "disponible" } else { "indisponible" }
+        );
     }
 
     fn draw(&mut self, i: usize, now: Instant) {
@@ -197,6 +206,7 @@ impl App {
         let env = Env {
             wake: Some(self.wake.clone()),
             hw_decode: hw,
+            dmabuf: self.dmabuf,
         };
         let (gl, r) = (self.gl.as_ref().unwrap(), self.renderer.as_ref().unwrap());
         let paused = self.paused;
@@ -558,6 +568,7 @@ fn main() {
         qh,
         handle,
         egl,
+        dmabuf: None,
         gl: None,
         renderer: None,
         cfg,

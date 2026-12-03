@@ -1,16 +1,19 @@
-//! Vidéo via GStreamer : `uridecodebin ! videoconvert ! RGBA ! appsink`.
+//! Vidéo via GStreamer, deux chemins :
 //!
-//! Décodage matériel : `uridecodebin` choisit lui-même un décodeur VA-API (plugin `va`,
-//! éléments `va*dec`) s'il existe et que `hw_decode` est vrai ; sinon on baisse leur rang à
-//! « aucun » et c'est le décodage logiciel (libav) qui sert.
+//! * **DMA-BUF zéro-copie** (préféré) : `uridecodebin ! vapostproc ! video/x-raw(memory:DMABuf)`.
+//!   Le décodeur VA-API écrit dans un tampon GPU ; on l'importe tel quel en `EGLImage`
+//!   (`EGL_EXT_image_dma_buf_import`) attachée à une texture `GL_TEXTURE_EXTERNAL_OES`.
+//!   Aucune copie CPU, le pilote fait YUV→RGB.
+//! * **Logiciel** (repli) : `videoconvert ! RGBA ! appsink`, copie CPU puis `glTexSubImage2D`.
 //!
-//! ⚠ Limite connue : les images décodées sont **copiées** en mémoire système puis envoyées en
-//! texture GL. Le zéro-copie DMA-BUF (`EGL_EXT_image_dma_buf_import` + `GL_OES_EGL_image`)
-//! n'est PAS implémenté : c'est l'étape suivante.
+//! Le repli est automatique : plugin `va`/`vapostproc` absent, `hw_decode = false`, extensions EGL
+//! manquantes, preroll en échec, ou import refusé par le pilote (format/modificateur).
+use crate::egl::{DmabufImporter, Plane, TEXTURE_EXTERNAL_OES};
 use crate::render::{self, Renderer};
 use crate::source::{Content, Env};
 use glow::HasContext;
 use gstreamer as gst;
+use gstreamer_allocators::DmaBufMemory;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 use gstreamer_video as gst_video;
@@ -18,6 +21,7 @@ use gstreamer_video::prelude::*;
 use protocols::config::Fit;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use smithay_client_toolkit::reexports::calloop::ping::Ping;
 use std::time::Instant;
 
 #[derive(Default)]
@@ -25,12 +29,22 @@ struct Shared {
     sample: Mutex<Option<gst::Sample>>,
     new_frame: AtomicBool,
     eos: AtomicBool,
+    /// Erreur GStreamer sur le bus (déclenche le repli logiciel en mode DMA-BUF).
+    failed: AtomicBool,
 }
 
 pub struct VideoContent {
     pipeline: gst::Pipeline,
     shared: Arc<Shared>,
+    /// Texture 2D (chemin logiciel).
     tex: glow::Texture,
+    /// Texture externe (chemin DMA-BUF) ; `Some` seulement tant que ce chemin est actif.
+    ext_tex: Option<glow::Texture>,
+    importer: Option<DmabufImporter>,
+    /// Image DMA-BUF affichée : le tampon doit vivre tant que la texture l'utilise.
+    held: Option<gst::Sample>,
+    uri: String,
+    wake: Option<Ping>,
     size: (u32, u32),
     has_frame: bool,
     paused: bool,
@@ -56,66 +70,141 @@ fn apply_hw_policy(hw: bool) {
     }
 }
 
+/// Construit le pipeline ; `dmabuf` choisit le chemin zéro-copie.
+fn build_pipeline(
+    uri: &str,
+    dmabuf: bool,
+    shared: &Arc<Shared>,
+    wake: &Option<Ping>,
+) -> Result<gst::Pipeline, String> {
+    let desc = if dmabuf {
+        "uridecodebin name=src caps=video/x-raw(ANY) ! vapostproc ! \
+         video/x-raw(memory:DMABuf) ! appsink name=sink drop=true max-buffers=2 sync=true"
+    } else {
+        "uridecodebin name=src caps=video/x-raw ! videoconvert ! \
+         video/x-raw,format=RGBA ! appsink name=sink drop=true max-buffers=1 sync=true"
+    };
+    let pipeline = gst::parse::launch(desc)
+        .map_err(|e| e.to_string())?
+        .downcast::<gst::Pipeline>()
+        .map_err(|_| "pipeline inattendu".to_string())?;
+    pipeline
+        .by_name("src")
+        .ok_or("uridecodebin absent")?
+        .set_property("uri", uri);
+    let sink = pipeline
+        .by_name("sink")
+        .and_then(|e| e.downcast::<gst_app::AppSink>().ok())
+        .ok_or("appsink absent")?;
+
+    let (s2, w2) = (shared.clone(), wake.clone());
+    sink.set_callbacks(
+        gst_app::AppSinkCallbacks::builder()
+            .new_sample(move |sink| {
+                if let Ok(sample) = sink.pull_sample() {
+                    *s2.sample.lock().unwrap() = Some(sample);
+                    s2.new_frame.store(true, Ordering::Release);
+                    if let Some(w) = &w2 {
+                        w.ping();
+                    }
+                }
+                Ok(gst::FlowSuccess::Ok)
+            })
+            .build(),
+    );
+
+    let (s3, w3) = (shared.clone(), wake.clone());
+    pipeline
+        .bus()
+        .ok_or("pas de bus")?
+        .set_sync_handler(move |_, msg| {
+            match msg.view() {
+                gst::MessageView::Eos(_) => {
+                    s3.eos.store(true, Ordering::Release);
+                    if let Some(w) = &w3 {
+                        w.ping();
+                    }
+                }
+                gst::MessageView::Error(e) => {
+                    s3.failed.store(true, Ordering::Release);
+                    eprintln!("vidéo: {} ({:?})", e.error(), e.debug());
+                    if let Some(w) = &w3 {
+                        w.ping();
+                    }
+                }
+                _ => {}
+            }
+            gst::BusSyncReply::Drop
+        });
+    Ok(pipeline)
+}
+
+/// Texture externe : mêmes paramètres que la 2D, cible `GL_TEXTURE_EXTERNAL_OES`.
+fn new_external_texture(gl: &glow::Context) -> Result<glow::Texture, String> {
+    unsafe {
+        let t = gl.create_texture()?;
+        gl.bind_texture(TEXTURE_EXTERNAL_OES, Some(t));
+        for (p, v) in [
+            (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+            (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+            (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+            (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+        ] {
+            gl.tex_parameter_i32(TEXTURE_EXTERNAL_OES, p, v as i32);
+        }
+        Ok(t)
+    }
+}
+
+/// Le chemin DMA-BUF est-il envisageable sur cette machine ?
+fn dmabuf_possible(env: &Env) -> bool {
+    env.hw_decode
+        && env.dmabuf.is_some()
+        && gst::ElementFactory::find("vapostproc").is_some()
+}
+
 impl VideoContent {
     pub fn new(gl: &glow::Context, path: &str, env: &Env) -> Result<Self, String> {
         gst::init().map_err(|e| e.to_string())?;
         apply_hw_policy(env.hw_decode);
         let abs = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
-        let uri = gst::glib::filename_to_uri(&abs, None).map_err(|e| e.to_string())?;
+        let uri = gst::glib::filename_to_uri(&abs, None)
+            .map_err(|e| e.to_string())?
+            .to_string();
 
-        let pipeline = gst::parse::launch(
-            "uridecodebin name=src caps=video/x-raw ! videoconvert ! \
-             video/x-raw,format=RGBA ! appsink name=sink drop=true max-buffers=1 sync=true",
-        )
-        .map_err(|e| e.to_string())?
-        .downcast::<gst::Pipeline>()
-        .map_err(|_| "pipeline inattendu".to_string())?;
-        pipeline
-            .by_name("src")
-            .ok_or("uridecodebin absent")?
-            .set_property("uri", uri.as_str());
-        let sink = pipeline
-            .by_name("sink")
-            .and_then(|e| e.downcast::<gst_app::AppSink>().ok())
-            .ok_or("appsink absent")?;
-
-        let shared = Arc::new(Shared::default());
-        let (s2, wake) = (shared.clone(), env.wake.clone());
-        sink.set_callbacks(
-            gst_app::AppSinkCallbacks::builder()
-                .new_sample(move |sink| {
-                    if let Ok(sample) = sink.pull_sample() {
-                        *s2.sample.lock().unwrap() = Some(sample);
-                        s2.new_frame.store(true, Ordering::Release);
-                        if let Some(w) = &wake {
-                            w.ping();
-                        }
-                    }
-                    Ok(gst::FlowSuccess::Ok)
-                })
-                .build(),
-        );
-
-        let (s3, wake) = (shared.clone(), env.wake.clone());
-        pipeline
-            .bus()
-            .ok_or("pas de bus")?
-            .set_sync_handler(move |_, msg| {
-                match msg.view() {
-                    gst::MessageView::Eos(_) => {
-                        s3.eos.store(true, Ordering::Release);
-                        if let Some(w) = &wake {
-                            w.ping();
-                        }
-                    }
-                    gst::MessageView::Error(e) => {
-                        eprintln!("vidéo: {} ({:?})", e.error(), e.debug())
-                    }
-                    _ => {}
+        let mut shared = Arc::new(Shared::default());
+        let mut pipeline = None;
+        let mut importer = None;
+        if dmabuf_possible(env) {
+            // On préroule en pause : si le pipeline DMA-BUF ne se négocie pas, repli logiciel.
+            match build_pipeline(&uri, true, &shared, &env.wake).and_then(|p| {
+                p.set_state(gst::State::Paused).map_err(|e| e.to_string())?;
+                let (res, _, _) = p.state(gst::ClockTime::from_seconds(4));
+                if res.is_err() || shared.failed.load(Ordering::Acquire) {
+                    let _ = p.set_state(gst::State::Null);
+                    return Err("préroll DMA-BUF impossible".to_string());
                 }
-                gst::BusSyncReply::Drop
-            });
-
+                Ok(p)
+            }) {
+                Ok(p) => {
+                    eprintln!("vidéo: chemin DMA-BUF zéro-copie actif");
+                    pipeline = Some(p);
+                    importer = env.dmabuf;
+                }
+                Err(e) => {
+                    eprintln!("vidéo: DMA-BUF indisponible ({e}), repli logiciel");
+                    shared = Arc::new(Shared::default());
+                }
+            }
+        }
+        let pipeline = match pipeline {
+            Some(p) => p,
+            None => {
+                let p = build_pipeline(&uri, false, &shared, &env.wake)?;
+                p.set_state(gst::State::Paused).map_err(|e| e.to_string())?;
+                p
+            }
+        };
         pipeline
             .set_state(gst::State::Playing)
             .map_err(|e| e.to_string())?;
@@ -123,20 +212,102 @@ impl VideoContent {
             pipeline,
             shared,
             tex: render::new_texture(gl)?,
+            ext_tex: if importer.is_some() {
+                Some(new_external_texture(gl)?)
+            } else {
+                None
+            },
+            importer,
+            held: None,
+            uri,
+            wake: env.wake.clone(),
             size: (0, 0),
             has_frame: false,
             paused: false,
         })
     }
 
+    /// Abandonne le chemin DMA-BUF : nouveau pipeline logiciel (reprise au début).
+    fn fall_back_to_software(&mut self, gl: &glow::Context, why: &str) {
+        eprintln!("vidéo: {why} — repli sur le décodage logiciel");
+        let _ = self.pipeline.set_state(gst::State::Null);
+        if let Some(t) = self.ext_tex.take() {
+            unsafe { gl.delete_texture(t) };
+        }
+        self.importer = None;
+        self.held = None;
+        self.has_frame = false;
+        self.shared = Arc::new(Shared::default());
+        match build_pipeline(&self.uri, false, &self.shared, &self.wake) {
+            Ok(p) => {
+                let _ = p.set_state(if self.paused {
+                    gst::State::Paused
+                } else {
+                    gst::State::Playing
+                });
+                self.pipeline = p;
+            }
+            Err(e) => eprintln!("vidéo: repli impossible: {e}"),
+        }
+    }
+
+    /// Import zéro-copie de la dernière image ; garde l'échantillon vivant tant qu'il s'affiche.
+    fn import_dmabuf(&mut self, gl: &glow::Context, sample: gst::Sample) -> Result<(), String> {
+        let (Some(imp), Some(tex)) = (self.importer, self.ext_tex) else {
+            return Err("import indisponible".into());
+        };
+        let (buf, caps) = (
+            sample.buffer().ok_or("tampon absent")?,
+            sample.caps().ok_or("caps absentes")?,
+        );
+        let info = gst_video::VideoInfoDmaDrm::from_caps(caps)
+            .map_err(|e| format!("caps DMA_DRM invalides: {e}"))?;
+        let meta = buf
+            .meta::<gst_video::VideoMeta>()
+            .ok_or("VideoMeta absente")?;
+        let (offsets, strides) = (meta.offset(), meta.stride());
+        let mut planes = Vec::new();
+        for i in 0..meta.n_planes() as usize {
+            let (range, skip) = buf
+                .find_memory(offsets[i]..offsets[i] + 1)
+                .ok_or("plan introuvable dans le tampon")?;
+            let mem = buf.peek_memory(range.start);
+            let dm = mem
+                .downcast_memory_ref::<DmaBufMemory>()
+                .ok_or("mémoire non DMA-BUF")?;
+            planes.push(Plane {
+                fd: dm.fd(),
+                offset: skip as u32,
+                pitch: strides[i] as u32,
+            });
+        }
+        let size = (info.width(), info.height());
+        unsafe { gl.bind_texture(TEXTURE_EXTERNAL_OES, Some(tex)) };
+        imp.bind_to_bound_texture(info.fourcc(), size, &planes, info.modifier())?;
+        self.size = size;
+        self.held = Some(sample);
+        self.has_frame = true;
+        Ok(())
+    }
+
     /// Envoie la dernière image décodée à la texture.
     fn upload_latest(&mut self, gl: &glow::Context) {
+        if self.shared.failed.load(Ordering::Acquire) && self.importer.is_some() {
+            self.fall_back_to_software(gl, "erreur du pipeline DMA-BUF");
+            return;
+        }
         if !self.shared.new_frame.swap(false, Ordering::AcqRel) {
             return;
         }
         let Some(sample) = self.shared.sample.lock().unwrap().take() else {
             return;
         };
+        if self.importer.is_some() {
+            if let Err(e) = self.import_dmabuf(gl, sample) {
+                self.fall_back_to_software(gl, &e);
+            }
+            return;
+        }
         let (Some(buf), Some(caps)) = (sample.buffer(), sample.caps()) else {
             return;
         };
@@ -170,7 +341,10 @@ impl Content for VideoContent {
     fn draw(&mut self, gl: &glow::Context, r: &Renderer, view: (u32, u32), fit: Fit, _: Instant) {
         self.upload_latest(gl);
         if self.has_frame {
-            r.draw_texture(gl, self.tex, self.size, view, fit);
+            match self.ext_tex {
+                Some(t) => r.draw_external(gl, t, self.size, view, fit),
+                None => r.draw_texture(gl, self.tex, self.size, view, fit),
+            }
         } else {
             r.clear(gl);
         }
@@ -201,6 +375,12 @@ impl Content for VideoContent {
 
     fn destroy(&mut self, gl: &glow::Context) {
         let _ = self.pipeline.set_state(gst::State::Null);
-        unsafe { gl.delete_texture(self.tex) };
+        unsafe {
+            gl.delete_texture(self.tex);
+            if let Some(t) = self.ext_tex.take() {
+                gl.delete_texture(t);
+            }
+        }
+        self.held = None;
     }
 }

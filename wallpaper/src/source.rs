@@ -27,6 +27,8 @@ pub struct Env {
     /// Réveille la boucle d'événements (vidéo : nouvelle image prête).
     pub wake: Option<smithay_client_toolkit::reexports::calloop::ping::Ping>,
     pub hw_decode: bool,
+    /// Import DMA-BUF zéro-copie, si le pilote EGL le permet.
+    pub dmabuf: Option<crate::egl::DmabufImporter>,
 }
 
 /// Construit la source ; toute erreur donne un fond uni (jamais de panique).

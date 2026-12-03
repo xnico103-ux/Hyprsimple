@@ -63,6 +63,12 @@ const FRAG_TEX: &str = "precision mediump float;
 uniform sampler2D tex;
 varying vec2 uv;
 void main() { gl_FragColor = vec4(texture2D(tex, uv).rgb, 1.0); }";
+/// Variante « texture externe » : le pilote convertit lui-même le YUV d'un EGLImage DMA-BUF.
+const FRAG_EXT: &str = "#extension GL_OES_EGL_image_external : require
+precision mediump float;
+uniform samplerExternalOES tex;
+varying vec2 uv;
+void main() { gl_FragColor = vec4(texture2D(tex, uv).rgb, 1.0); }";
 pub const VERT_FULL: &str = "attribute vec2 pos;
 void main() { gl_Position = vec4(pos, 0.0, 1.0); }";
 
@@ -109,12 +115,43 @@ pub struct Renderer {
     scale: Option<glow::UniformLocation>,
     uvr: Option<glow::UniformLocation>,
     tex: Option<glow::UniformLocation>,
+    /// Programme `samplerExternalOES` (None si GL_OES_EGL_image_external manque).
+    ext: Option<ExtProgram>,
     pub max_texture: u32,
+}
+
+struct ExtProgram {
+    prog: glow::Program,
+    scale: Option<glow::UniformLocation>,
+    uvr: Option<glow::UniformLocation>,
+    tex: Option<glow::UniformLocation>,
 }
 
 impl Renderer {
     pub fn new(gl: &glow::Context) -> Result<Self, String> {
         let prog = compile(gl, VERT_TEX, FRAG_TEX)?;
+        let has_ext = {
+            let e = gl.supported_extensions();
+            e.contains("GL_OES_EGL_image_external") && e.contains("GL_OES_EGL_image")
+        };
+        let ext = if has_ext {
+            match compile(gl, VERT_TEX, FRAG_EXT) {
+                Ok(p) => unsafe {
+                    Some(ExtProgram {
+                        scale: gl.get_uniform_location(p, "scale"),
+                        uvr: gl.get_uniform_location(p, "uvr"),
+                        tex: gl.get_uniform_location(p, "tex"),
+                        prog: p,
+                    })
+                },
+                Err(e) => {
+                    eprintln!("shader texture externe refusé ({e}) : pas de DMA-BUF");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         unsafe {
             let vbo = gl.create_buffer()?;
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
@@ -127,6 +164,7 @@ impl Renderer {
                 max_texture: gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE).max(64) as u32,
                 prog,
                 vbo,
+                ext,
             })
         }
     }
@@ -165,6 +203,35 @@ impl Renderer {
             gl.uniform_1_i32(self.tex.as_ref(), 0);
             gl.uniform_2_f32(self.scale.as_ref(), g.quad[0], g.quad[1]);
             gl.uniform_4_f32(self.uvr.as_ref(), g.uv[0], g.uv[1], g.uv[2], g.uv[3]);
+            gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
+        }
+    }
+
+    /// Vrai si l'on peut afficher une texture `GL_TEXTURE_EXTERNAL_OES`.
+    pub fn has_external(&self) -> bool {
+        self.ext.is_some()
+    }
+
+    /// Comme `draw_texture`, pour une texture externe (image DMA-BUF importée).
+    pub fn draw_external(
+        &self,
+        gl: &glow::Context,
+        tex: glow::Texture,
+        size: (u32, u32),
+        view: (u32, u32),
+        fit: Fit,
+    ) {
+        let Some(e) = &self.ext else { return };
+        let g = fit_geometry(size.0, size.1, view.0, view.1, fit);
+        self.clear(gl);
+        unsafe {
+            gl.use_program(Some(e.prog));
+            self.bind_quad(gl);
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(crate::egl::TEXTURE_EXTERNAL_OES, Some(tex));
+            gl.uniform_1_i32(e.tex.as_ref(), 0);
+            gl.uniform_2_f32(e.scale.as_ref(), g.quad[0], g.quad[1]);
+            gl.uniform_4_f32(e.uvr.as_ref(), g.uv[0], g.uv[1], g.uv[2], g.uv[3]);
             gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
         }
     }

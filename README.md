@@ -48,7 +48,7 @@ Voir `integrations/HYPRLAND.md` (ce qu'on sait d'Hyprland) et `protocols/WIDGETS
 |---|---|
 | Base Hyprland (Lua généré, systemd, Hypridle/Hyprlock) | fait, **non testé sur un vrai Hyprland** |
 | Fond d'écran : image, WebP animé, shader, MP4 (logiciel) | fait, testé sous sway headless |
-| Fond d'écran : décodage VA-API, zéro-copie DMA-BUF | **à faire / non vérifié** (pas de GPU ici) |
+| Fond d'écran : décodage VA-API + import DMA-BUF zéro-copie (repli logiciel auto) | **implémenté, testé seulement en repli logiciel** (pas de GPU ici : à valider sur du vrai matériel) |
 | Cœur, sauvegardes, rollback, profils | fait, testé |
 | Interface Slint | fait, rendu vérifié, clics non testés ; pas de sélecteur de fichier |
 | API et widgets | fait (widget clock) |

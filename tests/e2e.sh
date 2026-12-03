@@ -43,6 +43,17 @@ check "apply invalide refusé"  "! '$BIN/hyprsimple-core' apply theme <(echo 'ro
 check "rollback restaure"      "'$BIN/hyprsimple-core' rollback wallpaper"
 sleep 1.5
 check "fond rouge après rollback" "[ \"\$(px 100 200)\" = '(255, 0, 0)' ]"
+# Vidéo : sans GPU, le chemin DMA-BUF est indisponible → le repli logiciel doit afficher l'image.
+if command -v ffmpeg >/dev/null; then
+  ffmpeg -loglevel error -f lavfi -i "color=c=0x00ff00:s=320x180:r=10:d=3" -pix_fmt yuv420p "$T/v.mp4"
+  printf 'path = "%s"\nfps = 10\nhw_decode = true\n' "$T/v.mp4" > "$T/vid.toml"
+  check "apply vidéo"          "'$BIN/hyprsimple-core' apply wallpaper '$T/vid.toml'"
+  sleep 3
+  check "vidéo affichée (vert)" "[ \"\$(px 100 200)\" = '(0, 255, 0)' ] || python3 -c \"
+from PIL import Image; p=Image.open('$T/s.png').convert('RGB').getpixel((100,200)); import sys; sys.exit(0 if p[1]>200 and p[0]<60 and p[2]<60 else 1)\""
+  check "vidéo : pas de crash" "'$BIN/hyprsimple-core' status | grep -q '\"wallpaper_running\": true'"
+fi
+
 check "pause du fond"          "'$BIN/hyprsimple-core' wallpaper pause"
 
 # Résilience : tuer le fond d'écran ne gêne ni le cœur ni le widget.

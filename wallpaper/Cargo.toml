@@ -8,7 +8,7 @@ license.workspace = true
 default = ["video"]
 # Vidéo via GStreamer (VA-API quand le plugin `va` est présent). Sans cette
 # feature, le moteur compile sans aucune dépendance GStreamer.
-video = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
+video = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video", "dep:gstreamer-allocators"]
 
 [dependencies]
 protocols = { path = "../protocols" }
@@ -20,4 +20,5 @@ glow = "0.16"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 gstreamer = { version = "0.23", optional = true }
 gstreamer-app = { version = "0.23", optional = true }
-gstreamer-video = { version = "0.23", optional = true }
+gstreamer-video = { version = "0.23", optional = true, features = ["v1_24"] }
+gstreamer-allocators = { version = "0.23", optional = true }
