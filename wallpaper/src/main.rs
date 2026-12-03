@@ -1,16 +1,36 @@
-//! Fond d'écran Wayland (Layer Shell, wl_shm).
-//! Une surface par écran. Dessin uniquement quand la taille change :
-//! aucun rendu, donc aucun CPU, tant que rien ne bouge.
-use image::{imageops::FilterType, DynamicImage};
+//! Moteur de fond d'écran Wayland : layer-shell + EGL/OpenGL ES, une surface par écran.
+//!
+//! Principe : *rien ne tourne sans raison*. La boucle (calloop) dort tant qu'aucun événement
+//! n'arrive. Chaque source annonce quand elle veut être redessinée (`Content::next_due`) ;
+//! un seul timer est armé pour le plus proche de ces instants, et la cadence est bornée par
+//! `fps` ET par les frame callbacks du compositeur (surface cachée = pas de callback = pas de rendu).
+mod control;
+mod egl;
+mod render;
+mod source;
+#[cfg(feature = "video")]
+mod video;
+
+use egl::Egl;
+use protocols::config::{Component, Source, WallpaperCfg};
+use protocols::WallpaperCmd;
+use render::Renderer;
 use smithay_client_toolkit::{
-    compositor::{CompositorHandler, CompositorState},
+    compositor::{CompositorHandler, CompositorState, FrameCallbackData},
     delegate_registry,
     output::{OutputHandler, OutputState},
     reexports::{
+        calloop::{
+            channel::{self, Event as ChannelEvent},
+            ping::make_ping,
+            timer::{TimeoutAction, Timer},
+            EventLoop, LoopHandle, RegistrationToken,
+        },
+        calloop_wayland_source::WaylandSource,
         client::{
             globals::registry_queue_init,
-            protocol::{wl_output, wl_shm, wl_surface},
-            Connection, Dispatch, QueueHandle,
+            protocol::{wl_output, wl_surface},
+            Connection, Dispatch, Proxy, QueueHandle,
         },
         protocols::wp::viewporter::client::{
             wp_viewport::{self, WpViewport},
@@ -26,23 +46,30 @@ use smithay_client_toolkit::{
         },
         WaylandSurface,
     },
-    shm::{slot::SlotPool, Shm, ShmHandler},
 };
+use source::{Content, Env};
+use std::time::{Duration, Instant};
+use wayland_egl::WlEglSurface;
 
 struct Screen {
     output: wl_output::WlOutput,
     layer: LayerSurface,
     viewport: WpViewport,
-    /// Taille logique donnée par le compositeur (tient compte de l'échelle).
-    size: (u32, u32),
-    /// Dernière config dessinée : logique + tampon, pour ne rien redessiner d'inutile.
-    drawn: [u32; 4],
-}
-
-impl Drop for Screen {
-    fn drop(&mut self) {
-        self.viewport.destroy();
-    }
+    /// Fenêtre EGL ; doit être détruite après la surface EGL.
+    wl_egl: Option<WlEglSurface>,
+    egl_surface: Option<khronos_egl::Surface>,
+    /// Taille logique (compositeur) et taille native en pixels (tampon).
+    logical: (u32, u32),
+    native: (u32, u32),
+    content: Option<Box<dyn Content>>,
+    /// Source et option matérielle avec lesquelles `content` a été construit.
+    built_for: Option<(Source, bool)>,
+    fps: u32,
+    /// Il faut redessiner quoi qu'il arrive (taille, config, nouvelle source).
+    dirty: bool,
+    /// Un frame callback est en vol : le compositeur n'a pas encore affiché notre dernier rendu.
+    frame_pending: bool,
+    last_draw: Option<Instant>,
 }
 
 struct App {
@@ -50,77 +77,259 @@ struct App {
     output_state: OutputState,
     compositor: CompositorState,
     layer_shell: LayerShell,
-    shm: Shm,
     viewporter: SimpleGlobal<WpViewporter, 1>,
-    pool: SlotPool,
-    image: DynamicImage,
+    qh: QueueHandle<App>,
+    handle: LoopHandle<'static, App>,
+    egl: Egl,
+    gl: Option<glow::Context>,
+    renderer: Option<Renderer>,
+    cfg: WallpaperCfg,
+    /// Chemin passé en argument : prioritaire sur wallpaper.toml.
+    cli_path: Option<String>,
+    wake: smithay_client_toolkit::reexports::calloop::ping::Ping,
     screens: Vec<Screen>,
+    paused: bool,
+    timer: Option<RegistrationToken>,
+}
+
+fn native_size(info: &smithay_client_toolkit::output::OutputInfo) -> Option<(u32, u32)> {
+    let mode = info.modes.iter().find(|m| m.current)?;
+    let (mut w, mut h) = (mode.dimensions.0 as u32, mode.dimensions.1 as u32);
+    if matches!(
+        info.transform,
+        wl_output::Transform::_90
+            | wl_output::Transform::_270
+            | wl_output::Transform::Flipped90
+            | wl_output::Transform::Flipped270
+    ) {
+        std::mem::swap(&mut w, &mut h);
+    }
+    (w > 0 && h > 0).then_some((w, h))
+}
+
+fn load_cfg(cli_path: &Option<String>) -> WallpaperCfg {
+    if let Some(p) = cli_path {
+        let mut c = WallpaperCfg::default();
+        c.default.path = Some(p.clone());
+        return c;
+    }
+    WallpaperCfg::load().unwrap_or_else(|e| {
+        eprintln!("config ignorée, valeurs par défaut: {e}");
+        WallpaperCfg::default()
+    })
 }
 
 impl App {
-    /// Résolution réelle (en pixels) de l'écran, rotation comprise.
-    /// Le tampon est rendu à cette taille : net quelle que soit l'échelle
-    /// (fractionnaire incluse), le compositeur l'ajuste via wp_viewport.
-    fn native_size(&self, output: &wl_output::WlOutput) -> Option<(u32, u32)> {
-        let info = self.output_state.info(output)?;
-        let mode = info.modes.iter().find(|m| m.current)?;
-        let (mut w, mut h) = (mode.dimensions.0 as u32, mode.dimensions.1 as u32);
-        if matches!(
-            info.transform,
-            wl_output::Transform::_90
-                | wl_output::Transform::_270
-                | wl_output::Transform::Flipped90
-                | wl_output::Transform::Flipped270
-        ) {
-            std::mem::swap(&mut w, &mut h);
-        }
-        (w > 0 && h > 0).then_some((w, h))
+    fn output_name(&self, output: &wl_output::WlOutput) -> String {
+        self.output_state
+            .info(output)
+            .and_then(|i| i.name)
+            .unwrap_or_default()
     }
 
-    fn draw(&mut self, i: usize) {
-        let (lw, lh) = self.screens[i].size;
+    /// Ajuste fenêtre EGL, viewport et taille native à l'état courant de l'écran.
+    fn sync_geometry(&mut self, i: usize) {
+        let native_info = self
+            .output_state
+            .info(&self.screens[i].output)
+            .as_ref()
+            .and_then(native_size);
+        let s = &mut self.screens[i];
+        let (lw, lh) = s.logical;
         if lw == 0 || lh == 0 {
             return;
         }
-        let (w, h) = self
-            .native_size(&self.screens[i].output)
-            .unwrap_or((lw, lh));
-        if self.screens[i].drawn == [lw, lh, w, h] {
+        let native = native_info.unwrap_or((lw, lh));
+        match &s.wl_egl {
+            None => {
+                match WlEglSurface::new(s.layer.wl_surface().id(), native.0 as i32, native.1 as i32)
+                {
+                    Ok(w) => match self.egl.create_surface(w.ptr() as *mut _) {
+                        Ok(surf) => {
+                            s.egl_surface = Some(surf);
+                            s.wl_egl = Some(w);
+                        }
+                        Err(e) => return eprintln!("{e}"),
+                    },
+                    Err(e) => return eprintln!("wl_egl_window: {e}"),
+                }
+            }
+            Some(w) if s.native != native => w.resize(native.0 as i32, native.1 as i32, 0, 0),
+            Some(_) => {}
+        }
+        s.native = native;
+        s.viewport.set_destination(lw as i32, lh as i32);
+        s.dirty = true;
+    }
+
+    fn ensure_gl(&mut self) {
+        if self.gl.is_some() {
             return;
         }
-        let scaled = self
-            .image
-            .resize_to_fill(w, h, FilterType::Triangle)
-            .to_rgba8();
-        let Ok((buffer, canvas)) =
-            self.pool
-                .create_buffer(w as i32, h as i32, (w * 4) as i32, wl_shm::Format::Xrgb8888)
-        else {
-            eprintln!("impossible de créer le buffer");
+        let egl = &self.egl;
+        // SAFETY: le contexte EGL est courant (make_current vient de réussir).
+        let gl = unsafe {
+            glow::Context::from_loader_function_cstr(|name| {
+                egl.proc_address(&name.to_string_lossy())
+            })
+        };
+        match Renderer::new(&gl) {
+            Ok(r) => self.renderer = Some(r),
+            Err(e) => {
+                eprintln!("initialisation OpenGL ES impossible: {e}");
+                std::process::exit(1);
+            }
+        }
+        self.gl = Some(gl);
+    }
+
+    fn draw(&mut self, i: usize, now: Instant) {
+        let Some(surface) = self.screens[i].egl_surface else {
             return;
         };
-        // Xrgb8888 en little-endian : octets B, G, R, X.
-        for (dst, src) in canvas
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip(scaled.pixels())
-        {
-            dst[0] = src[2];
-            dst[1] = src[1];
-            dst[2] = src[0];
-            dst[3] = 255;
+        if let Err(e) = self.egl.make_current(surface) {
+            return eprintln!("{e}");
         }
-        let screen = &self.screens[i];
-        let layer = &screen.layer;
-        screen.viewport.set_destination(lw as i32, lh as i32);
-        layer.wl_surface().damage_buffer(0, 0, w as i32, h as i32);
-        if buffer.attach_to(layer.wl_surface()).is_err() {
-            eprintln!("impossible d'attacher le buffer");
+        self.ensure_gl();
+        let name = self.output_name(&self.screens[i].output);
+        let src = self.cfg.for_output(&name).clone();
+        let hw = self.cfg.hw_decode;
+        let env = Env {
+            wake: Some(self.wake.clone()),
+            hw_decode: hw,
+        };
+        let (gl, r) = (self.gl.as_ref().unwrap(), self.renderer.as_ref().unwrap());
+        let paused = self.paused;
+        let s = &mut self.screens[i];
+
+        if s.content.is_none() || s.built_for.as_ref() != Some(&(src.clone(), hw)) {
+            if let Some(mut old) = s.content.take() {
+                old.destroy(gl);
+            }
+            let mut c = source::load(gl, r, &src, &env);
+            if paused {
+                c.set_paused(true, now);
+            }
+            s.content = Some(c);
+            s.built_for = Some((src.clone(), hw));
+            s.fps = src.fps;
+        }
+        unsafe {
+            use glow::HasContext;
+            gl.viewport(0, 0, s.native.0 as i32, s.native.1 as i32);
+        }
+        if let Some(c) = s.content.as_mut() {
+            c.draw(gl, r, s.native, src.fit, now);
+        }
+        // Le frame callback doit être demandé AVANT le commit fait par eglSwapBuffers.
+        let wl = s.layer.wl_surface();
+        wl.frame(&self.qh, FrameCallbackData(wl.clone()));
+        s.frame_pending = true;
+        if let Err(e) = self.egl.swap(surface) {
+            eprintln!("{e}");
+            s.frame_pending = false;
+        }
+        s.dirty = false;
+        s.last_draw = Some(now);
+    }
+
+    /// Quand cet écran doit-il être redessiné ? `None` = pas avant un nouvel événement.
+    fn due_at(&mut self, i: usize, now: Instant) -> Option<Instant> {
+        let s = &mut self.screens[i];
+        if s.egl_surface.is_none() || s.frame_pending {
+            return None;
+        }
+        if s.dirty {
+            return Some(now);
+        }
+        let due = s.content.as_mut()?.next_due(now)?;
+        let interval = Duration::from_secs_f64(1.0 / f64::from(s.fps.max(1)));
+        Some(s.last_draw.map_or(due, |l| due.max(l + interval)))
+    }
+
+    /// Dessine ce qui est dû, puis arme le timer pour la prochaine échéance.
+    fn tick(&mut self) {
+        let now = Instant::now();
+        for i in 0..self.screens.len() {
+            if self.due_at(i, now).is_some_and(|d| d <= now) {
+                self.draw(i, now);
+            }
+        }
+        let now = Instant::now();
+        let next = (0..self.screens.len())
+            .filter_map(|i| self.due_at(i, now))
+            .min();
+        if let Some(t) = self.timer.take() {
+            self.handle.remove(t);
+        }
+        if let Some(at) = next {
+            self.timer = self
+                .handle
+                .insert_source(Timer::from_deadline(at), |_, _, app: &mut App| {
+                    app.timer = None;
+                    app.tick();
+                    TimeoutAction::Drop
+                })
+                .ok();
+        }
+    }
+
+    fn set_paused(&mut self, paused: bool) {
+        if self.paused == paused {
             return;
         }
-        layer.commit();
-        self.screens[i].drawn = [lw, lh, w, h];
+        self.paused = paused;
+        let now = Instant::now();
+        for s in &mut self.screens {
+            if let Some(c) = s.content.as_mut() {
+                c.set_paused(paused, now);
+            }
+        }
+        eprintln!("{}", if paused { "pause" } else { "reprise" });
+        self.tick();
+    }
+
+    fn command(&mut self, cmd: WallpaperCmd) {
+        match cmd {
+            WallpaperCmd::Pause => self.set_paused(true),
+            WallpaperCmd::Resume => self.set_paused(false),
+            WallpaperCmd::Reload => {
+                if self.cli_path.is_some() {
+                    return eprintln!("reload ignoré : chemin imposé en argument");
+                }
+                self.cfg = load_cfg(&self.cli_path);
+                for s in &mut self.screens {
+                    s.dirty = true;
+                }
+                eprintln!("configuration rechargée");
+                self.tick();
+            }
+        }
+    }
+
+    /// Libère proprement une surface (contenu GL, surface EGL, puis fenêtre wl_egl).
+    fn drop_screen(&mut self, mut s: Screen) {
+        if let Some(surf) = s.egl_surface.take() {
+            if let (Some(gl), Some(c)) = (self.gl.as_ref(), s.content.as_mut()) {
+                if self.egl.make_current(surf).is_ok() {
+                    c.destroy(gl);
+                }
+            }
+            self.egl.destroy_surface(surf);
+        }
+        drop(s.wl_egl.take());
+        s.viewport.destroy();
+    }
+
+    fn remove_where(&mut self, pred: impl Fn(&Screen) -> bool) {
+        let (gone, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut self.screens)
+            .into_iter()
+            .partition(pred);
+        self.screens = keep;
+        for s in gone {
+            self.drop_screen(s);
+        }
+        self.tick();
     }
 }
 
@@ -141,7 +350,22 @@ impl CompositorHandler for App {
         _: wl_output::Transform,
     ) {
     }
-    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
+    fn frame(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        surface: &wl_surface::WlSurface,
+        _: u32,
+    ) {
+        if let Some(s) = self
+            .screens
+            .iter_mut()
+            .find(|s| s.layer.wl_surface() == surface)
+        {
+            s.frame_pending = false;
+        }
+        self.tick();
+    }
     fn surface_enter(
         &mut self,
         _: &Connection,
@@ -188,8 +412,16 @@ impl OutputHandler for App {
             output,
             layer,
             viewport,
-            size: (0, 0),
-            drawn: [0; 4],
+            wl_egl: None,
+            egl_surface: None,
+            logical: (0, 0),
+            native: (0, 0),
+            content: None,
+            built_for: None,
+            fps: 30,
+            dirty: true,
+            frame_pending: false,
+            last_draw: None,
         });
     }
 
@@ -199,9 +431,10 @@ impl OutputHandler for App {
         _: &QueueHandle<Self>,
         output: wl_output::WlOutput,
     ) {
-        // Changement de mode ou de rotation : le tampon doit suivre.
+        // Mode, rotation ou nom changé : la géométrie et la source effective peuvent changer.
         if let Some(i) = self.screens.iter().position(|s| s.output == output) {
-            self.draw(i);
+            self.sync_geometry(i);
+            self.tick();
         }
     }
 
@@ -211,14 +444,14 @@ impl OutputHandler for App {
         _: &QueueHandle<Self>,
         output: wl_output::WlOutput,
     ) {
-        self.screens.retain(|s| s.output != output);
+        self.remove_where(|s| s.output == output);
     }
 }
 
 impl LayerShellHandler for App {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
-        self.screens
-            .retain(|s| s.layer.wl_surface() != layer.wl_surface());
+        let id = layer.wl_surface().clone();
+        self.remove_where(|s| *s.layer.wl_surface() == id);
     }
 
     fn configure(
@@ -234,15 +467,10 @@ impl LayerShellHandler for App {
             .iter()
             .position(|s| s.layer.wl_surface() == layer.wl_surface())
         {
-            self.screens[i].size = configure.new_size;
-            self.draw(i);
+            self.screens[i].logical = configure.new_size;
+            self.sync_geometry(i);
+            self.tick();
         }
-    }
-}
-
-impl ShmHandler for App {
-    fn shm_state(&mut self) -> &mut Shm {
-        &mut self.shm
     }
 }
 
@@ -277,47 +505,71 @@ impl Dispatch<WpViewport, ()> for App {
 
 smithay_client_toolkit::delegate_dispatch2!(App);
 
-fn main() {
-    let Some(path) = std::env::args().nth(1) else {
-        eprintln!("usage: hyprsimple-wallpaper <image>");
-        std::process::exit(2);
-    };
-    let image = image::open(&path).unwrap_or_else(|e| {
-        eprintln!("image illisible ({path}): {e}");
-        std::process::exit(1);
-    });
+fn fail(msg: impl std::fmt::Display) -> ! {
+    eprintln!("{msg}");
+    std::process::exit(1)
+}
 
-    let conn = Connection::connect_to_env().unwrap_or_else(|e| {
-        eprintln!("pas de session Wayland: {e}");
-        std::process::exit(1);
-    });
-    let (globals, mut queue) = registry_queue_init(&conn).expect("registre Wayland");
+fn main() {
+    let cli_path = std::env::args().nth(1);
+    let cfg = load_cfg(&cli_path);
+
+    let conn = Connection::connect_to_env()
+        .unwrap_or_else(|e| fail(format!("pas de session Wayland: {e}")));
+    let (globals, queue) =
+        registry_queue_init(&conn).unwrap_or_else(|e| fail(format!("registre Wayland: {e}")));
     let qh = queue.handle();
 
-    let compositor = CompositorState::bind(&globals, &qh).expect("wl_compositor absent");
-    let layer_shell = LayerShell::bind(&globals, &qh).expect("layer-shell absent");
-    let shm = Shm::bind(&globals, &qh).expect("wl_shm absent");
-    let viewporter =
-        SimpleGlobal::<WpViewporter, 1>::bind(&globals, &qh).expect("wp_viewporter absent");
-    let pool = SlotPool::new(4096, &shm).expect("pool shm");
+    let compositor =
+        CompositorState::bind(&globals, &qh).unwrap_or_else(|_| fail("wl_compositor absent"));
+    let layer_shell =
+        LayerShell::bind(&globals, &qh).unwrap_or_else(|_| fail("layer-shell absent"));
+    let viewporter = SimpleGlobal::<WpViewporter, 1>::bind(&globals, &qh)
+        .unwrap_or_else(|_| fail("wp_viewporter absent"));
+    let egl = Egl::new(conn.backend().display_ptr().cast()).unwrap_or_else(|e| fail(e));
+
+    let mut event_loop: EventLoop<'static, App> = EventLoop::try_new().unwrap_or_else(|e| fail(e));
+    let handle = event_loop.handle();
+    WaylandSource::new(conn.clone(), queue)
+        .insert(handle.clone())
+        .unwrap_or_else(|e| fail(e));
+
+    let (wake, wake_src) = make_ping().unwrap_or_else(|e| fail(e));
+    handle
+        .insert_source(wake_src, |_, _, app: &mut App| app.tick())
+        .unwrap_or_else(|e| fail(e.error));
+
+    let (tx, rx) = channel::channel::<WallpaperCmd>();
+    handle
+        .insert_source(rx, |ev, _, app: &mut App| {
+            if let ChannelEvent::Msg(cmd) = ev {
+                app.command(cmd);
+            }
+        })
+        .unwrap_or_else(|e| fail(e.error));
+    control::spawn(&protocols::wallpaper_socket_path(), tx).unwrap_or_else(|e| fail(e));
 
     let mut app = App {
         registry_state: RegistryState::new(&globals),
         output_state: OutputState::new(&globals, &qh),
         compositor,
         layer_shell,
-        shm,
         viewporter,
-        pool,
-        image,
+        qh,
+        handle,
+        egl,
+        gl: None,
+        renderer: None,
+        cfg,
+        cli_path,
+        wake,
         screens: Vec::new(),
+        paused: false,
+        timer: None,
     };
 
-    // Bloque jusqu'au prochain événement : 0 % CPU au repos.
-    loop {
-        if let Err(e) = queue.blocking_dispatch(&mut app) {
-            eprintln!("connexion Wayland perdue: {e}");
-            std::process::exit(1);
-        }
+    // Dort jusqu'au prochain événement (Wayland, timer, commande) : 0 % CPU au repos.
+    if let Err(e) = event_loop.run(None, &mut app, |_| {}) {
+        fail(format!("boucle d'événements: {e}"));
     }
 }

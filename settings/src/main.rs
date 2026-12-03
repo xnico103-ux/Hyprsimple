@@ -1,4 +1,18 @@
-// TODO étape 4 : interface Slint (gros boutons, aperçu en direct).
+//! Interface de personnalisation de Hyprsimple (Slint). Ne tourne que lorsqu'elle est ouverte.
+mod client;
+mod model;
+mod service;
+mod store;
+mod ui;
+
 fn main() {
-    println!("hyprsimple-settings: pas encore implémenté");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("usage: hyprsimple-settings [--page 0-7] [--scheme dark|light]");
+        return;
+    }
+    if let Err(e) = ui::run(ui::parse_args(&args), service::Env::from_system()) {
+        eprintln!("hyprsimple-settings: {e}");
+        std::process::exit(1);
+    }
 }

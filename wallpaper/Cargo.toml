@@ -4,6 +4,20 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+default = ["video"]
+# Vidéo via GStreamer (VA-API quand le plugin `va` est présent). Sans cette
+# feature, le moteur compile sans aucune dépendance GStreamer.
+video = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
+
 [dependencies]
-smithay-client-toolkit = "0.21"
+protocols = { path = "../protocols" }
+serde_json.workspace = true
+smithay-client-toolkit = { version = "0.21", default-features = false, features = ["calloop", "system"] }
+wayland-egl = "0.32"
+khronos-egl = { version = "6", features = ["dynamic"] }
+glow = "0.16"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+gstreamer = { version = "0.23", optional = true }
+gstreamer-app = { version = "0.23", optional = true }
+gstreamer-video = { version = "0.23", optional = true }

@@ -1,0 +1,497 @@
+import { LineEdit, ComboBox, Slider } from "std-widgets.slint";
+import { Backend, Pal, Card, Field, Choice, Toggle, Btn } from "common.slint";
+
+component Hint inherits Text {
+    color: Pal.muted;
+    font-size: 12px;
+    wrap: word-wrap;
+}
+
+component ColHead inherits Text {
+    color: Pal.muted;
+    font-size: 12px;
+}
+
+export component WallpaperPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
+        title: "Source par défaut";
+        Field {
+            label: "Fichier (image, WebP animé, MP4, shader GLSL)";
+            placeholder: "~/Images/fond.png";
+            text <=> Backend.form.wp-path;
+            edited(t) => { Backend.edit("wallpaper.path", t); }
+            hint: "Vide = aucun fond d'écran (le moteur ne dessine rien).";
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            Choice {
+                label: "Type";
+                options: Backend.kinds;
+                value <=> Backend.form.wp-kind;
+                selected(v) => { Backend.edit("wallpaper.kind", v); }
+            }
+            Choice {
+                label: "Ajustement";
+                options: Backend.fits;
+                value <=> Backend.form.wp-fit;
+                selected(v) => { Backend.edit("wallpaper.fit", v); }
+            }
+            Field {
+                label: "Images par seconde max (1 à 240)";
+                text <=> Backend.form.wp-fps;
+                edited(t) => { Backend.edit("wallpaper.fps", t); }
+            }
+        }
+    }
+    Card {
+        title: "Économies";
+        Toggle {
+            text: "Suspendre en plein écran";
+            checked <=> Backend.form.wp-pause-fs;
+            flipped(c) => { Backend.edit("wallpaper.pause_on_fullscreen", c ? "true" : "false"); }
+        }
+        Toggle {
+            text: "Suspendre quand l'écran est éteint";
+            checked <=> Backend.form.wp-pause-off;
+            flipped(c) => { Backend.edit("wallpaper.pause_when_screen_off", c ? "true" : "false"); }
+        }
+        Toggle {
+            text: "Décodage vidéo matériel (VA-API) si disponible";
+            checked <=> Backend.form.wp-hw;
+            flipped(c) => { Backend.edit("wallpaper.hw_decode", c ? "true" : "false"); }
+        }
+    }
+    Card {
+        title: "Réglage par écran";
+        Hint { text: "Remplace la source par défaut pour un écran précis (nom Wayland, ex. DP-1 ou eDP-1)."; }
+        if Backend.outputs.length > 0: HorizontalLayout {
+            spacing: 8px;
+            ColHead { text: "Écran"; width: 140px; }
+            ColHead { text: "Fichier"; horizontal-stretch: 1; }
+            ColHead { text: "fps"; width: 70px; }
+            Rectangle { width: 40px; }
+        }
+        for row[i] in Backend.outputs: HorizontalLayout {
+            spacing: 8px;
+            LineEdit { width: 140px; text: row.name; edited(t) => { Backend.row-edit("outputs", i, 0, t); } }
+            LineEdit { horizontal-stretch: 1; text: row.path; edited(t) => { Backend.row-edit("outputs", i, 1, t); } }
+            LineEdit { width: 70px; text: row.fps; edited(t) => { Backend.row-edit("outputs", i, 2, t); } }
+            Btn { text: "✕"; danger: true; clicked => { Backend.row-remove("outputs", i); } }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Btn { text: "+ Ajouter un écran"; clicked => { Backend.row-add("outputs"); } }
+        }
+    }
+}
+
+component ThemePreview inherits Rectangle {
+    background: Backend.preview.bg;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Pal.line;
+    min-height: 250px;
+    VerticalLayout {
+        Rectangle {
+            height: 30px;
+            background: Backend.preview.bg.mix(Backend.preview.fg, 0.88);
+            opacity: Backend.preview.opacity;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 10px;
+                Text { text: "1"; color: Backend.preview.accent; vertical-alignment: center; font-weight: 700; }
+                Text { text: "2"; color: Backend.preview.fg; vertical-alignment: center; }
+                Text { text: "3"; color: Backend.preview.fg; vertical-alignment: center; }
+                Rectangle { }
+                Text { text: "12:34"; color: Backend.preview.fg; vertical-alignment: center; }
+            }
+        }
+        HorizontalLayout {
+            padding: Backend.preview.gap-out;
+            spacing: Backend.preview.gap-in;
+            Rectangle {
+                border-radius: Backend.preview.rounding;
+                border-width: Backend.preview.border-size;
+                border-color: Backend.preview.accent;
+                background: Backend.preview.bg.mix(Backend.preview.fg, 0.85);
+                Text {
+                    text: "Fenêtre active";
+                    color: Backend.preview.fg;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            Rectangle {
+                border-radius: Backend.preview.rounding;
+                border-width: Backend.preview.border-size;
+                border-color: Backend.preview.border;
+                background: Backend.preview.bg.mix(Backend.preview.fg, 0.85);
+                opacity: Backend.preview.opacity;
+                Text {
+                    text: "Inactive";
+                    color: Backend.preview.fg;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+export component ThemePage inherits HorizontalLayout {
+    spacing: 16px;
+    alignment: stretch;
+    VerticalLayout {
+        spacing: 16px;
+        alignment: start;
+        horizontal-stretch: 3;
+        Card {
+            title: "Couleurs";
+            Field {
+                label: "Nom du thème";
+                text <=> Backend.form.th-name;
+                edited(t) => { Backend.edit("theme.name", t); }
+            }
+            Field {
+                label: "Fond";
+                show-swatch: true;
+                swatch: Backend.preview.bg;
+                text <=> Backend.form.th-bg;
+                edited(t) => { Backend.edit("theme.background", t); }
+            }
+            Field {
+                label: "Texte";
+                show-swatch: true;
+                swatch: Backend.preview.fg;
+                text <=> Backend.form.th-fg;
+                edited(t) => { Backend.edit("theme.foreground", t); }
+            }
+            Field {
+                label: "Accent (bordure active)";
+                show-swatch: true;
+                swatch: Backend.preview.accent;
+                text <=> Backend.form.th-accent;
+                edited(t) => { Backend.edit("theme.accent", t); }
+            }
+            Field {
+                label: "Bordure inactive";
+                show-swatch: true;
+                swatch: Backend.preview.border;
+                text <=> Backend.form.th-border;
+                edited(t) => { Backend.edit("theme.border_inactive", t); }
+                hint: "Format #RRGGBB ou #RRGGBBAA.";
+            }
+        }
+        Card {
+            title: "Forme";
+            VerticalLayout {
+                spacing: 4px;
+                Text { text: "Transparence : \{Math.round(Backend.form.th-opacity * 100)} % d'opacité"; color: Pal.muted; font-size: 12px; }
+                Slider {
+                    minimum: 0;
+                    maximum: 1;
+                    value <=> Backend.form.th-opacity;
+                    changed(v) => { Backend.edit("theme.opacity", "\{Math.round(v * 100) / 100}"); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Field {
+                    label: "Arrondi (px)";
+                    text <=> Backend.form.th-rounding;
+                    edited(t) => { Backend.edit("theme.rounding", t); }
+                }
+                Field {
+                    label: "Bordure (px)";
+                    text <=> Backend.form.th-border-size;
+                    edited(t) => { Backend.edit("theme.border_size", t); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Field {
+                    label: "Espace entre fenêtres";
+                    text <=> Backend.form.th-gaps-in;
+                    edited(t) => { Backend.edit("theme.gaps_in", t); }
+                }
+                Field {
+                    label: "Espace au bord";
+                    text <=> Backend.form.th-gaps-out;
+                    edited(t) => { Backend.edit("theme.gaps_out", t); }
+                }
+            }
+            Toggle {
+                text: "Flou d'arrière-plan";
+                checked <=> Backend.form.th-blur;
+                flipped(c) => { Backend.edit("theme.blur", c ? "true" : "false"); }
+            }
+            Field {
+                label: "Police";
+                text <=> Backend.form.th-font;
+                edited(t) => { Backend.edit("theme.font", t); }
+            }
+        }
+    }
+    VerticalLayout {
+        horizontal-stretch: 2;
+        alignment: start;
+        spacing: 8px;
+        Text { text: "Aperçu en direct"; color: Pal.muted; font-size: 12px; }
+        ThemePreview { }
+    }
+}
+
+export component BarPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
+        title: "Barre (Ironbar)";
+        Toggle {
+            text: "Afficher la barre";
+            checked <=> Backend.form.bar-enabled;
+            flipped(c) => { Backend.edit("bar.enabled", c ? "true" : "false"); }
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            Choice {
+                label: "Position";
+                options: Backend.positions;
+                value <=> Backend.form.bar-position;
+                selected(v) => { Backend.edit("bar.position", v); }
+            }
+            Field {
+                label: "Hauteur (16 à 96 px)";
+                text <=> Backend.form.bar-height;
+                edited(t) => { Backend.edit("bar.height", t); }
+            }
+        }
+    }
+    Card {
+        title: "Modules";
+        Hint { text: "Séparés par des virgules. Modules Ironbar (workspaces, clock, tray, volume…) ou widget:<nom> pour un widget Hyprsimple."; }
+        Field {
+            label: "Gauche";
+            text <=> Backend.form.bar-left;
+            edited(t) => { Backend.edit("bar.left", t); }
+        }
+        Field {
+            label: "Centre";
+            text <=> Backend.form.bar-center;
+            edited(t) => { Backend.edit("bar.center", t); }
+        }
+        Field {
+            label: "Droite";
+            text <=> Backend.form.bar-right;
+            edited(t) => { Backend.edit("bar.right", t); }
+        }
+    }
+}
+
+export component BindsPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
+        title: "Raccourcis clavier";
+        Hint { text: "Modificateurs : SUPER, SHIFT, CTRL, ALT. Pour « Lancer », l'argument est la commande ($terminal et $launcher sont remplacés par vos choix de la page Hyprland)."; }
+        HorizontalLayout {
+            spacing: 8px;
+            ColHead { text: "Modificateurs"; width: 150px; }
+            ColHead { text: "Touche"; width: 110px; }
+            ColHead { text: "Action"; width: 190px; }
+            ColHead { text: "Argument"; horizontal-stretch: 1; }
+            Rectangle { width: 40px; }
+        }
+        for row[i] in Backend.binds: HorizontalLayout {
+            spacing: 8px;
+            LineEdit { width: 150px; text: row.mods; edited(t) => { Backend.row-edit("binds", i, 0, t); } }
+            LineEdit { width: 110px; text: row.key; edited(t) => { Backend.row-edit("binds", i, 1, t); } }
+            ComboBox {
+                width: 190px;
+                model: Backend.actions;
+                current-value: row.action;
+                selected(v) => { Backend.row-edit("binds", i, 2, v); }
+            }
+            LineEdit { horizontal-stretch: 1; text: row.arg; edited(t) => { Backend.row-edit("binds", i, 3, t); } }
+            Btn { text: "✕"; danger: true; clicked => { Backend.row-remove("binds", i); } }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Btn { text: "+ Ajouter un raccourci"; clicked => { Backend.row-add("binds"); } }
+        }
+    }
+}
+
+export component MonitorsPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
+        title: "Écrans";
+        Hint { text: "Nom de sortie (DP-1, HDMI-A-1, eDP-1…). Un nom vide s'applique à tous les autres écrans. Mode : preferred ou 1920x1080@144. Position : auto ou 1920x0."; }
+        HorizontalLayout {
+            spacing: 8px;
+            ColHead { text: "Nom"; width: 140px; }
+            ColHead { text: "Mode"; width: 190px; }
+            ColHead { text: "Position"; width: 120px; }
+            ColHead { text: "Échelle"; width: 80px; }
+            ColHead { text: "Éteint"; width: 60px; }
+            Rectangle { horizontal-stretch: 1; }
+            Rectangle { width: 40px; }
+        }
+        for row[i] in Backend.monitors: HorizontalLayout {
+            spacing: 8px;
+            LineEdit { width: 140px; text: row.name; edited(t) => { Backend.row-edit("monitors", i, 0, t); } }
+            LineEdit { width: 190px; text: row.mode; edited(t) => { Backend.row-edit("monitors", i, 1, t); } }
+            LineEdit { width: 120px; text: row.position; edited(t) => { Backend.row-edit("monitors", i, 2, t); } }
+            LineEdit { width: 80px; text: row.scale; edited(t) => { Backend.row-edit("monitors", i, 3, t); } }
+            Toggle {
+                width: 60px;
+                checked: row.disabled;
+                flipped(c) => { Backend.row-edit("monitors", i, 4, c ? "true" : "false"); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Btn { text: "✕"; danger: true; clicked => { Backend.row-remove("monitors", i); } }
+        }
+        if Backend.monitors.length == 0: Hint { text: "Aucun réglage : Hyprland choisit automatiquement."; }
+        HorizontalLayout {
+            alignment: start;
+            Btn { text: "+ Ajouter un écran"; clicked => { Backend.row-add("monitors"); } }
+        }
+    }
+}
+
+export component HyprlandPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
+        title: "Animations";
+        Toggle {
+            text: "Activer les animations";
+            checked <=> Backend.form.hy-anim;
+            flipped(c) => { Backend.edit("hyprland.animations_enabled", c ? "true" : "false"); }
+        }
+        Field {
+            label: "Vitesse (1 = rapide, 50 = lent)";
+            text <=> Backend.form.hy-speed;
+            edited(t) => { Backend.edit("hyprland.animations_speed", t); }
+        }
+    }
+    Card {
+        title: "Fenêtres et programmes";
+        Choice {
+            label: "Disposition";
+            options: Backend.layouts;
+            value <=> Backend.form.hy-layout;
+            selected(v) => { Backend.edit("hyprland.layout", v); }
+        }
+        Field {
+            label: "Terminal";
+            text <=> Backend.form.hy-terminal;
+            edited(t) => { Backend.edit("hyprland.terminal", t); }
+        }
+        Field {
+            label: "Lanceur d'applications";
+            text <=> Backend.form.hy-launcher;
+            edited(t) => { Backend.edit("hyprland.launcher", t); }
+        }
+    }
+}
+
+export component ProfilesPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    property <string> new-name;
+    Card {
+        title: "Profils";
+        Hint { text: "Un profil regroupe fond d'écran, thème, barre et réglages Hyprland. Changer de profil abandonne les modifications non appliquées."; }
+        Text {
+            text: "Actif : " + (Backend.active-profile == "" ? "configuration principale" : Backend.active-profile);
+            color: Pal.text;
+            font-weight: 600;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                horizontal-stretch: 1;
+                Text { text: "Configuration principale"; horizontal-alignment: left; vertical-alignment: center; color: Pal.text; }
+            }
+            Btn {
+                text: Backend.active-profile == "" ? "Actif" : "Activer";
+                enabled: Backend.active-profile != "";
+                clicked => { Backend.profile-activate(""); }
+            }
+        }
+        for p in Backend.profiles: HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                horizontal-stretch: 1;
+                Text { text: p; horizontal-alignment: left; vertical-alignment: center; color: Pal.text; }
+            }
+            Btn {
+                text: Backend.active-profile == p ? "Actif" : "Activer";
+                enabled: Backend.active-profile != p;
+                clicked => { Backend.profile-activate(p); }
+            }
+        }
+        Field {
+            label: "Nom du nouveau profil (a-z, 0-9, - et _)";
+            text <=> root.new-name;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Btn { text: "Créer (valeurs par défaut)"; clicked => { Backend.profile-create(root.new-name); } }
+            Btn { text: "Dupliquer l'actif"; clicked => { Backend.profile-duplicate(root.new-name); } }
+        }
+    }
+    Card {
+        title: "Général";
+        Field {
+            label: "Sauvegardes conservées par fichier (1 à 100)";
+            text <=> Backend.form.co-backups;
+            edited(t) => { Backend.edit("core.backups_kept", t); }
+        }
+        Field {
+            label: "Widgets lancés au démarrage";
+            hint: "Noms séparés par des virgules.";
+            text <=> Backend.form.co-widgets;
+            edited(t) => { Backend.edit("core.widgets", t); }
+        }
+    }
+}
+
+export component StatePage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
+        title: "Gestionnaire central";
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle {
+                width: 12px;
+                height: 12px;
+                y: 4px;
+                border-radius: 6px;
+                background: Backend.core-running ? Pal.ok : Pal.error;
+            }
+            Text {
+                text: Backend.core-running ? "En marche" : "Cœur non lancé : les réglages seront écrits directement sur disque.";
+                color: Pal.text;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+        for r in Backend.status-rows: HorizontalLayout {
+            spacing: 12px;
+            Text { text: r.label; color: Pal.muted; width: 180px; }
+            Text { text: r.value; color: Pal.text; wrap: word-wrap; horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Btn { text: "Actualiser"; clicked => { Backend.refresh-status(); } }
+        }
+    }
+}

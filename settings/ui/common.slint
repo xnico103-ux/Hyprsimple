@@ -1,0 +1,173 @@
+import { LineEdit, ComboBox, Switch, Palette } from "std-widgets.slint";
+
+export struct Form {
+    wp-path: string, wp-kind: string, wp-fit: string, wp-fps: string,
+    wp-pause-fs: bool, wp-pause-off: bool, wp-hw: bool,
+    th-name: string, th-bg: string, th-fg: string, th-accent: string, th-border: string,
+    th-opacity: float, th-rounding: string, th-border-size: string,
+    th-gaps-in: string, th-gaps-out: string, th-blur: bool, th-font: string,
+    bar-enabled: bool, bar-position: string, bar-height: string,
+    bar-left: string, bar-center: string, bar-right: string,
+    hy-anim: bool, hy-speed: string, hy-layout: string, hy-terminal: string, hy-launcher: string,
+    co-backups: string, co-widgets: string,
+}
+export struct BindRow { mods: string, key: string, action: string, arg: string }
+export struct MonitorRow { name: string, mode: string, position: string, scale: string, disabled: bool }
+export struct OutputRow { name: string, path: string, fps: string }
+export struct Preview {
+    bg: color, fg: color, accent: color, border: color, opacity: float,
+    rounding: length, border-size: length, gap-in: length, gap-out: length,
+}
+export struct PageState { error: string, dirty: bool, can-apply: bool }
+export struct StatusRow { label: string, value: string }
+
+/// Pont avec le Rust : l'interface ne contient aucune logique métier.
+export global Backend {
+    in-out property <Form> form;
+    in property <[BindRow]> binds;
+    in property <[MonitorRow]> monitors;
+    in property <[OutputRow]> outputs;
+    in property <Preview> preview;
+    in property <[PageState]> states;
+    in property <[string]> profiles;
+    in property <string> active-profile;
+    in property <string> toast;
+    in property <bool> toast-ok;
+    in property <string> warning;
+    in property <bool> core-running;
+    in property <[StatusRow]> status-rows;
+    in property <[string]> kinds;
+    in property <[string]> fits;
+    in property <[string]> positions;
+    in property <[string]> layouts;
+    in property <[string]> actions;
+    callback edit(string, string);
+    callback row-edit(string, int, int, string);
+    callback row-add(string);
+    callback row-remove(string, int);
+    callback apply(int);
+    callback revert(int);
+    callback profile-create(string);
+    callback profile-duplicate(string);
+    callback profile-activate(string);
+    callback refresh-status();
+}
+
+/// Couleurs dérivées de la palette système : clair/sombre automatique.
+export global Pal {
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    out property <color> bg: Palette.background;
+    out property <color> surface: Palette.background.mix(Palette.foreground, 0.95);
+    out property <color> sidebar: Palette.background.mix(Palette.foreground, 0.91);
+    out property <color> line: Palette.background.mix(Palette.foreground, 0.85);
+    out property <color> text: Palette.foreground;
+    out property <color> muted: Palette.foreground.mix(Palette.background, 0.6);
+    out property <color> accent: Palette.accent-background;
+    out property <color> on-accent: Palette.accent-foreground;
+    out property <color> error: root.dark ? #f38ba8 : #c0243f;
+    out property <color> ok: root.dark ? #a6e3a1 : #1f7a3a;
+}
+
+export component Card inherits Rectangle {
+    in property <string> title;
+    background: Pal.surface;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Pal.line;
+    VerticalLayout {
+        padding: 18px;
+        spacing: 12px;
+        if root.title != "": Text {
+            text: root.title;
+            font-size: 15px;
+            font-weight: 700;
+            color: Pal.text;
+        }
+        @children
+    }
+}
+
+export component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> hint;
+    in property <string> placeholder;
+    in property <color> swatch: transparent;
+    in property <bool> show-swatch: false;
+    in-out property <string> text;
+    callback edited(string);
+    spacing: 4px;
+    Text { text: root.label; color: Pal.muted; font-size: 12px; }
+    HorizontalLayout {
+        spacing: 8px;
+        if root.show-swatch: Rectangle {
+            width: 32px;
+            height: 32px;
+            border-radius: 6px;
+            background: root.swatch;
+            border-width: 1px;
+            border-color: Pal.line;
+        }
+        LineEdit {
+            text <=> root.text;
+            placeholder-text: root.placeholder;
+            edited(t) => { root.edited(t); }
+        }
+    }
+    if root.hint != "": Text {
+        text: root.hint;
+        color: Pal.muted;
+        font-size: 11px;
+        wrap: word-wrap;
+    }
+}
+
+export component Choice inherits VerticalLayout {
+    in property <string> label;
+    in property <[string]> options;
+    in-out property <string> value;
+    callback selected(string);
+    spacing: 4px;
+    Text { text: root.label; color: Pal.muted; font-size: 12px; }
+    ComboBox {
+        model: root.options;
+        current-value <=> root.value;
+        selected(v) => { root.selected(v); }
+    }
+}
+
+export component Toggle inherits Switch {
+    callback flipped(bool);
+    toggled => { root.flipped(self.checked); }
+}
+
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    in property <bool> enabled: true;
+    in property <bool> danger: false;
+    callback clicked();
+    min-width: 40px;
+    height: 34px;
+    border-radius: 8px;
+    border-width: root.primary ? 0px : 1px;
+    border-color: Pal.line;
+    opacity: root.enabled ? 1.0 : 0.4;
+    background: root.primary ? (ta.has-hover && root.enabled ? Pal.accent.brighter(0.1) : Pal.accent)
+        : (ta.has-hover && root.enabled ? Pal.line : Pal.surface);
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            font-weight: 600;
+            color: root.primary ? Pal.on-accent : (root.danger ? Pal.error : Pal.text);
+        }
+    }
+}

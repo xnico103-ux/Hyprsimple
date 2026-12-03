@@ -1,0 +1,175 @@
+import { ScrollView, Palette } from "std-widgets.slint";
+import { Backend, Pal, Btn } from "common.slint";
+import { WallpaperPage, ThemePage, BarPage, BindsPage, MonitorsPage, HyprlandPage, ProfilesPage, StatePage } from "pages.slint";
+
+export { Backend, Palette }
+
+component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> dirty;
+    callback clicked();
+    height: 40px;
+    border-radius: 8px;
+    background: root.active ? Pal.accent : (ta.has-hover ? Pal.line : transparent);
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 12px;
+        spacing: 8px;
+        Text {
+            text: root.label;
+            vertical-alignment: center;
+            font-size: 14px;
+            font-weight: root.active ? 700 : 400;
+            color: root.active ? Pal.on-accent : Pal.text;
+            horizontal-stretch: 1;
+        }
+        if root.dirty: Rectangle {
+            width: 8px;
+            height: 8px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: root.active ? Pal.on-accent : Pal.accent;
+        }
+    }
+}
+
+export component App inherits Window {
+    title: "Hyprsimple — Réglages";
+    min-width: 760px;
+    min-height: 520px;
+    preferred-width: 1040px;
+    preferred-height: 700px;
+    background: Pal.bg;
+    default-font-size: 14px;
+
+    in-out property <int> page: 0;
+    property <[string]> names: ["Fond d'écran", "Thème", "Barre", "Raccourcis", "Écrans", "Hyprland", "Profils", "État"];
+    // Fichier de configuration édité par chaque page (-1 = aucun).
+    property <[int]> comps: [0, 1, 2, 3, 3, 3, 4, -1];
+    property <int> comp: root.comps[root.page];
+    property <bool> dirty-any: false;
+
+    HorizontalLayout {
+        Rectangle {
+            width: 210px;
+            background: Pal.sidebar;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 4px;
+                alignment: start;
+                Text {
+                    text: "Hyprsimple";
+                    font-size: 19px;
+                    font-weight: 800;
+                    color: Pal.text;
+                }
+                Text {
+                    text: "Réglages du bureau";
+                    font-size: 12px;
+                    color: Pal.muted;
+                }
+                Rectangle { height: 12px; }
+                for n[i] in root.names: NavItem {
+                    label: n;
+                    active: root.page == i;
+                    dirty: root.comps[i] >= 0 && Backend.states[root.comps[i]].dirty;
+                    clicked => {
+                        root.page = i;
+                        if i == 7 { Backend.refresh-status(); }
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            padding: 22px;
+            spacing: 14px;
+            HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    text: root.names[root.page];
+                    font-size: 24px;
+                    font-weight: 800;
+                    color: Pal.text;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                if root.comp >= 0 && Backend.states[root.comp].dirty: Text {
+                    text: "● non appliqué";
+                    color: Pal.accent;
+                    vertical-alignment: center;
+                }
+                if root.comp >= 0: Btn {
+                    text: "Annuler";
+                    enabled: Backend.states[root.comp].dirty;
+                    clicked => { Backend.revert(root.comp); }
+                }
+                if root.comp >= 0: Btn {
+                    text: "Appliquer";
+                    primary: true;
+                    enabled: Backend.states[root.comp].can-apply;
+                    clicked => { Backend.apply(root.comp); }
+                }
+            }
+            if Backend.warning != "": Rectangle {
+                background: Pal.error.with-alpha(0.15);
+                border-radius: 8px;
+                height: warn.preferred-height + 20px;
+                warn := Text {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    text: Backend.warning;
+                    color: Pal.error;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+            }
+            if root.comp >= 0 && Backend.states[root.comp].error != "": Rectangle {
+                background: Pal.error.with-alpha(0.15);
+                border-radius: 8px;
+                height: err.preferred-height + 20px;
+                err := Text {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    text: "⚠ " + Backend.states[root.comp].error;
+                    color: Pal.error;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+            }
+            if Backend.toast != "": Rectangle {
+                background: (Backend.toast-ok ? Pal.ok : Pal.error).with-alpha(0.15);
+                border-radius: 8px;
+                height: tst.preferred-height + 20px;
+                tst := Text {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    text: Backend.toast;
+                    color: Backend.toast-ok ? Pal.ok : Pal.error;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding-right: 12px;
+                    padding-bottom: 12px;
+                    alignment: start;
+                    if root.page == 0: WallpaperPage { }
+                    if root.page == 1: ThemePage { }
+                    if root.page == 2: BarPage { }
+                    if root.page == 3: BindsPage { }
+                    if root.page == 4: MonitorsPage { }
+                    if root.page == 5: HyprlandPage { }
+                    if root.page == 6: ProfilesPage { }
+                    if root.page == 7: StatePage { }
+                }
+            }
+        }
+    }
+}
