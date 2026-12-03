@@ -54,4 +54,8 @@ Voir `integrations/HYPRLAND.md` (ce qu'on sait d'Hyprland) et `protocols/WIDGETS
 | Interface Slint | fait, rendu vérifié, clics non testés  ; sélecteur de fichier via zenity/kdialog/yad (non vu à l’écran) |
 | API et widgets | fait (widget clock) |
 | Intégration Ironbar | config générée ; **non testée avec Ironbar réel** |
-| Optimisation CPU/RAM/GPU/démarrage | mesures initiales seulement |
+| Optimisation CPU/RAM/GPU/démarrage | mesurée sous sway headless (`tests/bench.sh`) ; **à refaire sur vrai GPU** |
+
+Mesures (sway headless, rendu logiciel, image 1080p à 30 fps) : cœur prêt en 14 ms, 3 Mo, 0 % CPU ;
+chaque widget 2 Mo, 0 % CPU ; fond d'écran prêt en ~660 ms, ~135 Mo (surtout la pile GL logicielle,
+l'image décodée est libérée après l'envoi à la texture), 0 % CPU image fixe, actif comme en pause.
