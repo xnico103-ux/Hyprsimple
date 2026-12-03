@@ -71,8 +71,12 @@ check "écran inconnu signalé"  "'$BIN/hyprsimple-core' wallpaper pause ZZ-9 &&
 
 check "pause du fond"          "'$BIN/hyprsimple-core' wallpaper pause"
 
+# Signaux : SIGHUP recharge, SIGTERM arrête proprement et retire le socket.
+check "SIGHUP recharge"        "kill -HUP \$(pgrep -x hyprsimple-wall) && sleep 0.7 && grep -q 'configuration rechargée' '$T/wp.log'"
+check "SIGTERM arrêt propre"   "kill -TERM \$(pgrep -x hyprsimple-wall) && sleep 1 && grep -q 'arrêté proprement' '$T/wp.log' && [ ! -e '$XDG_RUNTIME_DIR/hyprsimple/wallpaper.sock' ]"
+
 # Résilience : tuer le fond d'écran ne gêne ni le cœur ni le widget.
-kill %3 2>/dev/null; sleep 0.5
+kill %3 2>/dev/null; sleep 0.5  # déjà arrêté par SIGTERM ci-dessus
 check "cœur vivant sans fond"  "'$BIN/hyprsimple-core' status | grep -q '\"wallpaper_running\": false'"
 check "widget vivant"          "'$BIN/hyprsimple-core' widgets | grep -q clock"
 [ $fail = 0 ] && echo "TOUT EST OK" || { echo "ÉCHECS"; tail -5 "$T/core.log" "$T/wp.log"; }

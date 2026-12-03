@@ -109,6 +109,8 @@ pub enum WallpaperCmd {
     },
     /// Relit `wallpaper.toml`.
     Reload,
+    /// Arrêt propre (libère les ressources GL et le socket).
+    Quit,
 }
 
 /// Dossier des sockets Hyprsimple (créé en 0700 par le premier qui en a besoin).

@@ -95,6 +95,7 @@ struct App {
     screens: Vec<Screen>,
     paused: bool,
     timer: Option<RegistrationToken>,
+    stop: smithay_client_toolkit::reexports::calloop::LoopSignal,
 }
 
 fn native_size(info: &smithay_client_toolkit::output::OutputInfo) -> Option<(u32, u32)> {
@@ -343,6 +344,10 @@ impl App {
             WallpaperCmd::Resume => self.set_paused(false),
             WallpaperCmd::PauseOutput { output } => self.set_output_paused(&output, true),
             WallpaperCmd::ResumeOutput { output } => self.set_output_paused(&output, false),
+            WallpaperCmd::Quit => {
+                eprintln!("arrêt demandé");
+                self.stop.stop();
+            }
             WallpaperCmd::Reload => {
                 if self.cli_path.is_some() {
                     return eprintln!("reload ignoré : chemin imposé en argument");
@@ -599,6 +604,29 @@ fn main() {
             }
         })
         .unwrap_or_else(|e| fail(e.error));
+    // SIGTERM/SIGINT → arrêt propre ; SIGHUP → rechargement de la configuration.
+    match signal_hook::iterator::Signals::new([
+        signal_hook::consts::SIGTERM,
+        signal_hook::consts::SIGINT,
+        signal_hook::consts::SIGHUP,
+    ]) {
+        Ok(mut sigs) => {
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                for sig in sigs.forever() {
+                    let cmd = if sig == signal_hook::consts::SIGHUP {
+                        WallpaperCmd::Reload
+                    } else {
+                        WallpaperCmd::Quit
+                    };
+                    if tx.send(cmd).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        Err(e) => eprintln!("signaux non gérés: {e}"),
+    }
     control::spawn(&protocols::wallpaper_socket_path(), tx).unwrap_or_else(|e| fail(e));
 
     let mut app = App {
@@ -619,10 +647,17 @@ fn main() {
         screens: Vec::new(),
         paused: false,
         timer: None,
+        stop: event_loop.get_signal(),
     };
 
     // Dort jusqu'au prochain événement (Wayland, timer, commande) : 0 % CPU au repos.
     if let Err(e) = event_loop.run(None, &mut app, |_| {}) {
         fail(format!("boucle d'événements: {e}"));
     }
+    // Sortie propre : contenu GL, surfaces EGL puis fenêtres, enfin le socket de commande.
+    for s in std::mem::take(&mut app.screens) {
+        app.drop_screen(s);
+    }
+    let _ = std::fs::remove_file(protocols::wallpaper_socket_path());
+    eprintln!("arrêté proprement");
 }

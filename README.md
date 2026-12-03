@@ -51,7 +51,7 @@ Voir `integrations/HYPRLAND.md` (ce qu'on sait d'Hyprland) et `protocols/WIDGETS
 | Fond d'écran : image, WebP animé, shader, MP4 (logiciel) | fait, testé sous sway headless |
 | Fond d'écran : décodage VA-API + import DMA-BUF zéro-copie (repli logiciel auto) | **implémenté, testé seulement en repli logiciel** (pas de GPU ici : à valider sur du vrai matériel) |
 | Cœur, sauvegardes, rollback, profils | fait, testé |
-| Interface Slint | fait, rendu vérifié, clics non testés ; pas de sélecteur de fichier |
+| Interface Slint | fait, rendu vérifié, clics non testés  ; sélecteur de fichier via zenity/kdialog/yad (non vu à l’écran) |
 | API et widgets | fait (widget clock) |
 | Intégration Ironbar | config générée ; **non testée avec Ironbar réel** |
 | Optimisation CPU/RAM/GPU/démarrage | mesures initiales seulement |
