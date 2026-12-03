@@ -3,7 +3,8 @@
 # Prérequis : sway, grim, python3 (Pillow). Usage : tests/e2e.sh [dossier des binaires]
 set -u
 BIN="${1:-$(dirname "$0")/../target/release}"
-T="$(mktemp -d)"; trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$T"' EXIT
+pkill -x hyprsimple-widg 2>/dev/null
+T="$(mktemp -d)"; trap 'kill $(jobs -p) 2>/dev/null; pkill -x hyprsimple-widg 2>/dev/null; rm -rf "$T"' EXIT
 export XDG_RUNTIME_DIR="$T/run" XDG_CONFIG_HOME="$T/cfg" HOME="$T/home"
 export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
 mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME/hyprsimple" "$HOME"; chmod 700 "$XDG_RUNTIME_DIR"
@@ -57,6 +58,11 @@ fi
 check "thèmes listés"          "'$BIN/hyprsimple-core' theme list | grep -qx braise"
 check "thème appliqué"         "'$BIN/hyprsimple-core' theme braise && grep -q 'braise' '$XDG_CONFIG_HOME/hyprsimple/theme.toml'"
 check "thème inconnu refusé"   "! '$BIN/hyprsimple-core' theme nexistepas 2>/dev/null"
+
+printf 'widgets = []\n' > "$T/c0.toml"; printf 'widgets = ["clock"]\n' > "$T/c1.toml"
+check "apply core"             "'$BIN/hyprsimple-core' apply core '$T/c0.toml'"
+check "widget retiré à chaud"  "sleep 1; ! pgrep -x hyprsimple-widg"
+check "widget rajouté à chaud" "'$BIN/hyprsimple-core' apply core '$T/c1.toml' && sleep 1 && pgrep -x hyprsimple-widg"
 
 OUT="$(swaymsg -s "$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock | head -1)" -t get_outputs | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["name"])')"
 check "pause d'un seul écran"  "'$BIN/hyprsimple-core' wallpaper pause '$OUT' && sleep 0.5 && grep -q \"pause ($OUT)\" '$T/wp.log'"

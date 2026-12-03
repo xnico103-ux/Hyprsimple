@@ -32,6 +32,11 @@ const USAGE: &str = "usage: hyprsimple-core [run]
        hyprsimple-core watch <widget>           une ligne par mise à jour (pour Ironbar)
 composants : core wallpaper theme hyprland bar";
 
+/// Commande de lancement d'un widget (binaire `hyprsimple-widget-<nom>` à côté du cœur).
+pub fn widget_command(name: &str) -> Command {
+    Command::new(sibling(&format!("hyprsimple-widget-{name}")))
+}
+
 fn sibling(name: &str) -> PathBuf {
     std::env::current_exe()
         .ok()
@@ -98,12 +103,9 @@ fn run() -> std::io::Result<()> {
     }
     let st: server::Shared = Arc::default();
 
-    for name in engine.load().core.widgets {
-        let bin = format!("hyprsimple-widget-{name}");
-        supervisor::spawn(Box::leak(name.into_boxed_str()), move || {
-            Command::new(sibling(&bin))
-        });
-    }
+    supervisor::WIDGETS
+        .get_or_init(supervisor::Pool::default)
+        .sync(&engine.load().core.widgets, widget_command);
     {
         let (e, s) = (engine.clone(), st.clone());
         std::thread::spawn(move || watch_hyprland(e, s));

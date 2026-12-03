@@ -184,6 +184,9 @@ impl Engine {
                 Ok(())
             }
             Comp::Core => {
+                if let Some(pool) = crate::supervisor::WIDGETS.get() {
+                    pool.sync(&self.load().core.widgets, crate::widget_command);
+                }
                 self.generate()?;
                 self.restart_bar();
                 let _ = self.wallpaper(&WallpaperCmd::Reload);
