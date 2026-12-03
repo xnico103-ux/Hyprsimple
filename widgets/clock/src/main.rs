@@ -39,6 +39,18 @@ fn session() -> std::io::Result<()> {
 }
 
 fn main() {
+    // Un seul exemplaire : si le cœur redémarre, il ne doit pas créer de doublon.
+    let _lock = match protocols::single_instance("widget-clock") {
+        Ok(Some(l)) => Some(l),
+        Ok(None) => {
+            eprintln!("clock: déjà lancé, je quitte");
+            return;
+        }
+        Err(e) => {
+            eprintln!("clock: verrou impossible ({e}), je continue sans");
+            None
+        }
+    };
     loop {
         if let Err(e) = session() {
             eprintln!("clock: {e}");

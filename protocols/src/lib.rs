@@ -136,9 +136,54 @@ pub fn ensure_runtime_dir() -> std::io::Result<PathBuf> {
     Ok(d)
 }
 
+/// Verrou d'instance unique : tant qu'il est tenu, aucun autre exemplaire ne le prend.
+/// Repose sur un socket Unix (libéré par le noyau si le processus meurt).
+pub struct InstanceLock {
+    _listener: std::os::unix::net::UnixListener,
+    path: PathBuf,
+}
+
+impl Drop for InstanceLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// Prend le verrou `name` ; `Ok(None)` si un autre exemplaire vivant le tient déjà.
+pub fn single_instance(name: &str) -> std::io::Result<Option<InstanceLock>> {
+    use std::os::unix::net::{UnixListener, UnixStream};
+    let path = ensure_runtime_dir()?.join(format!("{name}.lock"));
+    for _ in 0..2 {
+        match UnixListener::bind(&path) {
+            Ok(l) => return Ok(Some(InstanceLock { _listener: l, path })),
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+                if UnixStream::connect(&path).is_ok() {
+                    return Ok(None);
+                }
+                let _ = std::fs::remove_file(&path); // reste d'un processus mort
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_instance_excludes_second() {
+        let dir = std::env::temp_dir().join(format!("hs-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::env::set_var("XDG_RUNTIME_DIR", &dir);
+        let a = single_instance("t").unwrap();
+        assert!(a.is_some());
+        assert!(single_instance("t").unwrap().is_none());
+        drop(a);
+        assert!(single_instance("t").unwrap().is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn message_roundtrip() {
