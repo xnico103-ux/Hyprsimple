@@ -42,6 +42,7 @@ export global Backend {
     in property <[string]> layouts;
     in property <[string]> actions;
     callback edit(string, string);
+    callback browse(string, int);
     callback row-edit(string, int, int, string);
     callback row-add(string);
     callback row-remove(string, int);
@@ -87,59 +88,6 @@ export component Card inherits Rectangle {
     }
 }
 
-export component Field inherits VerticalLayout {
-    in property <string> label;
-    in property <string> hint;
-    in property <string> placeholder;
-    in property <color> swatch: transparent;
-    in property <bool> show-swatch: false;
-    in-out property <string> text;
-    callback edited(string);
-    spacing: 4px;
-    Text { text: root.label; color: Pal.muted; font-size: 12px; }
-    HorizontalLayout {
-        spacing: 8px;
-        if root.show-swatch: Rectangle {
-            width: 32px;
-            height: 32px;
-            border-radius: 6px;
-            background: root.swatch;
-            border-width: 1px;
-            border-color: Pal.line;
-        }
-        LineEdit {
-            text <=> root.text;
-            placeholder-text: root.placeholder;
-            edited(t) => { root.edited(t); }
-        }
-    }
-    if root.hint != "": Text {
-        text: root.hint;
-        color: Pal.muted;
-        font-size: 11px;
-        wrap: word-wrap;
-    }
-}
-
-export component Choice inherits VerticalLayout {
-    in property <string> label;
-    in property <[string]> options;
-    in-out property <string> value;
-    callback selected(string);
-    spacing: 4px;
-    Text { text: root.label; color: Pal.muted; font-size: 12px; }
-    ComboBox {
-        model: root.options;
-        current-value <=> root.value;
-        selected(v) => { root.selected(v); }
-    }
-}
-
-export component Toggle inherits Switch {
-    callback flipped(bool);
-    toggled => { root.flipped(self.checked); }
-}
-
 export component Btn inherits Rectangle {
     in property <string> text;
     in property <bool> primary: false;
@@ -171,3 +119,64 @@ export component Btn inherits Rectangle {
         }
     }
 }
+
+export component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> hint;
+    in property <string> placeholder;
+    in property <color> swatch: transparent;
+    in property <bool> show-swatch: false;
+    in-out property <string> text;
+    in property <bool> show-browse: false;
+    callback edited(string);
+    callback browse();
+    spacing: 4px;
+    Text { text: root.label; color: Pal.muted; font-size: 12px; }
+    HorizontalLayout {
+        spacing: 8px;
+        if root.show-swatch: Rectangle {
+            width: 32px;
+            height: 32px;
+            border-radius: 6px;
+            background: root.swatch;
+            border-width: 1px;
+            border-color: Pal.line;
+        }
+        LineEdit {
+            text <=> root.text;
+            placeholder-text: root.placeholder;
+            edited(t) => { root.edited(t); }
+        }
+        if root.show-browse: Btn {
+            text: "Parcourir…";
+            clicked => { root.browse(); }
+        }
+    }
+    if root.hint != "": Text {
+        text: root.hint;
+        color: Pal.muted;
+        font-size: 11px;
+        wrap: word-wrap;
+    }
+}
+
+export component Choice inherits VerticalLayout {
+    in property <string> label;
+    in property <[string]> options;
+    in-out property <string> value;
+    callback selected(string);
+    spacing: 4px;
+    Text { text: root.label; color: Pal.muted; font-size: 12px; }
+    ComboBox {
+        model: root.options;
+        current-value <=> root.value;
+        selected(v) => { root.selected(v); }
+    }
+}
+
+export component Toggle inherits Switch {
+    callback flipped(bool);
+    toggled => { root.flipped(self.checked); }
+}
+
+

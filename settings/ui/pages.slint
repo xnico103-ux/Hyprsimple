@@ -21,6 +21,8 @@ export component WallpaperPage inherits VerticalLayout {
             label: "Fichier (image, WebP animé, MP4, shader GLSL)";
             placeholder: "~/Images/fond.png";
             text <=> Backend.form.wp-path;
+            show-browse: true;
+            browse => { Backend.browse("wallpaper.path", 0); }
             edited(t) => { Backend.edit("wallpaper.path", t); }
             hint: "Vide = aucun fond d'écran (le moteur ne dessine rien).";
         }
@@ -72,11 +74,13 @@ export component WallpaperPage inherits VerticalLayout {
             ColHead { text: "Fichier"; horizontal-stretch: 1; }
             ColHead { text: "fps"; width: 70px; }
             Rectangle { width: 40px; }
+            Rectangle { width: 40px; }
         }
         for row[i] in Backend.outputs: HorizontalLayout {
             spacing: 8px;
             LineEdit { width: 140px; text: row.name; edited(t) => { Backend.row-edit("outputs", i, 0, t); } }
             LineEdit { horizontal-stretch: 1; text: row.path; edited(t) => { Backend.row-edit("outputs", i, 1, t); } }
+            Btn { text: "…"; clicked => { Backend.browse("outputs", i); } }
             LineEdit { width: 70px; text: row.fps; edited(t) => { Backend.row-edit("outputs", i, 2, t); } }
             Btn { text: "✕"; danger: true; clicked => { Backend.row-remove("outputs", i); } }
         }

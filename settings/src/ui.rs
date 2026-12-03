@@ -14,6 +14,11 @@ struct State {
 }
 type Shared = Rc<RefCell<State>>;
 
+thread_local! {
+    /// État accessible depuis la boucle d'événements (résultat du sélecteur de fichier).
+    static STATE: RefCell<Option<Shared>> = const { RefCell::new(None) };
+}
+
 fn strs(v: &[&str]) -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(
         v.iter().map(|s| SharedString::from(*s)).collect::<Vec<_>>(),
@@ -317,6 +322,47 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
             ui.global::<Backend>().set_toast(ss(""));
             push_flags(&ui.global::<Backend>(), &st);
         }
+    });
+
+    STATE.with(|c| *c.borrow_mut() = Some(state.clone()));
+    let w = ui.as_weak();
+    b.on_browse(move |target, idx| {
+        let (w, target) = (w.clone(), target.to_string());
+        // Le dialogue bloque : un fil dédié, le résultat revient par la boucle d'événements.
+        std::thread::spawn(move || {
+            let res = crate::picker::pick();
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = w.upgrade() else { return };
+                let b = ui.global::<Backend>();
+                let path = match res {
+                    Ok(Some(p)) => p,
+                    Ok(None) => return,
+                    Err(e) => return toast(&b, false, &e),
+                };
+                let Some(state) = STATE.with(|c| c.borrow().clone()) else {
+                    return;
+                };
+                let mut st = state.borrow_mut();
+                let d = &mut st.session.draft;
+                let done = if target == "wallpaper.path" {
+                    d.set("wallpaper.path", &path)
+                } else if target == "outputs" {
+                    match d.outputs.get_mut(idx as usize).and_then(|r| r.get_mut(1)) {
+                        Some(c) => {
+                            *c = path;
+                            true
+                        }
+                        None => false,
+                    }
+                } else {
+                    false
+                };
+                if done {
+                    b.set_toast(ss(""));
+                    push_all(&b, &st);
+                }
+            });
+        });
     });
 
     let (w, s) = (ui.as_weak(), state.clone());
