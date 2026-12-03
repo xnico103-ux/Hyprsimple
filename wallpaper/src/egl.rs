@@ -257,11 +257,28 @@ mod tests {
     #[test]
     fn nv12_attribs_with_modifier() {
         let planes = [
-            Plane { fd: 7, offset: 0, pitch: 1920 },
-            Plane { fd: 7, offset: 2_088_960, pitch: 1920 },
+            Plane {
+                fd: 7,
+                offset: 0,
+                pitch: 1920,
+            },
+            Plane {
+                fd: 7,
+                offset: 2_088_960,
+                pitch: 1920,
+            },
         ];
-        let a = dmabuf_attribs(0x3231_564e, (1920, 1080), &planes, 0x0100_0000_0000_0001, true);
-        assert_eq!(&a[..6], &[WIDTH, 1920, HEIGHT, 1080, LINUX_DRM_FOURCC_EXT, 0x3231_564e]);
+        let a = dmabuf_attribs(
+            0x3231_564e,
+            (1920, 1080),
+            &planes,
+            0x0100_0000_0000_0001,
+            true,
+        );
+        assert_eq!(
+            &a[..6],
+            &[WIDTH, 1920, HEIGHT, 1080, LINUX_DRM_FOURCC_EXT, 0x3231_564e]
+        );
         assert_eq!(*a.last().unwrap(), egl::NONE);
         // plan 1 : fd, offset, pitch puis modificateur bas/haut
         let i = a.iter().position(|&x| x == PLANE_FD[1]).unwrap();
@@ -272,7 +289,11 @@ mod tests {
 
     #[test]
     fn modifier_omitted_when_invalid_or_unsupported() {
-        let p = [Plane { fd: 3, offset: 0, pitch: 64 }];
+        let p = [Plane {
+            fd: 3,
+            offset: 0,
+            pitch: 64,
+        }];
         assert!(!dmabuf_attribs(1, (8, 8), &p, MOD_INVALID, true).contains(&PLANE_MOD_LO[0]));
         assert!(!dmabuf_attribs(1, (8, 8), &p, 5, false).contains(&PLANE_MOD_LO[0]));
     }

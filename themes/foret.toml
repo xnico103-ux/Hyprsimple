@@ -1,0 +1,12 @@
+name = "foret"
+background = "#1b2420"
+foreground = "#d3e0d6"
+accent = "#7fc99a"
+border_inactive = "#3b4a41"
+opacity = 0.95
+rounding = 12
+border_size = 2
+gaps_in = 4
+gaps_out = 8
+blur = false
+font = "Sans"

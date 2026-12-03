@@ -54,6 +54,10 @@ from PIL import Image; p=Image.open('$T/s.png').convert('RGB').getpixel((100,200
   check "vidéo : pas de crash" "'$BIN/hyprsimple-core' status | grep -q '\"wallpaper_running\": true'"
 fi
 
+check "thèmes listés"          "'$BIN/hyprsimple-core' theme list | grep -qx braise"
+check "thème appliqué"         "'$BIN/hyprsimple-core' theme braise && grep -q 'braise' '$XDG_CONFIG_HOME/hyprsimple/theme.toml'"
+check "thème inconnu refusé"   "! '$BIN/hyprsimple-core' theme nexistepas 2>/dev/null"
+
 check "pause du fond"          "'$BIN/hyprsimple-core' wallpaper pause"
 
 # Résilience : tuer le fond d'écran ne gêne ni le cœur ni le widget.

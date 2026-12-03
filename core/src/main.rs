@@ -27,6 +27,7 @@ const USAGE: &str = "usage: hyprsimple-core [run]
        hyprsimple-core apply <composant> <fichier.toml>
        hyprsimple-core rollback <composant>
        hyprsimple-core profile <nom|->
+       hyprsimple-core theme list | <nom>       thèmes prédéfinis (dossiers themes/)
        hyprsimple-core wallpaper pause|resume|reload
        hyprsimple-core watch <widget>           une ligne par mise à jour (pour Ironbar)
 composants : core wallpaper theme hyprland bar";
@@ -156,6 +157,66 @@ fn watch(widget: &str) -> ExitCode {
     }
 }
 
+/// Dossiers de thèmes, du plus prioritaire au moins prioritaire.
+fn theme_dirs() -> Vec<PathBuf> {
+    let mut d = vec![protocols::config::config_dir().join("themes")];
+    if let Ok(h) = std::env::var("HOME") {
+        d.push(PathBuf::from(h).join(".local/share/hyprsimple/themes"));
+    }
+    if let Some(p) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(PathBuf::from))
+    {
+        d.push(p.join("../share/hyprsimple/themes"));
+        d.push(p.join("../../themes"));
+    }
+    d
+}
+
+/// Nom → fichier, en ignorant les noms invalides ; le premier dossier gagne.
+fn themes() -> std::collections::BTreeMap<String, PathBuf> {
+    let mut m = std::collections::BTreeMap::new();
+    for dir in theme_dirs() {
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = p
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_string();
+            if p.extension().is_some_and(|x| x == "toml") && protocols::config::is_name(&name) {
+                m.entry(name).or_insert(p);
+            }
+        }
+    }
+    m
+}
+
+fn theme_cmd(arg: &str) -> ExitCode {
+    let all = themes();
+    if arg == "list" {
+        all.keys().for_each(|k| println!("{k}"));
+        return ExitCode::SUCCESS;
+    }
+    let Some(path) = all.get(arg) else {
+        eprintln!("thème inconnu « {arg} » (voir : hyprsimple-core theme list)");
+        return ExitCode::FAILURE;
+    };
+    match std::fs::read_to_string(path) {
+        Ok(toml) => report(call(&Request::Apply {
+            component: "theme".into(),
+            toml,
+        })),
+        Err(e) => {
+            eprintln!("{}: {e}", path.display());
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -217,10 +278,28 @@ fn main() -> ExitCode {
                 }
             }
         }
+        ["theme", arg] => theme_cmd(arg),
         ["watch", w] => watch(w),
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use protocols::config::{Component, ThemeCfg};
+
+    #[test]
+    fn bundled_themes_are_valid() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../themes");
+        let mut n = 0;
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let t = std::fs::read_to_string(e.path()).unwrap();
+            ThemeCfg::parse(&t).unwrap_or_else(|er| panic!("{}: {er}", e.path().display()));
+            n += 1;
+        }
+        assert!(n >= 5);
     }
 }

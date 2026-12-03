@@ -1,0 +1,12 @@
+name = "nuit"
+background = "#11111b"
+foreground = "#cdd6f4"
+accent = "#89b4fa"
+border_inactive = "#45475a"
+opacity = 0.95
+rounding = 10
+border_size = 2
+gaps_in = 4
+gaps_out = 8
+blur = false
+font = "Sans"

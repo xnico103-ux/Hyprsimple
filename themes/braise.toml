@@ -1,0 +1,12 @@
+name = "braise"
+background = "#1c1517"
+foreground = "#f0dcd2"
+accent = "#f28b5b"
+border_inactive = "#4d3a3a"
+opacity = 0.92
+rounding = 6
+border_size = 2
+gaps_in = 4
+gaps_out = 8
+blur = true
+font = "Sans"

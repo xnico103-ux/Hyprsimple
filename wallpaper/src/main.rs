@@ -188,7 +188,11 @@ impl App {
             .filter(|_| self.renderer.as_ref().is_some_and(|r| r.has_external()));
         eprintln!(
             "DMA-BUF zéro-copie: {}",
-            if self.dmabuf.is_some() { "disponible" } else { "indisponible" }
+            if self.dmabuf.is_some() {
+                "disponible"
+            } else {
+                "indisponible"
+            }
         );
     }
 

@@ -1,0 +1,12 @@
+name = "clair"
+background = "#eff1f5"
+foreground = "#4c4f69"
+accent = "#1e66f5"
+border_inactive = "#acb0be"
+opacity = 1.0
+rounding = 8
+border_size = 2
+gaps_in = 4
+gaps_out = 8
+blur = false
+font = "Sans"

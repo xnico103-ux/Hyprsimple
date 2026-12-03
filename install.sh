@@ -15,6 +15,8 @@ if [ "${1:-}" = "--from-source" ]; then
         install -m755 "target/release/$b" "$BIN/$b"
     done
     cp systemd/*.service systemd/*.target "$UNITS/"
+    mkdir -p "$HOME/.local/share/hyprsimple/themes"
+    cp themes/*.toml "$HOME/.local/share/hyprsimple/themes/"
 else
     REPO="${HYPRSIMPLE_REPO:?définir HYPRSIMPLE_REPO=utilisateur/depot}"
     TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT

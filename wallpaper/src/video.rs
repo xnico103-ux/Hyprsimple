@@ -13,15 +13,15 @@ use crate::render::{self, Renderer};
 use crate::source::{Content, Env};
 use glow::HasContext;
 use gstreamer as gst;
-use gstreamer_allocators::DmaBufMemory;
 use gstreamer::prelude::*;
+use gstreamer_allocators::DmaBufMemory;
 use gstreamer_app as gst_app;
 use gstreamer_video as gst_video;
 use gstreamer_video::prelude::*;
 use protocols::config::Fit;
+use smithay_client_toolkit::reexports::calloop::ping::Ping;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use smithay_client_toolkit::reexports::calloop::ping::Ping;
 use std::time::Instant;
 
 #[derive(Default)]
@@ -158,9 +158,7 @@ fn new_external_texture(gl: &glow::Context) -> Result<glow::Texture, String> {
 
 /// Le chemin DMA-BUF est-il envisageable sur cette machine ?
 fn dmabuf_possible(env: &Env) -> bool {
-    env.hw_decode
-        && env.dmabuf.is_some()
-        && gst::ElementFactory::find("vapostproc").is_some()
+    env.hw_decode && env.dmabuf.is_some() && gst::ElementFactory::find("vapostproc").is_some()
 }
 
 impl VideoContent {
