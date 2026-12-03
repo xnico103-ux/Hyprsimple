@@ -1704,6 +1704,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hyprsimple-widget-sysinfo"
+version = "0.1.0"
+dependencies = [
+ "protocols",
+ "serde_json",
+]
+
+[[package]]
 name = "i-slint-backend-linuxkms"
 version = "1.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
