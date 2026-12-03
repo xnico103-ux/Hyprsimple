@@ -1695,6 +1695,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hyprsimple-widget-battery"
+version = "0.1.0"
+dependencies = [
+ "protocols",
+ "serde_json",
+]
+
+[[package]]
 name = "hyprsimple-widget-clock"
 version = "0.1.0"
 dependencies = [
