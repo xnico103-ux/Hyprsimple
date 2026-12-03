@@ -70,6 +70,10 @@ struct Screen {
     /// Un frame callback est en vol : le compositeur n'a pas encore affiché notre dernier rendu.
     frame_pending: bool,
     last_draw: Option<Instant>,
+    /// Pause demandée pour cet écran seul (en plus de la pause globale).
+    hold: bool,
+    /// Dernier état de pause transmis au contenu.
+    applied_pause: bool,
 }
 
 struct App {
@@ -213,8 +217,8 @@ impl App {
             dmabuf: self.dmabuf,
         };
         let (gl, r) = (self.gl.as_ref().unwrap(), self.renderer.as_ref().unwrap());
-        let paused = self.paused;
         let s = &mut self.screens[i];
+        let paused = self.paused || s.hold;
 
         if s.content.is_none() || s.built_for.as_ref() != Some(&(src.clone(), hw)) {
             if let Some(mut old) = s.content.take() {
@@ -224,6 +228,7 @@ impl App {
             if paused {
                 c.set_paused(true, now);
             }
+            s.applied_pause = paused;
             s.content = Some(c);
             s.built_for = Some((src.clone(), hw));
             s.fps = src.fps;
@@ -288,25 +293,56 @@ impl App {
         }
     }
 
+    /// Répercute la pause effective (globale ou propre à l'écran) sur chaque contenu.
+    fn sync_pause(&mut self) {
+        let now = Instant::now();
+        for s in &mut self.screens {
+            let want = self.paused || s.hold;
+            if want != s.applied_pause {
+                if let Some(c) = s.content.as_mut() {
+                    c.set_paused(want, now);
+                }
+                s.applied_pause = want;
+            }
+        }
+        self.tick();
+    }
+
     fn set_paused(&mut self, paused: bool) {
         if self.paused == paused {
             return;
         }
         self.paused = paused;
-        let now = Instant::now();
-        for s in &mut self.screens {
-            if let Some(c) = s.content.as_mut() {
-                c.set_paused(paused, now);
+        eprintln!("{}", if paused { "pause" } else { "reprise" });
+        self.sync_pause();
+    }
+
+    fn set_output_paused(&mut self, output: &str, paused: bool) {
+        let names: Vec<String> = self
+            .screens
+            .iter()
+            .map(|s| self.output_name(&s.output))
+            .collect();
+        let mut found = false;
+        for (s, n) in self.screens.iter_mut().zip(names) {
+            if n == output {
+                s.hold = paused;
+                found = true;
             }
         }
-        eprintln!("{}", if paused { "pause" } else { "reprise" });
-        self.tick();
+        if !found {
+            return eprintln!("écran inconnu : {output}");
+        }
+        eprintln!("{} ({output})", if paused { "pause" } else { "reprise" });
+        self.sync_pause();
     }
 
     fn command(&mut self, cmd: WallpaperCmd) {
         match cmd {
             WallpaperCmd::Pause => self.set_paused(true),
             WallpaperCmd::Resume => self.set_paused(false),
+            WallpaperCmd::PauseOutput { output } => self.set_output_paused(&output, true),
+            WallpaperCmd::ResumeOutput { output } => self.set_output_paused(&output, false),
             WallpaperCmd::Reload => {
                 if self.cli_path.is_some() {
                     return eprintln!("reload ignoré : chemin imposé en argument");
@@ -436,6 +472,8 @@ impl OutputHandler for App {
             dirty: true,
             frame_pending: false,
             last_draw: None,
+            hold: false,
+            applied_pause: false,
         });
     }
 

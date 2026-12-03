@@ -58,6 +58,11 @@ check "thèmes listés"          "'$BIN/hyprsimple-core' theme list | grep -qx b
 check "thème appliqué"         "'$BIN/hyprsimple-core' theme braise && grep -q 'braise' '$XDG_CONFIG_HOME/hyprsimple/theme.toml'"
 check "thème inconnu refusé"   "! '$BIN/hyprsimple-core' theme nexistepas 2>/dev/null"
 
+OUT="$(swaymsg -s "$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock | head -1)" -t get_outputs | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["name"])')"
+check "pause d'un seul écran"  "'$BIN/hyprsimple-core' wallpaper pause '$OUT' && sleep 0.5 && grep -q \"pause ($OUT)\" '$T/wp.log'"
+check "reprise de cet écran"   "'$BIN/hyprsimple-core' wallpaper resume '$OUT' && sleep 0.5 && grep -q \"reprise ($OUT)\" '$T/wp.log'"
+check "écran inconnu signalé"  "'$BIN/hyprsimple-core' wallpaper pause ZZ-9 && sleep 0.5 && grep -q 'écran inconnu : ZZ-9' '$T/wp.log'"
+
 check "pause du fond"          "'$BIN/hyprsimple-core' wallpaper pause"
 
 # Résilience : tuer le fond d'écran ne gêne ni le cœur ni le widget.

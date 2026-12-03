@@ -29,7 +29,8 @@ Puis suivre les deux étapes affichées (ligne `require` dans `hyprland.lua`, ac
     hyprsimple-core apply theme theme.toml    # valide → sauvegarde → applique → rollback si échec
     hyprsimple-core rollback theme
     hyprsimple-core profile jeu               # changer de profil (« - » = racine)
-    hyprsimple-core wallpaper pause|resume    # pour Hypridle
+    hyprsimple-core wallpaper pause|resume [écran]   # pour Hypridle ; écran = un seul moniteur (plein écran : automatique)
+    hyprsimple-core theme list | <nom>       # thèmes prédéfinis du dossier themes/
 
 Configuration : `~/.config/hyprsimple/{core,wallpaper,theme,hyprland,bar}.toml`
 (exemples dans `config/examples/`). Avec un profil actif, tout sauf `core.toml` vit dans

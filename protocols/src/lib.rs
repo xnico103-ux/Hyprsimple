@@ -100,6 +100,13 @@ pub enum WallpaperCmd {
     /// Suspend tout rendu et tout décodage (plein écran, écrans éteints).
     Pause,
     Resume,
+    /// Suspend un seul écran (nom de sortie Wayland, ex. `DP-1`).
+    PauseOutput {
+        output: String,
+    },
+    ResumeOutput {
+        output: String,
+    },
     /// Relit `wallpaper.toml`.
     Reload,
 }
@@ -175,5 +182,10 @@ mod tests {
     fn wallpaper_cmd_wire_format() {
         let j = serde_json::to_string(&WallpaperCmd::Pause).unwrap();
         assert_eq!(j, r#"{"type":"pause"}"#);
+        let j = serde_json::to_string(&WallpaperCmd::PauseOutput {
+            output: "DP-1".into(),
+        })
+        .unwrap();
+        assert_eq!(j, r#"{"type":"pause_output","output":"DP-1"}"#);
     }
 }

@@ -28,7 +28,7 @@ const USAGE: &str = "usage: hyprsimple-core [run]
        hyprsimple-core rollback <composant>
        hyprsimple-core profile <nom|->
        hyprsimple-core theme list | <nom>       thèmes prédéfinis (dossiers themes/)
-       hyprsimple-core wallpaper pause|resume|reload
+       hyprsimple-core wallpaper pause|resume|reload [écran]   (écran : pause/reprise d'un seul écran)
        hyprsimple-core watch <widget>           une ligne par mise à jour (pour Ironbar)
 composants : core wallpaper theme hyprland bar";
 
@@ -46,17 +46,39 @@ fn watch_hyprland(engine: Arc<Engine>, st: server::Shared) {
         eprintln!("Hyprland introuvable : événements désactivés");
         return;
     };
+    // Moniteur mis en pause par le plein écran en cours (None = pause globale ou rien).
+    let mut paused_output: Option<String> = None;
+    let mut global = false;
     loop {
         let r = hypr::events_at(&dir, |event| {
             if let hypr::Event::Fullscreen(on) = event {
                 st.lock().unwrap_or_else(|e| e.into_inner()).fullscreen = on;
-                if engine.load().wallpaper.pause_on_fullscreen {
-                    let cmd = if on {
-                        WallpaperCmd::Pause
-                    } else {
-                        WallpaperCmd::Resume
-                    };
-                    let _ = engine.wallpaper(&cmd);
+                if !engine.load().wallpaper.pause_on_fullscreen {
+                    return;
+                }
+                let cmds = if on {
+                    match hypr::active_monitor(&dir) {
+                        Some(output) => {
+                            paused_output = Some(output.clone());
+                            vec![WallpaperCmd::PauseOutput { output }]
+                        }
+                        None => {
+                            global = true;
+                            vec![WallpaperCmd::Pause]
+                        }
+                    }
+                } else {
+                    let mut v = vec![];
+                    if let Some(output) = paused_output.take() {
+                        v.push(WallpaperCmd::ResumeOutput { output });
+                    }
+                    if std::mem::take(&mut global) {
+                        v.push(WallpaperCmd::Resume);
+                    }
+                    v
+                };
+                for c in cmds {
+                    let _ = engine.wallpaper(&c);
                 }
             }
         });
@@ -259,10 +281,16 @@ fn main() -> ExitCode {
             let name = if *name == "-" { "" } else { name };
             report(call(&Request::SetProfile { name: name.into() }))
         }
-        ["wallpaper", cmd @ ("pause" | "resume" | "reload")] => {
-            let c = match *cmd {
-                "pause" => WallpaperCmd::Pause,
-                "resume" => WallpaperCmd::Resume,
+        ["wallpaper", cmd @ ("pause" | "resume" | "reload"), rest @ ..] if rest.len() <= 1 => {
+            let c = match (*cmd, rest.first()) {
+                ("pause", Some(o)) => WallpaperCmd::PauseOutput {
+                    output: (*o).into(),
+                },
+                ("resume", Some(o)) => WallpaperCmd::ResumeOutput {
+                    output: (*o).into(),
+                },
+                ("pause", None) => WallpaperCmd::Pause,
+                ("resume", None) => WallpaperCmd::Resume,
                 _ => WallpaperCmd::Reload,
             };
             // Direct : fonctionne même si le cœur est arrêté (ex. appelé par Hypridle).

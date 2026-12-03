@@ -72,6 +72,13 @@ fn ours(errors: &str) -> Option<String> {
     (!lines.is_empty()).then(|| lines.join("; "))
 }
 
+/// Nom du moniteur qui porte le focus (`hyprctl activeworkspace -j` → champ `monitor`).
+pub fn active_monitor(dir: &Path) -> Option<String> {
+    let t = request_at(dir, "j/activeworkspace").ok()?;
+    let v: serde_json::Value = serde_json::from_str(&t).ok()?;
+    v.get("monitor")?.as_str().map(String::from)
+}
+
 /// Lit les événements jusqu'à la fin de la connexion.
 pub fn events_at(dir: &Path, mut handler: impl FnMut(Event)) -> io::Result<()> {
     let stream = UnixStream::connect(dir.join(".socket2.sock"))?;
@@ -118,6 +125,22 @@ mod tests {
             s.write_all(b"ok").unwrap();
         });
         assert!(reload(&dir).is_ok());
+        t.join().unwrap();
+    }
+
+    #[test]
+    fn active_monitor_is_read_from_json() {
+        let dir = temp_dir("mon");
+        let l = UnixListener::bind(dir.join(".socket.sock")).unwrap();
+        let t = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut buf = [0u8; 32];
+            let n = s.read(&mut buf).unwrap();
+            assert_eq!(&buf[..n], b"j/activeworkspace");
+            s.write_all(br#"{"id":1,"name":"1","monitor":"DP-2"}"#)
+                .unwrap();
+        });
+        assert_eq!(active_monitor(&dir).as_deref(), Some("DP-2"));
         t.join().unwrap();
     }
 
