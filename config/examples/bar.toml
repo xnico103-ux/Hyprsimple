@@ -1,0 +1,6 @@
+enabled = true
+position = "top"
+height = 32
+left = ["workspaces"]
+center = ["widget:clock"]   # widget Hyprsimple ; sans préfixe = module Ironbar natif
+right = ["tray"]

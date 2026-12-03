@@ -7,3 +7,4 @@ license.workspace = true
 [dependencies]
 protocols = { path = "../../protocols" }
 serde_json.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }

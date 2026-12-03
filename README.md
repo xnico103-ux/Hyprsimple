@@ -1,21 +1,56 @@
 # Hyprsimple
 
-Bureau Wayland minimal basé sur Hyprland, écrit en Rust.
+Bureau Wayland minimal basé sur Hyprland, écrit en Rust. Aucun composant n'est indispensable
+aux autres : le cœur, le fond d'écran, la barre, l'interface et chaque widget sont des
+processus indépendants (services systemd utilisateur).
 
-## Installer
-    curl -fsSL https://raw.githubusercontent.com/CHANGE-MOI/Hyprsimple/main/install.sh | sh
+```
+core/        gestionnaire central : config, sauvegarde, rollback, génération Lua/Ironbar, widgets
+wallpaper/   fond d'écran : layer-shell + EGL/GLES (image, WebP animé, shader GLSL, vidéo GStreamer)
+settings/    interface de personnalisation Slint (ne tourne que lorsqu'elle est ouverte)
+widgets/     widgets (un binaire par widget) ; exemple : clock
+protocols/   API commune (JSON par ligne sur sockets Unix) + schéma de config TOML
+integrations/ notes sur Hyprland ; config/ exemples ; systemd/ unités ; tests/ bout en bout
+```
 
-## Hyprland
-Voir `integrations/HYPRLAND.md`.
+## Installer (depuis les sources)
 
-## Étapes
-1. Workspace et protocole (fait)
-2. Moteur de fond d'écran (image fixe : fait ; vidéo, WebP, shaders : à faire)
-3. Gestionnaire central et sauvegardes (fait : supervision, IPC Hyprland, rollback)
-4. Interface Slint
-5. API widgets
-6. Intégration Ironbar
-7. Optimisation
+    sudo apt install pkg-config libwayland-dev libegl-dev libgles-dev libfontconfig1-dev \
+        libxkbcommon-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+    ./install.sh --from-source
 
-## Tester le fond d'écran
-    cargo run -p hyprsimple-wallpaper -- ~/Images/mon-fond.png
+Puis suivre les deux étapes affichées (ligne `require` dans `hyprland.lua`, activation de
+`hyprsimple.target`). La barre nécessite [Ironbar](https://github.com/JakeStanger/ironbar) installé séparément.
+
+## Utilisation
+
+    hyprsimple-settings                       # interface graphique
+    hyprsimple-core status                    # état
+    hyprsimple-core apply theme theme.toml    # valide → sauvegarde → applique → rollback si échec
+    hyprsimple-core rollback theme
+    hyprsimple-core profile jeu               # changer de profil (« - » = racine)
+    hyprsimple-core wallpaper pause|resume    # pour Hypridle
+
+Configuration : `~/.config/hyprsimple/{core,wallpaper,theme,hyprland,bar}.toml`
+(exemples dans `config/examples/`). Avec un profil actif, tout sauf `core.toml` vit dans
+`profiles/<nom>/`. Les sauvegardes sont dans `.backups/` à côté de chaque fichier.
+
+## Développer
+
+    cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+    cargo build --release --workspace && tests/e2e.sh   # sway headless + grim requis
+
+Voir `integrations/HYPRLAND.md` (ce qu'on sait d'Hyprland) et `protocols/WIDGETS.md` (écrire un widget).
+
+## État du projet
+
+| Étape | État |
+|---|---|
+| Base Hyprland (Lua généré, systemd, Hypridle/Hyprlock) | fait, **non testé sur un vrai Hyprland** |
+| Fond d'écran : image, WebP animé, shader, MP4 (logiciel) | fait, testé sous sway headless |
+| Fond d'écran : décodage VA-API, zéro-copie DMA-BUF | **à faire / non vérifié** (pas de GPU ici) |
+| Cœur, sauvegardes, rollback, profils | fait, testé |
+| Interface Slint | fait, rendu vérifié, clics non testés ; pas de sélecteur de fichier |
+| API et widgets | fait (widget clock) |
+| Intégration Ironbar | config générée ; **non testée avec Ironbar réel** |
+| Optimisation CPU/RAM/GPU/démarrage | mesures initiales seulement |

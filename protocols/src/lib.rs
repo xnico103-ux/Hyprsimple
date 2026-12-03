@@ -45,13 +45,25 @@ pub enum Request {
     /// Recharge tous les composants (validation puis application, rollback si échec).
     Reload,
     /// Active un profil (`""` = racine).
-    SetProfile { name: String },
+    SetProfile {
+        name: String,
+    },
     /// Écrit un composant (`wallpaper`, `theme`, `hyprland`, `bar`, `core`) avec validation,
     /// sauvegarde et rollback.
-    Apply { component: String, toml: String },
+    Apply {
+        component: String,
+        toml: String,
+    },
     /// Restaure la sauvegarde la plus récente d'un composant.
-    Rollback { component: String },
+    Rollback {
+        component: String,
+    },
     ListWidgets,
+    /// Abonnement : le cœur envoie une ligne `Response::Widget` à chaque changement
+    /// (aucun polling), jusqu'à fermeture de la connexion.
+    Watch {
+        widget: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -61,6 +73,7 @@ pub enum Response {
     Error { message: String },
     Status(Status),
     Widgets { widgets: Vec<WidgetInfo> },
+    Widget(WidgetInfo),
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -120,7 +133,11 @@ mod tests {
 
     #[test]
     fn message_roundtrip() {
-        let m = Message::Update { widget: "clock".into(), text: "12:00".into(), class: None };
+        let m = Message::Update {
+            widget: "clock".into(),
+            text: "12:00".into(),
+            class: None,
+        };
         let json = serde_json::to_string(&m).unwrap();
         assert!(json.contains("\"type\":\"update\""));
         assert_eq!(serde_json::from_str::<Message>(&json).unwrap(), m);
@@ -129,15 +146,27 @@ mod tests {
     #[test]
     fn old_minimal_hello_still_parses() {
         let m: Message = serde_json::from_str(r#"{"type":"hello","widget":"x"}"#).unwrap();
-        assert_eq!(m, Message::Hello { widget: "x".into(), api: 0 });
+        assert_eq!(
+            m,
+            Message::Hello {
+                widget: "x".into(),
+                api: 0
+            }
+        );
     }
 
     #[test]
     fn request_and_response_roundtrip() {
-        let r = Request::Apply { component: "theme".into(), toml: "x = 1".into() };
+        let r = Request::Apply {
+            component: "theme".into(),
+            toml: "x = 1".into(),
+        };
         let j = serde_json::to_string(&r).unwrap();
         assert_eq!(serde_json::from_str::<Request>(&j).unwrap(), r);
-        let s = Response::Status(Status { api: API_VERSION, ..Default::default() });
+        let s = Response::Status(Status {
+            api: API_VERSION,
+            ..Default::default()
+        });
         let j = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Response>(&j).unwrap(), s);
     }

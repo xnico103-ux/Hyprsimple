@@ -1,0 +1,53 @@
+#!/bin/bash
+# Test de bout en bout sous sway headless (sans GPU) : cœur + fond d'écran + widget horloge.
+# Prérequis : sway, grim, python3 (Pillow). Usage : tests/e2e.sh [dossier des binaires]
+set -u
+BIN="${1:-$(dirname "$0")/../target/release}"
+T="$(mktemp -d)"; trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$T"' EXIT
+export XDG_RUNTIME_DIR="$T/run" XDG_CONFIG_HOME="$T/cfg" HOME="$T/home"
+export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
+mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME/hyprsimple" "$HOME"; chmod 700 "$XDG_RUNTIME_DIR"
+: > "$T/sway.conf"
+sway -c "$T/sway.conf" >"$T/sway.log" 2>&1 &
+for _ in $(seq 50); do ls "$XDG_RUNTIME_DIR" | grep -q '^wayland-[0-9]*$' && break; sleep 0.1; done
+export WAYLAND_DISPLAY="$(ls "$XDG_RUNTIME_DIR" | grep -E '^wayland-[0-9]+$' | head -1)"
+fail=0; ok() { echo "OK   $1"; }; ko() { echo "FAIL $1"; fail=1; }
+check() { if eval "$2"; then ok "$1"; else ko "$1"; fi; }
+
+# Image de test : moitié rouge, moitié bleue.
+python3 -c "
+from PIL import Image; im=Image.new('RGB',(640,360),(255,0,0)); im.paste((0,0,255),(320,0,640,360)); im.save('$T/a.png')
+im=Image.new('RGB',(640,360),(0,255,0)); im.save('$T/b.png')"
+printf 'path = "%s"\nfps = 10\n' "$T/a.png" > "$XDG_CONFIG_HOME/hyprsimple/wallpaper.toml"
+printf 'widgets = ["clock"]\n' > "$XDG_CONFIG_HOME/hyprsimple/core.toml"
+
+PATH="$BIN:$PATH" "$BIN/hyprsimple-core" run >"$T/core.log" 2>&1 &
+"$BIN/hyprsimple-wallpaper" >"$T/wp.log" 2>&1 &
+sleep 2.5
+px() { grim "$T/s.png"; python3 -c "
+from PIL import Image; im=Image.open('$T/s.png').convert('RGB'); print(im.getpixel(($1,$2)))"; }
+
+check "génération du Lua"      "grep -q 'hl.bind' '$XDG_CONFIG_HOME/hypr/hyprsimple/generated.lua'"
+check "génération Ironbar"     "grep -q 'position' '$XDG_CONFIG_HOME/hyprsimple/generated/ironbar.toml'"
+check "cœur : status"          "'$BIN/hyprsimple-core' status | grep -q '\"wallpaper_running\": true'"
+check "widget horloge inscrit" "'$BIN/hyprsimple-core' widgets | grep -q clock"
+check "watch horloge (1 ligne)" "timeout 3 '$BIN/hyprsimple-core' watch clock | grep -Eq '^[0-9]{2}:[0-9]{2}\$'"
+check "fond rouge à gauche"    "[ \"\$(px 100 200)\" = '(255, 0, 0)' ]"
+check "fond bleu à droite"     "[ \"\$(px 1000 200)\" = '(0, 0, 255)' ]"
+
+printf 'path = "%s"\nfps = 10\n' "$T/b.png" > "$T/new.toml"
+check "apply wallpaper"        "'$BIN/hyprsimple-core' apply wallpaper '$T/new.toml'"
+sleep 1.5
+check "fond vert après reload" "[ \"\$(px 100 200)\" = '(0, 255, 0)' ]"
+check "apply invalide refusé"  "! '$BIN/hyprsimple-core' apply theme <(echo 'rounding = 999') 2>/dev/null"
+check "rollback restaure"      "'$BIN/hyprsimple-core' rollback wallpaper"
+sleep 1.5
+check "fond rouge après rollback" "[ \"\$(px 100 200)\" = '(255, 0, 0)' ]"
+check "pause du fond"          "'$BIN/hyprsimple-core' wallpaper pause"
+
+# Résilience : tuer le fond d'écran ne gêne ni le cœur ni le widget.
+kill %3 2>/dev/null; sleep 0.5
+check "cœur vivant sans fond"  "'$BIN/hyprsimple-core' status | grep -q '\"wallpaper_running\": false'"
+check "widget vivant"          "'$BIN/hyprsimple-core' widgets | grep -q clock"
+[ $fail = 0 ] && echo "TOUT EST OK" || { echo "ÉCHECS"; tail -5 "$T/core.log" "$T/wp.log"; }
+exit $fail

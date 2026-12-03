@@ -47,13 +47,29 @@ pub fn request_at(dir: &Path, cmd: &str) -> io::Result<String> {
     Ok(out)
 }
 
-/// Recharge la config. Une réponse autre que « ok » est une erreur.
+/// Recharge la config. Une réponse autre que « ok » est une erreur ; ensuite on interroge
+/// `configerrors` et on ne retient que les erreurs qui concernent Hyprsimple, pour ne pas
+/// annuler nos changements à cause d'une faute présente dans le reste de la config de l'utilisateur.
 pub fn reload(dir: &Path) -> Result<(), String> {
     let answer = request_at(dir, "reload").map_err(|e| e.to_string())?;
     match answer.trim() {
-        "" | "ok" => Ok(()),
-        other => Err(other.to_string()),
+        "" | "ok" => {}
+        other => return Err(other.to_string()),
     }
+    let errors = request_at(dir, "configerrors").unwrap_or_default();
+    match ours(&errors) {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
+/// Lignes d'erreur de config mentionnant Hyprsimple.
+fn ours(errors: &str) -> Option<String> {
+    let lines: Vec<&str> = errors
+        .lines()
+        .filter(|l| l.to_ascii_lowercase().contains("hyprsimple"))
+        .collect();
+    (!lines.is_empty()).then(|| lines.join("; "))
 }
 
 /// Lit les événements jusqu'à la fin de la connexion.
@@ -103,6 +119,16 @@ mod tests {
         });
         assert!(reload(&dir).is_ok());
         t.join().unwrap();
+    }
+
+    #[test]
+    fn only_our_config_errors_count() {
+        assert_eq!(ours(""), None);
+        assert_eq!(
+            ours("Config error in file /home/u/.config/hypr/custom.lua"),
+            None
+        );
+        assert!(ours("a\nError in hypr/hyprsimple/generated.lua:3: oops").is_some());
     }
 
     #[test]

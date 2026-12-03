@@ -1,0 +1,12 @@
+# Image, vidéo (mp4/webm), WebP animé ou shader (.glsl / .frag).
+path = "/home/utilisateur/Images/fond.png"   # chemin absolu
+fit = "fill"                 # fill | contain | stretch
+fps = 30                     # plafond pour animations, vidéos, shaders
+pause_on_fullscreen = true
+pause_when_screen_off = true
+hw_decode = true
+
+# Un autre fond pour un écran précis :
+# [outputs.DP-1]
+# path = "/home/moi/fonds/pluie.mp4"
+# fps = 24

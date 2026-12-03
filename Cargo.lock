@@ -1670,6 +1670,7 @@ dependencies = [
 name = "hyprsimple-widget-clock"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "protocols",
  "serde_json",
 ]

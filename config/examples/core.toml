@@ -1,0 +1,3 @@
+profile = ""            # vide = racine ; sinon dossier profiles/<nom>/
+backups_kept = 10
+widgets = ["clock"]     # lancés et relancés automatiquement par le cœur

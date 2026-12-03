@@ -1,13 +1,35 @@
 #!/bin/sh
-# Hyprsimple : installation en une commande.
+# Hyprsimple : installation.
+#   ./install.sh --from-source   compile ici (Rust requis) et installe dans ~/.local
+#   ./install.sh                 télécharge la dernière version publiée (vérifie le SHA-256)
 set -eu
-REPO="${HYPRSIMPLE_REPO:-CHANGE-MOI/Hyprsimple}"
 BIN="$HOME/.local/bin"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
-mkdir -p "$BIN"
-URL="https://github.com/$REPO/releases/latest/download"
-curl -fsSL "$URL/hyprsimple-x86_64.tar.gz" -o "$TMP/h.tar.gz"
-curl -fsSL "$URL/hyprsimple-x86_64.tar.gz.sha256" -o "$TMP/h.sha256"
-(cd "$TMP" && sha256sum -c h.sha256 >/dev/null) || { echo "checksum invalide"; exit 1; }
-tar -xzf "$TMP/h.tar.gz" -C "$BIN"
-echo "Hyprsimple installé dans $BIN"
+UNITS="$HOME/.config/systemd/user"
+HYPR="$HOME/.config/hypr"
+mkdir -p "$BIN" "$UNITS" "$HYPR/hyprsimple"
+
+if [ "${1:-}" = "--from-source" ]; then
+    cd "$(dirname "$0")"
+    cargo build --release --workspace
+    for b in hyprsimple-core hyprsimple-wallpaper hyprsimple-settings hyprsimple-widget-clock; do
+        install -m755 "target/release/$b" "$BIN/$b"
+    done
+    cp systemd/*.service systemd/*.target "$UNITS/"
+else
+    REPO="${HYPRSIMPLE_REPO:?définir HYPRSIMPLE_REPO=utilisateur/depot}"
+    TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+    URL="https://github.com/$REPO/releases/latest/download"
+    curl -fsSL "$URL/hyprsimple-x86_64.tar.gz" -o "$TMP/h.tar.gz"
+    curl -fsSL "$URL/hyprsimple-x86_64.tar.gz.sha256" -o "$TMP/h.sha256"
+    (cd "$TMP" && sha256sum -c h.sha256 >/dev/null) || { echo "checksum invalide"; exit 1; }
+    tar -xzf "$TMP/h.tar.gz" -C "$TMP"
+    install -m755 "$TMP"/hyprsimple-* "$BIN/"
+    cp "$TMP"/systemd/* "$UNITS/"
+fi
+
+# Le fichier Lua généré doit exister avant que Hyprland ne le require.
+"$BIN/hyprsimple-core" generate
+echo "Hyprsimple installé dans $BIN."
+echo "Étapes restantes :"
+echo "  1. ajouter à $HYPR/hyprland.lua :  require(\"hyprsimple/generated\")   (exemple : config/hypr/hyprland.lua)"
+echo "  2. systemctl --user daemon-reload && systemctl --user enable hyprsimple.target"

@@ -1,0 +1,12 @@
+[Unit]
+Description=Hyprsimple : gestionnaire central
+PartOf=hyprsimple.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/hyprsimple-core run
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=hyprsimple.target

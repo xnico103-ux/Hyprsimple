@@ -1,0 +1,350 @@
+//! Chargement, génération et application des configurations.
+//!
+//! Règle : un composant cassé n'arrête jamais les autres. Au chargement on retombe sur les
+//! valeurs par défaut du seul composant fautif (avec un avertissement) ; à l'application,
+//! tout changement est validé, sauvegardé, activé, puis annulé si l'activation échoue.
+use crate::{hypr, ironbar, lua, paths::Paths, store};
+use protocols::config::{BarCfg, Component, CoreCfg, HyprlandCfg, ThemeCfg, WallpaperCfg};
+use protocols::WallpaperCmd;
+use std::io::Write;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+#[derive(Debug, Default)]
+pub struct Loaded {
+    pub core: CoreCfg,
+    pub wallpaper: WallpaperCfg,
+    pub theme: ThemeCfg,
+    pub hyprland: HyprlandCfg,
+    pub bar: BarCfg,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Comp {
+    Core,
+    Wallpaper,
+    Theme,
+    Hyprland,
+    Bar,
+}
+
+impl Comp {
+    pub fn from_name(n: &str) -> Option<Self> {
+        Some(match n {
+            "core" => Self::Core,
+            "wallpaper" => Self::Wallpaper,
+            "theme" => Self::Theme,
+            "hyprland" => Self::Hyprland,
+            "bar" => Self::Bar,
+            _ => return None,
+        })
+    }
+    pub fn file(self) -> &'static str {
+        match self {
+            Self::Core => CoreCfg::FILE,
+            Self::Wallpaper => WallpaperCfg::FILE,
+            Self::Theme => ThemeCfg::FILE,
+            Self::Hyprland => HyprlandCfg::FILE,
+            Self::Bar => BarCfg::FILE,
+        }
+    }
+    pub fn validate(self, text: &str) -> Result<(), String> {
+        match self {
+            Self::Core => CoreCfg::parse(text).map(drop),
+            Self::Wallpaper => WallpaperCfg::parse(text).map(drop),
+            Self::Theme => ThemeCfg::parse(text).map(drop),
+            Self::Hyprland => HyprlandCfg::parse(text).map(drop),
+            Self::Bar => BarCfg::parse(text).map(drop),
+        }
+    }
+}
+
+pub struct Engine {
+    pub paths: Paths,
+    /// Dossier des sockets de Hyprland, `None` hors session Hyprland.
+    pub hypr_dir: Option<PathBuf>,
+    pub wallpaper_sock: PathBuf,
+    /// Redémarrer le service Ironbar après un changement de barre (désactivé en test).
+    pub restart_bar: bool,
+}
+
+fn or_default<T: Component>(dir: &Path, warnings: &mut Vec<String>) -> T {
+    T::load_from(dir).unwrap_or_else(|e| {
+        warnings.push(format!("{e} — valeurs par défaut utilisées"));
+        T::default()
+    })
+}
+
+impl Engine {
+    pub fn from_env() -> Self {
+        Self {
+            paths: Paths::from_env(),
+            hypr_dir: hypr::socket_dir(),
+            wallpaper_sock: protocols::wallpaper_socket_path(),
+            restart_bar: true,
+        }
+    }
+
+    pub fn load(&self) -> Loaded {
+        let mut w = Vec::new();
+        let core: CoreCfg = or_default(&self.paths.root, &mut w);
+        let dir = if self.paths.profile_exists(&core.profile) {
+            self.paths.component_dir(&core.profile)
+        } else {
+            w.push(format!(
+                "profil « {} » introuvable : racine utilisée",
+                core.profile
+            ));
+            self.paths.root.clone()
+        };
+        Loaded {
+            wallpaper: or_default(&dir, &mut w),
+            theme: or_default(&dir, &mut w),
+            hyprland: or_default(&dir, &mut w),
+            bar: or_default(&dir, &mut w),
+            core,
+            warnings: w,
+        }
+    }
+
+    fn dir_for(&self, c: Comp, profile: &str) -> PathBuf {
+        if c == Comp::Core {
+            self.paths.root.clone()
+        } else {
+            self.paths.component_dir(profile)
+        }
+    }
+
+    /// Écrit les fichiers générés (Lua et Ironbar) depuis l'état courant sur disque.
+    pub fn generate(&self) -> Result<Loaded, String> {
+        let l = self.load();
+        store::write_atomic(
+            &self.paths.hypr_generated,
+            &lua::generate(&l.theme, &l.hyprland),
+        )
+        .map_err(|e| format!("generated.lua: {e}"))?;
+        store::write_atomic(&self.paths.ironbar_config(), &ironbar::config(&l.bar))
+            .map_err(|e| format!("ironbar.toml: {e}"))?;
+        store::write_atomic(&self.paths.ironbar_css(), &ironbar::css(&l.theme))
+            .map_err(|e| format!("ironbar.css: {e}"))?;
+        Ok(l)
+    }
+
+    fn reload_hypr(&self) -> Result<(), String> {
+        match &self.hypr_dir {
+            Some(d) => hypr::reload(d),
+            None => Ok(()),
+        }
+    }
+
+    fn restart_bar(&self) {
+        if self.restart_bar {
+            let _ = std::process::Command::new("systemctl")
+                .args(["--user", "restart", "hyprsimple-ironbar.service"])
+                .status();
+        }
+    }
+
+    /// Envoie une commande au moteur de fond d'écran. `Ok(false)` : il ne tourne pas.
+    pub fn wallpaper(&self, cmd: &WallpaperCmd) -> std::io::Result<bool> {
+        let Ok(mut s) = UnixStream::connect(&self.wallpaper_sock) else {
+            return Ok(false);
+        };
+        s.set_write_timeout(Some(Duration::from_secs(1)))?;
+        let mut line = serde_json::to_string(cmd).map_err(std::io::Error::other)?;
+        line.push('\n');
+        s.write_all(line.as_bytes())?;
+        Ok(true)
+    }
+
+    pub fn wallpaper_running(&self) -> bool {
+        UnixStream::connect(&self.wallpaper_sock).is_ok()
+    }
+
+    /// Met en place les effets d'un composant déjà écrit sur disque.
+    fn activate(&self, c: Comp) -> Result<(), String> {
+        match c {
+            Comp::Wallpaper => {
+                self.wallpaper(&WallpaperCmd::Reload)
+                    .map_err(|e| e.to_string())?;
+                Ok(())
+            }
+            Comp::Theme | Comp::Hyprland => {
+                self.generate()?;
+                if c == Comp::Theme {
+                    self.restart_bar();
+                }
+                self.reload_hypr()
+            }
+            Comp::Bar => {
+                self.generate()?;
+                self.restart_bar();
+                Ok(())
+            }
+            Comp::Core => {
+                self.generate()?;
+                self.restart_bar();
+                let _ = self.wallpaper(&WallpaperCmd::Reload);
+                self.reload_hypr()
+            }
+        }
+    }
+
+    /// Valide, sauvegarde, écrit, active ; restaure l'ancien état en cas d'échec.
+    pub fn apply(&self, name: &str, text: &str) -> Result<(), String> {
+        let c = Comp::from_name(name).ok_or_else(|| format!("composant inconnu « {name} »"))?;
+        let core = CoreCfg::load_from(&self.paths.root).unwrap_or_default();
+        let dir = self.dir_for(c, &core.profile);
+        let target = dir.join(format!("{}.toml", c.file()));
+        store::apply(
+            &target,
+            text,
+            &self.paths.backups(&dir),
+            core.backups_kept,
+            |t| c.validate(t),
+            || self.activate(c),
+        )
+    }
+
+    /// Restaure la sauvegarde la plus récente d'un composant.
+    pub fn rollback(&self, name: &str) -> Result<(), String> {
+        let c = Comp::from_name(name).ok_or_else(|| format!("composant inconnu « {name} »"))?;
+        let core = CoreCfg::load_from(&self.paths.root).unwrap_or_default();
+        let dir = self.dir_for(c, &core.profile);
+        let target = dir.join(format!("{}.toml", c.file()));
+        let backups = self.paths.backups(&dir);
+        let bak = store::latest_backup(&backups, &target)
+            .ok_or_else(|| "aucune sauvegarde".to_string())?;
+        let text = std::fs::read_to_string(bak).map_err(|e| e.to_string())?;
+        self.apply(name, &text)
+    }
+
+    pub fn set_profile(&self, name: &str) -> Result<(), String> {
+        if !self.paths.profile_exists(name) {
+            return Err(format!("profil « {name} » inexistant"));
+        }
+        let mut core = CoreCfg::load_from(&self.paths.root).unwrap_or_default();
+        core.profile = name.to_string();
+        self.apply("core", &core.render()?)
+    }
+
+    pub fn reload_all(&self) -> Result<Loaded, String> {
+        let l = self.generate()?;
+        self.restart_bar();
+        let _ = self.wallpaper(&WallpaperCmd::Reload);
+        self.reload_hypr()?;
+        Ok(l)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn engine(tag: &str) -> Engine {
+        let d = std::env::temp_dir().join(format!("hs-eng-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        Engine {
+            paths: Paths::under(&d),
+            hypr_dir: None,
+            wallpaper_sock: d.join("none.sock"),
+            restart_bar: false,
+        }
+    }
+
+    #[test]
+    fn broken_component_falls_back_alone() {
+        let e = engine("broken");
+        fs::create_dir_all(&e.paths.root).unwrap();
+        fs::write(e.paths.root.join("theme.toml"), "accent = 'rouge'").unwrap();
+        fs::write(e.paths.root.join("bar.toml"), "height = 40").unwrap();
+        let l = e.load();
+        assert_eq!(l.theme, ThemeCfg::default());
+        assert_eq!(l.bar.height, 40);
+        assert_eq!(l.warnings.len(), 1);
+    }
+
+    #[test]
+    fn apply_writes_generates_and_backs_up() {
+        let e = engine("apply");
+        e.apply("theme", "rounding = 20").unwrap();
+        e.apply("theme", "rounding = 30").unwrap();
+        let lua = fs::read_to_string(&e.paths.hypr_generated).unwrap();
+        assert!(lua.contains("rounding = 30"));
+        assert!(fs::read_to_string(e.paths.ironbar_css())
+            .unwrap()
+            .contains("30px"));
+        let n = fs::read_dir(e.paths.backups(&e.paths.root))
+            .unwrap()
+            .count();
+        assert_eq!(n, 1);
+        e.rollback("theme").unwrap();
+        assert!(fs::read_to_string(&e.paths.hypr_generated)
+            .unwrap()
+            .contains("rounding = 20"));
+    }
+
+    #[test]
+    fn invalid_apply_changes_nothing() {
+        let e = engine("invalid");
+        e.apply("theme", "rounding = 20").unwrap();
+        assert!(e
+            .apply("theme", "rounding = 9999")
+            .unwrap_err()
+            .starts_with("invalide"));
+        assert!(e.apply("nope", "").is_err());
+        let t = fs::read_to_string(e.paths.root.join("theme.toml")).unwrap();
+        assert!(t.contains("20"));
+    }
+
+    #[test]
+    fn hyprland_refusal_rolls_back_files_and_generated_lua() {
+        use std::os::unix::net::UnixListener;
+        let mut e = engine("rollback");
+        e.apply("theme", "rounding = 20").unwrap();
+        let sock_dir = e.paths.root.join("hyprsock");
+        fs::create_dir_all(&sock_dir).unwrap();
+        let l = UnixListener::bind(sock_dir.join(".socket.sock")).unwrap();
+        // Faux Hyprland : refuse tout, deux fois (apply puis rechargement de l'ancien état → ok).
+        let t = std::thread::spawn(move || {
+            let mut n = 0;
+            for s in l.incoming().take(2) {
+                let mut s = s.unwrap();
+                let mut b = [0u8; 64];
+                let _ = std::io::Read::read(&mut s, &mut b);
+                n += 1;
+                let _ = s.write_all(if n == 1 { b"erreur lua" } else { b"ok" });
+            }
+        });
+        e.hypr_dir = Some(sock_dir);
+        let err = e.apply("theme", "rounding = 30").unwrap_err();
+        t.join().unwrap();
+        assert!(err.starts_with("annulé"), "{err}");
+        assert!(fs::read_to_string(e.paths.root.join("theme.toml"))
+            .unwrap()
+            .contains("20"));
+        assert!(fs::read_to_string(&e.paths.hypr_generated)
+            .unwrap()
+            .contains("rounding = 20"));
+    }
+
+    #[test]
+    fn profiles_switch_component_directory() {
+        let e = engine("profile");
+        let pdir = e.paths.component_dir("jeu");
+        fs::create_dir_all(&pdir).unwrap();
+        fs::write(pdir.join("theme.toml"), "rounding = 0").unwrap();
+        assert!(e.set_profile("inexistant").is_err());
+        e.set_profile("jeu").unwrap();
+        assert_eq!(e.load().theme.rounding, 0);
+        assert!(fs::read_to_string(&e.paths.hypr_generated)
+            .unwrap()
+            .contains("rounding = 0"));
+        e.set_profile("").unwrap();
+        assert_eq!(e.load().theme.rounding, ThemeCfg::default().rounding);
+    }
+}

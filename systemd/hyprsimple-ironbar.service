@@ -1,0 +1,14 @@
+[Unit]
+Description=Hyprsimple : barre Ironbar
+PartOf=hyprsimple.target
+After=graphical-session.target
+
+[Service]
+Environment=IRONBAR_CONFIG=%h/.config/hyprsimple/generated/ironbar.toml
+Environment=IRONBAR_CSS=%h/.config/hyprsimple/generated/ironbar.css
+ExecStart=ironbar
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=hyprsimple.target

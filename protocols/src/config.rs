@@ -16,7 +16,8 @@ pub trait Component: Sized + Default + Serialize + for<'de> Deserialize<'de> {
 
     fn parse(text: &str) -> Result<Self, String> {
         let v: Self = toml::from_str(text).map_err(|e| format!("{}.toml: {e}", Self::FILE))?;
-        v.validate().map_err(|e| format!("{}.toml: {e}", Self::FILE))?;
+        v.validate()
+            .map_err(|e| format!("{}.toml: {e}", Self::FILE))?;
         Ok(v)
     }
     fn render(&self) -> Result<String, String> {
@@ -30,8 +31,13 @@ pub trait Component: Sized + Default + Serialize + for<'de> Deserialize<'de> {
             Err(e) => Err(format!("{}.toml: {e}", Self::FILE)),
         }
     }
+    /// Charge depuis le dossier du profil actif (`core.toml` reste toujours à la racine).
     fn load() -> Result<Self, String> {
-        Self::load_from(&config_dir())
+        if Self::FILE == CoreCfg::FILE {
+            Self::load_from(&config_dir())
+        } else {
+            Self::load_from(&active_dir())
+        }
     }
 }
 
@@ -43,6 +49,18 @@ pub fn config_dir() -> PathBuf {
         }
     }
     PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config/hyprsimple")
+}
+
+/// Dossier des composants du profil actif : la racine, ou `profiles/<nom>/` si le profil
+/// de `core.toml` existe. Un profil absent ou un `core.toml` cassé donnent la racine.
+pub fn active_dir() -> PathBuf {
+    let root = config_dir();
+    match CoreCfg::load_from(&root) {
+        Ok(c) if !c.profile.is_empty() && root.join("profiles").join(&c.profile).is_dir() => {
+            root.join("profiles").join(c.profile)
+        }
+        _ => root,
+    }
 }
 
 pub fn is_hex_color(s: &str) -> bool {
@@ -64,7 +82,11 @@ pub struct CoreCfg {
 }
 impl Default for CoreCfg {
     fn default() -> Self {
-        Self { profile: String::new(), backups_kept: 10, widgets: vec![] }
+        Self {
+            profile: String::new(),
+            backups_kept: 10,
+            widgets: vec![],
+        }
     }
 }
 impl Component for CoreCfg {
@@ -89,7 +111,8 @@ impl Component for CoreCfg {
 pub fn is_name(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 48
-        && s.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'_')
+        && s.bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'_')
 }
 
 // ───────────────────────── wallpaper.toml ─────────────────────────
@@ -126,7 +149,12 @@ pub struct Source {
 }
 impl Default for Source {
     fn default() -> Self {
-        Self { path: None, kind: Kind::Auto, fit: Fit::Fill, fps: 30 }
+        Self {
+            path: None,
+            kind: Kind::Auto,
+            fit: Fit::Fill,
+            fps: 30,
+        }
     }
 }
 impl Source {
@@ -272,9 +300,15 @@ pub struct Monitor {
     #[serde(default)]
     pub disabled: bool,
 }
-fn d_mode() -> String { "preferred".into() }
-fn d_pos() -> String { "auto".into() }
-fn d_scale() -> f32 { 1.0 }
+fn d_mode() -> String {
+    "preferred".into()
+}
+fn d_pos() -> String {
+    "auto".into()
+}
+fn d_scale() -> f32 {
+    1.0
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -310,7 +344,10 @@ pub struct Animations {
 }
 impl Default for Animations {
     fn default() -> Self {
-        Self { enabled: true, speed: 4 }
+        Self {
+            enabled: true,
+            speed: 4,
+        }
     }
 }
 
@@ -479,10 +516,9 @@ mod tests {
 
     #[test]
     fn wallpaper_per_output_and_kind() {
-        let c = WallpaperCfg::parse(
-            "path = '/a/b.png'\n[outputs.DP-1]\npath = '/a/v.mp4'\nfps = 60",
-        )
-        .unwrap();
+        let c =
+            WallpaperCfg::parse("path = '/a/b.png'\n[outputs.DP-1]\npath = '/a/v.mp4'\nfps = 60")
+                .unwrap();
         assert_eq!(c.for_output("HDMI-A-1").resolved_kind(), Some(Kind::Image));
         assert_eq!(c.for_output("DP-1").resolved_kind(), Some(Kind::Video));
         assert_eq!(c.for_output("DP-1").fps, 60);

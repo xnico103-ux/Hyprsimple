@@ -1,35 +1,48 @@
-//! Widget d'exemple : envoie l'heure (UTC) au cœur chaque minute.
-use protocols::{socket_path, Message};
+//! Widget d'exemple : envoie l'heure locale au cœur, une fois par minute.
+//! Il dort jusqu'à la prochaine minute (aucun rafraîchissement inutile) et se
+//! reconnecte tout seul si le cœur redémarre.
+use chrono::{Local, Timelike};
+use protocols::{socket_path, Message, API_VERSION};
 use std::io::Write;
 use std::os::unix::net::UnixStream;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
+
+const NAME: &str = "clock";
 
 fn send(s: &mut UnixStream, m: &Message) -> std::io::Result<()> {
-    writeln!(s, "{}", serde_json::to_string(m).unwrap())
+    let mut line = serde_json::to_string(m).map_err(std::io::Error::other)?;
+    line.push('\n');
+    s.write_all(line.as_bytes())
 }
 
-fn main() -> std::io::Result<()> {
+fn session() -> std::io::Result<()> {
     let mut s = UnixStream::connect(socket_path())?;
     send(
         &mut s,
         &Message::Hello {
-            widget: "clock".into(),
+            widget: NAME.into(),
+            api: API_VERSION,
         },
     )?;
     loop {
-        let secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        let text = format!("{:02}:{:02} UTC", secs / 3600 % 24, secs / 60 % 60);
+        let now = Local::now();
         send(
             &mut s,
             &Message::Update {
-                widget: "clock".into(),
-                text,
+                widget: NAME.into(),
+                text: now.format("%H:%M").to_string(),
+                class: None,
             },
         )?;
-        // Dort jusqu'à la minute suivante.
-        std::thread::sleep(Duration::from_secs(60 - secs % 60));
+        std::thread::sleep(Duration::from_secs(60 - u64::from(now.second())));
+    }
+}
+
+fn main() {
+    loop {
+        if let Err(e) = session() {
+            eprintln!("clock: {e}");
+        }
+        std::thread::sleep(Duration::from_secs(2));
     }
 }

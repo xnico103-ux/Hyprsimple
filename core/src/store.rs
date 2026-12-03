@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
+pub fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -38,6 +38,22 @@ fn prune(backups: &Path, target: &Path, keep: usize) {
     for old in files.into_iter().take(excess) {
         let _ = fs::remove_file(old);
     }
+}
+
+/// Sauvegarde la plus récente de `target`, si elle existe.
+pub fn latest_backup(backups: &Path, target: &Path) -> Option<PathBuf> {
+    let prefix = backup_prefix(target);
+    let mut files: Vec<PathBuf> = fs::read_dir(backups)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with(&prefix))
+        })
+        .collect();
+    files.sort();
+    files.pop()
 }
 
 /// Applique `content` sur `target`.
