@@ -5,7 +5,7 @@ aux autres : le cœur, le fond d'écran, la barre, l'interface et chaque widget 
 processus indépendants (services systemd utilisateur).
 
 ```
-core/        gestionnaire central : config, sauvegarde, rollback, génération Lua/Ironbar, widgets
+core/        gestionnaire central : config, sauvegarde, rollback, génération Lua/Ironbar/Hyprlock, widgets
 wallpaper/   fond d'écran : layer-shell + EGL/GLES (image, WebP animé, shader GLSL, vidéo GStreamer)
 settings/    interface de personnalisation Slint (ne tourne que lorsqu'elle est ouverte)
 widgets/     widgets (un binaire par widget) ; clock (heure), sysinfo (CPU/RAM)

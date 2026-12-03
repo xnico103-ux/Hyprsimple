@@ -5,6 +5,7 @@
 //! services indépendants qui continuent de tourner s'il s'arrête.
 mod engine;
 mod hypr;
+mod hyprlock;
 mod ironbar;
 mod lua;
 mod paths;

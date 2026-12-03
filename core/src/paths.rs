@@ -52,6 +52,9 @@ impl Paths {
     pub fn ironbar_config(&self) -> PathBuf {
         self.root.join("generated/ironbar.toml")
     }
+    pub fn hyprlock_config(&self) -> PathBuf {
+        self.root.join("generated/hyprlock.conf")
+    }
     pub fn ironbar_css(&self) -> PathBuf {
         self.root.join("generated/ironbar.css")
     }

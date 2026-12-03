@@ -3,7 +3,7 @@
 //! Règle : un composant cassé n'arrête jamais les autres. Au chargement on retombe sur les
 //! valeurs par défaut du seul composant fautif (avec un avertissement) ; à l'application,
 //! tout changement est validé, sauvegardé, activé, puis annulé si l'activation échoue.
-use crate::{hypr, ironbar, lua, paths::Paths, store};
+use crate::{hypr, hyprlock, ironbar, lua, paths::Paths, store};
 use protocols::config::{BarCfg, Component, CoreCfg, HyprlandCfg, ThemeCfg, WallpaperCfg};
 use protocols::WallpaperCmd;
 use std::io::Write;
@@ -129,6 +129,8 @@ impl Engine {
             .map_err(|e| format!("ironbar.toml: {e}"))?;
         store::write_atomic(&self.paths.ironbar_css(), &ironbar::css(&l.theme))
             .map_err(|e| format!("ironbar.css: {e}"))?;
+        store::write_atomic(&self.paths.hyprlock_config(), &hyprlock::config(&l.theme))
+            .map_err(|e| format!("hyprlock.conf: {e}"))?;
         Ok(l)
     }
 
