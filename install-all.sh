@@ -10,14 +10,14 @@
 #   ./install-all.sh --no-system     saute Hyprland/Hyprlock/Hypridle/Ironbar (Hyprsimple seul)
 #   ./install-all.sh --no-ironbar    ne compile pas Ironbar si aucun paquet n'existe
 #
-# Variables : HYPRSIMPLE_REPO (défaut xnico103-ux/hyprsimple), HYPRSIMPLE_SRC (défaut
+# Variables : HYPRSIMPLE_REPO (défaut xnico103-ux/Hyprsimple), HYPRSIMPLE_SRC (défaut
 # ~/.local/src/hyprsimple), HYPRSIMPLE_BRANCH (défaut main).
 #
 # Distributions prises en charge : Arch/CachyOS/Manjaro/EndeavourOS, Fedora, Debian/Ubuntu.
 # Rien n'est supprimé ; ta config Hyprland existante n'est jamais écrasée.
 set -euo pipefail
 
-REPO="${HYPRSIMPLE_REPO:-xnico103-ux/hyprsimple}"
+REPO="${HYPRSIMPLE_REPO:-xnico103-ux/Hyprsimple}"
 BRANCH="${HYPRSIMPLE_BRANCH:-main}"
 SRC="${HYPRSIMPLE_SRC:-$HOME/.local/src/hyprsimple}"
 DRY=0 YES=0 SYSTEM=1 IRONBAR=1 NOCONF=""
