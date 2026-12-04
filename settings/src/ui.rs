@@ -81,6 +81,7 @@ fn form_from(d: &Draft) -> Form {
         hy_anim: b("hyprland.animations_enabled"),
         hy_speed: g("hyprland.animations_speed"),
         hy_layout: g("hyprland.layout"),
+        hy_floating: d.get("hyprland.window_mode") == "floating",
         hy_terminal: g("hyprland.terminal"),
         hy_launcher: g("hyprland.launcher"),
         co_backups: g("core.backups_kept"),

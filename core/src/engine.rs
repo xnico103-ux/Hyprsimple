@@ -203,6 +203,7 @@ impl Engine {
         let core = CoreCfg::load_from(&self.paths.root).unwrap_or_default();
         let dir = self.dir_for(c, &core.profile);
         let target = dir.join(format!("{}.toml", c.file()));
+        let before = self.load().hyprland.window_mode;
         store::apply(
             &target,
             text,
@@ -210,7 +211,18 @@ impl Engine {
             core.backups_kept,
             |t| c.validate(t),
             || self.activate(c),
-        )
+        )?;
+        // Les règles de fenêtre ne concernent que les nouvelles fenêtres : on convertit aussi
+        // celles qui sont déjà ouvertes quand le mode change.
+        if c == Comp::Hyprland {
+            let after = self.load().hyprland.window_mode;
+            if after != before {
+                if let Some(d) = &self.hypr_dir {
+                    hypr::set_windows_floating(d, after == protocols::config::WindowMode::Floating);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Restaure la sauvegarde la plus récente d'un composant.

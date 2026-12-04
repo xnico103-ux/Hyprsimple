@@ -213,6 +213,7 @@ impl Draft {
         put("hyprland.animations_enabled", s(h.animations.enabled));
         put("hyprland.animations_speed", s(h.animations.speed));
         put("hyprland.layout", h.layout.clone());
+        put("hyprland.window_mode", h.window_mode.name().to_string());
         put("hyprland.terminal", h.terminal.clone());
         put("hyprland.launcher", h.launcher.clone());
         put("core.backups_kept", s(c.backups_kept));
@@ -383,6 +384,8 @@ impl Draft {
             terminal: self.get("hyprland.terminal").trim().to_string(),
             launcher: self.get("hyprland.launcher").trim().to_string(),
             layout: self.get("hyprland.layout").to_string(),
+            window_mode: protocols::config::WindowMode::from_name(self.get("hyprland.window_mode"))
+                .ok_or("window_mode: tiling ou floating")?,
         };
         cfg.validate()?;
         Ok(cfg)
@@ -545,6 +548,17 @@ mod tests {
         assert!(se.error(Comp::Theme).unwrap().contains("gaps_in"));
         se.draft.set("theme.gaps_in", "4");
         assert!(se.error(Comp::Theme).is_none());
+    }
+
+    #[test]
+    fn window_mode_is_editable_and_validated() {
+        let mut se = session();
+        assert_eq!(se.draft.get("hyprland.window_mode"), "tiling");
+        se.draft.set("hyprland.window_mode", "floating");
+        assert!(se.dirty(Comp::Hyprland));
+        assert!(se.error(Comp::Hyprland).is_none());
+        se.draft.set("hyprland.window_mode", "tabbed");
+        assert!(se.error(Comp::Hyprland).is_some());
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //!
 //! Les valeurs ont déjà été validées par `protocols::config` (pas de guillemet, d'antislash
 //! ni de saut de ligne) ; `q()` échappe malgré tout, par défense en profondeur.
-use protocols::config::{BindAction, HyprlandCfg, ThemeCfg};
+use protocols::config::{BindAction, HyprlandCfg, ThemeCfg, WindowMode};
 use std::fmt::Write;
 
 fn q(s: &str) -> String {
@@ -112,6 +112,17 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg) -> String {
         let _ = writeln!(w, "hl.animation({{ leaf = \"global\", enabled = false }})");
     }
 
+    if h.window_mode == WindowMode::Floating {
+        let _ = writeln!(
+            w,
+            "\n-- Mode fenêtres flottantes : toute nouvelle fenêtre s'ouvre flottante."
+        );
+        let _ = writeln!(
+            w,
+            "hl.window_rule({{ name = \"hyprsimple-floating\", match = {{ class = \".*\" }}, float = true }})"
+        );
+    }
+
     let _ = writeln!(w);
     for b in &h.binds {
         let keys = q(&bind_keys(&b.mods, &b.key));
@@ -163,6 +174,20 @@ mod tests {
         assert!(s.contains("hl.dsp.exit()"));
         assert!(s.contains("hyprland.start"));
         assert!(s.contains("inactive_opacity = 0.95"));
+    }
+
+    #[test]
+    fn floating_mode_adds_a_float_rule_only_when_asked() {
+        let tiled = generate(&ThemeCfg::default(), &HyprlandCfg::default());
+        assert!(!tiled.contains("hl.window_rule"));
+        let h = HyprlandCfg {
+            window_mode: WindowMode::Floating,
+            ..HyprlandCfg::default()
+        };
+        let s = generate(&ThemeCfg::default(), &h);
+        assert!(s.contains(
+            "hl.window_rule({ name = \"hyprsimple-floating\", match = { class = \".*\" }, float = true })"
+        ));
     }
 
     #[test]

@@ -65,6 +65,9 @@ fi
 
 check "thèmes listés"          "'$BIN/hyprsimple-core' theme list | grep -qx braise"
 check "thème appliqué"         "'$BIN/hyprsimple-core' theme braise && grep -q 'braise' '$XDG_CONFIG_HOME/hyprsimple/theme.toml'"
+check "mode flottant appliqué"  "'$BIN/hyprsimple-core' windows floating && grep -q 'window_mode = \"floating\"' '$XDG_CONFIG_HOME/hyprsimple/hyprland.toml' && grep -q 'hyprsimple-floating' '$XDG_CONFIG_HOME/hypr/hyprsimple/generated.lua'"
+check "bascule vers la mosaïque" "'$BIN/hyprsimple-core' windows toggle && grep -q 'window_mode = \"tiling\"' '$XDG_CONFIG_HOME/hyprsimple/hyprland.toml' && ! grep -q 'hyprsimple-floating' '$XDG_CONFIG_HOME/hypr/hyprsimple/generated.lua'"
+check "mode inconnu refusé"     "! '$BIN/hyprsimple-core' windows nexistepas 2>/dev/null"
 check "thème inconnu refusé"   "! '$BIN/hyprsimple-core' theme nexistepas 2>/dev/null"
 
 printf 'widgets = []\n' > "$T/c0.toml"; printf 'widgets = ["clock", "sysinfo", "battery", "volume"]\n' > "$T/c1.toml"

@@ -59,3 +59,10 @@ Voir `integrations/HYPRLAND.md` (ce qu'on sait d'Hyprland) et `protocols/WIDGETS
 Mesures (sway headless, rendu logiciel, image 1080p à 30 fps) : cœur prêt en 14 ms, 3 Mo, 0 % CPU ;
 chaque widget 2 Mo, 0 % CPU ; fond d'écran prêt en ~660 ms, ~135 Mo (surtout la pile GL logicielle,
 l'image décodée est libérée après l'envoi à la texture), 0 % CPU image fixe, actif comme en pause.
+
+## Mosaïque ou fenêtres flottantes
+
+`hyprland.toml` : `window_mode = "tiling"` (défaut) ou `"floating"` (toutes les fenêtres flottantes,
+façon Windows ; le module Ironbar `launcher` fait office de barre des tâches). Réglable dans
+l'interface (Hyprland → Fenêtres et programmes), par `hyprsimple-core windows tiling|floating|toggle`,
+ou avec `Super + T`. Les fenêtres déjà ouvertes sont converties aussi (au mieux).

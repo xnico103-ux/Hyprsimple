@@ -79,6 +79,43 @@ pub fn active_monitor(dir: &Path) -> Option<String> {
     v.get("monitor")?.as_str().map(String::from)
 }
 
+/// Passe les fenêtres déjà ouvertes en flottant ou en mosaïque (les règles ne touchent que les
+/// nouvelles). Au mieux : renvoie le nombre de fenêtres converties, les échecs sont ignorés.
+pub fn set_windows_floating(dir: &Path, floating: bool) -> usize {
+    let Ok(t) = request_at(dir, "j/clients") else {
+        return 0;
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&t) else {
+        return 0;
+    };
+    let action = if floating { "enable" } else { "disable" };
+    let mut n = 0;
+    for c in v.as_array().into_iter().flatten() {
+        // Seules les fenêtres affichées ; l'adresse est contrôlée avant d'entrer dans le Lua.
+        if c.get("mapped").and_then(|m| m.as_bool()) == Some(false) {
+            continue;
+        }
+        let Some(addr) = c.get("address").and_then(|a| a.as_str()) else {
+            continue;
+        };
+        if !valid_address(addr) {
+            continue;
+        }
+        let cmd = format!(
+            "dispatch hl.dsp.window.float({{ action = \"{action}\", window = \"address:{addr}\" }})"
+        );
+        if matches!(request_at(dir, &cmd), Ok(r) if matches!(r.trim(), "" | "ok")) {
+            n += 1;
+        }
+    }
+    n
+}
+
+fn valid_address(a: &str) -> bool {
+    a.strip_prefix("0x")
+        .is_some_and(|h| !h.is_empty() && h.len() <= 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 /// Lit les événements jusqu'à la fin de la connexion.
 pub fn events_at(dir: &Path, mut handler: impl FnMut(Event)) -> io::Result<()> {
     let stream = UnixStream::connect(dir.join(".socket2.sock"))?;
@@ -142,6 +179,40 @@ mod tests {
         });
         assert_eq!(active_monitor(&dir).as_deref(), Some("DP-2"));
         t.join().unwrap();
+    }
+
+    #[test]
+    fn window_addresses_are_checked() {
+        assert!(valid_address("0x5581a2b3c4d0"));
+        assert!(!valid_address("0x"));
+        assert!(!valid_address("5581"));
+        assert!(!valid_address("0x12\"}) os.execute(\"x"));
+    }
+
+    #[test]
+    fn existing_windows_are_converted() {
+        let dir = temp_dir("float");
+        let l = UnixListener::bind(dir.join(".socket.sock")).unwrap();
+        let t = std::thread::spawn(move || {
+            let mut cmds = Vec::new();
+            for s in l.incoming().take(3) {
+                let mut s = s.unwrap();
+                let mut b = [0u8; 256];
+                let n = s.read(&mut b).unwrap();
+                let c = String::from_utf8_lossy(&b[..n]).to_string();
+                if c == "j/clients" {
+                    s.write_all(br#"[{"address":"0xaa","mapped":true},{"address":"0xbb","mapped":false},{"address":"0xcc","mapped":true}]"#).unwrap();
+                } else {
+                    s.write_all(b"ok").unwrap();
+                }
+                cmds.push(c);
+            }
+            cmds
+        });
+        assert_eq!(set_windows_floating(&dir, true), 2);
+        let cmds = t.join().unwrap();
+        assert!(cmds[1].contains("action = \"enable\"") && cmds[1].contains("address:0xaa"));
+        assert!(cmds[2].contains("address:0xcc"));
     }
 
     #[test]

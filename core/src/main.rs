@@ -280,6 +280,21 @@ fn main() -> ExitCode {
         ["rollback", comp] => report(call(&Request::Rollback {
             component: (*comp).into(),
         })),
+        ["windows", mode @ ("tiling" | "floating" | "toggle")] => {
+            use protocols::config::{Component, HyprlandCfg, WindowMode};
+            let mut cfg = HyprlandCfg::load().unwrap_or_default();
+            cfg.window_mode = WindowMode::from_name(mode).unwrap_or(cfg.window_mode.toggled());
+            match cfg.render() {
+                Ok(toml) => report(call(&Request::Apply {
+                    component: "hyprland".into(),
+                    toml,
+                })),
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         ["profile", name] => {
             let name = if *name == "-" { "" } else { name };
             report(call(&Request::SetProfile { name: name.into() }))

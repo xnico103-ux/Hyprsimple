@@ -351,6 +351,36 @@ impl Default for Animations {
     }
 }
 
+/// Façon dont les fenêtres sont rangées : mosaïque (tuilage) ou flottantes, comme sous Windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowMode {
+    #[default]
+    Tiling,
+    Floating,
+}
+impl WindowMode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Tiling => "tiling",
+            Self::Floating => "floating",
+        }
+    }
+    pub fn from_name(s: &str) -> Option<Self> {
+        match s {
+            "tiling" => Some(Self::Tiling),
+            "floating" => Some(Self::Floating),
+            _ => None,
+        }
+    }
+    pub fn toggled(self) -> Self {
+        match self {
+            Self::Tiling => Self::Floating,
+            Self::Floating => Self::Tiling,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct HyprlandCfg {
@@ -360,6 +390,8 @@ pub struct HyprlandCfg {
     pub terminal: String,
     pub launcher: String,
     pub layout: String,
+    /// `tiling` (mosaïque) ou `floating` (toutes les fenêtres flottantes).
+    pub window_mode: WindowMode,
 }
 impl Default for HyprlandCfg {
     fn default() -> Self {
@@ -375,6 +407,12 @@ impl Default for HyprlandCfg {
             b("SUPER", "Q", BindAction::Close, ""),
             b("SUPER", "F", BindAction::Fullscreen, ""),
             b("SUPER", "V", BindAction::Float, ""),
+            b(
+                "SUPER",
+                "T",
+                BindAction::Exec,
+                "hyprsimple-core windows toggle",
+            ),
             b("SUPER SHIFT", "E", BindAction::Exit, ""),
         ];
         for i in 1..=9 {
@@ -389,6 +427,7 @@ impl Default for HyprlandCfg {
             terminal: "foot".into(),
             launcher: "fuzzel".into(),
             layout: "dwindle".into(),
+            window_mode: WindowMode::default(),
         }
     }
 }
@@ -484,6 +523,17 @@ impl Component for BarCfg {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn window_mode_defaults_to_tiling_and_roundtrips() {
+        let h = HyprlandCfg::parse("").unwrap();
+        assert_eq!(h.window_mode, WindowMode::Tiling);
+        let f = HyprlandCfg::parse("window_mode = \"floating\"").unwrap();
+        assert_eq!(f.window_mode, WindowMode::Floating);
+        assert_eq!(HyprlandCfg::parse(&f.render().unwrap()).unwrap(), f);
+        assert!(HyprlandCfg::parse("window_mode = \"tabbed\"").is_err());
+        assert_eq!(WindowMode::Tiling.toggled(), WindowMode::Floating);
+    }
+
     use super::*;
 
     #[test]

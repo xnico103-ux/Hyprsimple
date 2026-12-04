@@ -385,6 +385,12 @@ export component HyprlandPage inherits VerticalLayout {
     }
     Card {
         title: "Fenêtres et programmes";
+        Toggle {
+            text: "Fenêtres flottantes (comme Windows), au lieu de la mosaïque";
+            checked <=> Backend.form.hy-floating;
+            flipped(c) => { Backend.edit("hyprland.window_mode", c ? "floating" : "tiling"); }
+        }
+        Hint { text: "S'applique aussi aux fenêtres déjà ouvertes. Raccourci : Super + T bascule à tout moment. Avec la barre, le module « launcher » sert de barre des tâches."; }
         Choice {
             label: "Disposition";
             options: Backend.layouts;
