@@ -30,6 +30,7 @@ const USAGE: &str = "usage: hyprsimple-core [run]
        hyprsimple-core profile <nom|->
        hyprsimple-core theme list | <nom>       thèmes prédéfinis (dossiers themes/)
        hyprsimple-core wallpaper pause|resume|reload [écran]   (écran : pause/reprise d'un seul écran)
+       hyprsimple-core windows tiling|floating|toggle   mosaïque ou fenêtres flottantes
        hyprsimple-core watch <widget>           une ligne par mise à jour (pour Ironbar)
 composants : core wallpaper theme hyprland bar";
 
@@ -242,8 +243,23 @@ fn theme_cmd(arg: &str) -> ExitCode {
     }
 }
 
+/// Les sous-commandes CLI se coupent proprement quand leur sortie est fermée (`| head`, `| grep -q`),
+/// au lieu de paniquer sur « Broken pipe ». Le démon (`run`) garde SIGPIPE ignoré : un client parti ne doit pas le tuer.
+fn restore_default_sigpipe() {
+    extern "C" {
+        fn signal(signum: i32, handler: usize) -> usize;
+    }
+    // SAFETY: appel unique au démarrage, avant tout thread ; SIGPIPE = 13, SIG_DFL = 0.
+    unsafe {
+        signal(13, 0);
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if !matches!(args.first().map(String::as_str), None | Some("run")) {
+        restore_default_sigpipe();
+    }
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     match a.as_slice() {
         [] | ["run"] => match run() {
