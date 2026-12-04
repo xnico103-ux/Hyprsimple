@@ -289,6 +289,23 @@ fn theme_cmd(args: &[&str]) -> ExitCode {
                 Err(e) => fail(e),
             }
         }
+        // Aperçu : les widgets tels que le thème actif les habille (échantillons, sans démon).
+        ["preview"] => {
+            use protocols::config::{active_dir, Component, ThemeCfg};
+            let labels = ThemeCfg::load_from(&active_dir())
+                .map(|t| t.widget_labels)
+                .unwrap_or_default();
+            for (w, text, urgent) in [
+                ("clock", "22:30", false),
+                ("sysinfo", "CPU 12% · RAM 41%", false),
+                ("sysinfo", "CPU 96% · RAM 41%", true),
+                ("battery", "87%", false),
+                ("volume", "45%", false),
+            ] {
+                println!("{w}\t{}", themes::decorate(labels, w, text, urgent));
+            }
+            ExitCode::SUCCESS
+        }
         // Importe un pack (dossier, theme.toml ou .tar.gz) ; il n'est pas appliqué d'office.
         ["import", path] => match themes::import(std::path::Path::new(path)) {
             Ok(name) => {

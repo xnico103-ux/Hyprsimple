@@ -35,6 +35,7 @@ export struct ThemeRow {
 export struct Skin {
     on: bool, bg: color, surface: color, sidebar: color, line: color,
     text: color, muted: color, accent: color, on-accent: color, error: color, ok: color,
+    frame: color, frame-width: length, radius: length,
 }
 export struct PageState { error: string, dirty: bool, can-apply: bool }
 export struct StatusRow { label: string, value: string }
@@ -93,13 +94,17 @@ export global Pal {
     out property <color> accent: Backend.skin.on ? Backend.skin.accent : Palette.accent-background;
     out property <color> on-accent: Backend.skin.on ? Backend.skin.on-accent : Palette.accent-foreground;
     out property <color> error: Backend.skin.on ? Backend.skin.error : (root.dark ? #f38ba8 : #c0243f);
+    // Cadre et arrondi de la fenêtre : repris du thème (bordure active, épaisseur, arrondi).
+    out property <color> frame: Backend.skin.on ? Backend.skin.frame : transparent;
+    out property <length> frame-width: Backend.skin.on ? Backend.skin.frame-width : 0px;
+    out property <length> radius: Backend.skin.on ? Backend.skin.radius : 8px;
     out property <color> ok: Backend.skin.on ? Backend.skin.ok : (root.dark ? #a6e3a1 : #1f7a3a);
 }
 
 export component Card inherits Rectangle {
     in property <string> title;
     background: Pal.surface;
-    border-radius: 12px;
+    border-radius: Pal.radius == 0px ? 0px : Pal.radius + 2px;
     border-width: 1px;
     border-color: Pal.line;
     VerticalLayout {
@@ -123,7 +128,7 @@ export component Btn inherits Rectangle {
     callback clicked();
     min-width: 40px;
     height: 34px;
-    border-radius: 8px;
+    border-radius: Pal.radius;
     border-width: root.primary ? 0px : 1px;
     border-color: Pal.line;
     opacity: root.enabled ? 1.0 : 0.4;

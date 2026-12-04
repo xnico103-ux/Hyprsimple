@@ -2,9 +2,14 @@
 //! Sans aucun des deux, il reste silencieux. Classe « muted » quand le son est coupé.
 use protocols::{socket_path, Message, API_VERSION};
 use std::io::Write;
+use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixStream;
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
+
+/// Intervalle de repli quand l'audio ne sait pas prévenir.
+const POLL: Duration = Duration::from_secs(3);
 
 const NAME: &str = "volume";
 
@@ -55,6 +60,43 @@ fn send(s: &mut UnixStream, m: &Message) -> std::io::Result<()> {
     s.write_all(line.as_bytes())
 }
 
+/// Événements « sink » / « server » de `pactl subscribe` (PipeWire-pulse ou PulseAudio) : l'audio
+/// prévient lui-même quand le volume ou la sortie par défaut change, sans interrogation périodique.
+fn is_sink_event(line: &str) -> bool {
+    line.contains(" on sink #") || line.contains(" on server")
+}
+
+/// Lance `pactl subscribe` ; chaque événement utile envoie un `()`. `None` si pactl est absent.
+/// Tue `pactl subscribe` quand la session se termine (sinon il resterait jusqu'à son prochain écrit).
+struct Guard(Child);
+impl Drop for Guard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn subscribe() -> Option<(Guard, Receiver<()>)> {
+    let mut child = Command::new("pactl")
+        .arg("subscribe")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let out = child.stdout.take()?;
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        for l in BufReader::new(out).lines().map_while(Result::ok) {
+            if is_sink_event(&l) && tx.send(()).is_err() {
+                break;
+            }
+        }
+        // Fin du flux : le récepteur voit la déconnexion et repasse en interrogation lente.
+    });
+    Some((Guard(child), rx))
+}
+
 fn session() -> std::io::Result<()> {
     let mut s = UnixStream::connect(socket_path())?;
     send(
@@ -65,6 +107,7 @@ fn session() -> std::io::Result<()> {
         },
     )?;
     let mut last = None;
+    let mut events = subscribe();
     loop {
         if let Some(cur) = read_volume() {
             if last != Some(cur) {
@@ -80,7 +123,24 @@ fn session() -> std::io::Result<()> {
                 last = Some(cur);
             }
         }
-        std::thread::sleep(Duration::from_secs(2));
+        match &events {
+            // Attente sans réveil jusqu'au prochain événement, puis on regroupe la rafale
+            // (un glissement de curseur en envoie des dizaines) avant de relire.
+            Some((_, rx)) => {
+                if rx.recv().is_err() {
+                    events = subscribe();
+                    std::thread::sleep(POLL);
+                    continue;
+                }
+                std::thread::sleep(Duration::from_millis(60));
+                while rx.try_recv().is_ok() {}
+            }
+            // Sans `pactl subscribe` : interrogation lente (réessaie l'abonnement à chaque tour).
+            None => {
+                std::thread::sleep(POLL);
+                events = subscribe();
+            }
+        }
     }
 }
 
@@ -121,6 +181,14 @@ mod tests {
             "Volume: front-left: 29490 /  45% / -20.00 dB,   front-right: 29490 /  45% / -20.00 dB";
         assert_eq!(parse_pactl(v, "Mute: no"), Some((45, false)));
         assert_eq!(parse_pactl(v, "Mute: yes"), Some((45, true)));
+    }
+
+    #[test]
+    fn only_sink_events_wake_us() {
+        assert!(is_sink_event("Event 'change' on sink #52"));
+        assert!(is_sink_event("Event 'change' on server #-1"));
+        assert!(!is_sink_event("Event 'change' on sink-input #7"));
+        assert!(!is_sink_event("Event 'new' on source #3"));
     }
 
     #[test]

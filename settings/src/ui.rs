@@ -202,6 +202,9 @@ fn skin_from(t: &protocols::config::ThemeCfg) -> Skin {
         } else {
             Color::from_rgb_u8(0x1f, 0x7a, 0x3a)
         },
+        frame: opaque(&t.accent),
+        frame_width: t.border_size.clamp(1, 4) as f32,
+        radius: t.rounding.min(16) as f32,
     }
 }
 

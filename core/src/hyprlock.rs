@@ -28,7 +28,8 @@ pub fn config(t: &ThemeCfg) -> String {
     let _ = writeln!(
         o,
         "background {{\n    monitor =\n    color = {}\n}}\n",
-        color(&t.background)
+        // Toujours opaque : un fond translucide laisserait voir ce qui est derrière l'écran verrouillé.
+        color(&t.background[..7])
     );
     // (alignement de l'horloge, son décalage), (alignement du champ, son décalage).
     let size = t.lock_clock_size;
@@ -96,7 +97,10 @@ mod tests {
         };
         let s = config(&t);
         assert!(s.contains("outer_color = rgba(ff0000ff)"));
-        assert!(s.contains("color = rgba(00112233)"));
+        assert!(
+            s.contains("color = rgba(001122ff)"),
+            "fond de verrouillage opaque"
+        );
         assert!(s.contains("rounding = 7"));
         assert!(s.contains("font_family = Fira Sans"));
     }
@@ -126,5 +130,76 @@ mod tests {
         assert!(s.contains("date +'%A %-d %B'"));
         assert!(s.contains("fail_color = rgba(d71921ff)"));
         assert!(!config(&ThemeCfg::default()).contains("date +"));
+    }
+
+    #[test]
+    fn every_bundled_theme_gives_a_sound_lock_screen() {
+        use protocols::config::Component;
+        use protocols::palette::contrast;
+        const KEYS: &[&str] = &[
+            "hide_cursor",
+            "monitor",
+            "color",
+            "text",
+            "font_size",
+            "font_family",
+            "position",
+            "halign",
+            "valign",
+            "size",
+            "outline_thickness",
+            "rounding",
+            "inner_color",
+            "outer_color",
+            "check_color",
+            "fail_color",
+            "capslock_color",
+            "font_color",
+            "dots_spacing",
+            "fade_on_empty",
+            "placeholder_text",
+            "fail_text",
+        ];
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../themes");
+        let mut n = 0;
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let text = std::fs::read_to_string(e.path()).unwrap();
+            let t = ThemeCfg::parse(&text).unwrap();
+            let s = config(&t);
+            let who = &t.name;
+            assert_eq!(
+                s.matches('{').count(),
+                s.matches('}').count(),
+                "{who}: accolades"
+            );
+            assert_eq!(s.matches("background {").count(), 1, "{who}");
+            assert_eq!(s.matches("input-field {").count(), 1, "{who}");
+            assert!(
+                s.contains("background {\n    monitor =\n    color = rgba(")
+                    && !s.contains("rgba(00000000)")
+            );
+            for l in s.lines().filter(|l| l.starts_with("    ")) {
+                let k = l.trim().split('=').next().unwrap().trim();
+                assert!(KEYS.contains(&k), "{who}: clé inconnue « {k} »");
+            }
+            // Lisibilité : horloge sur le fond, contour du champ et alertes sur le fond.
+            assert!(
+                contrast(&t.foreground, &t.background) >= 4.5,
+                "{who}: horloge"
+            );
+            assert!(contrast(&t.muted, &t.background) >= 3.0, "{who}: date");
+            for (c, what) in [
+                (&t.accent, "contour"),
+                (&t.danger, "échec"),
+                (&t.warn, "majuscules"),
+            ] {
+                assert!(
+                    contrast(c, &t.background) >= 2.0,
+                    "{who}: {what} peu visible"
+                );
+            }
+            n += 1;
+        }
+        assert!(n >= 14);
     }
 }
