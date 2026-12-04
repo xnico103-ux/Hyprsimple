@@ -3,7 +3,7 @@
 //!
 //! Un module `widget:<nom>` devient un `label` alimenté par `hyprsimple-core watch <nom>`,
 //! qui n'écrit une ligne qu'à chaque mise à jour du widget (aucun polling).
-use protocols::config::{BarCfg, BarPosition, ThemeCfg};
+use protocols::config::{BarCfg, BarPosition, ThemeCfg, WidgetStyle};
 use std::fmt::Write;
 
 fn module(m: &str) -> String {
@@ -20,7 +20,7 @@ fn list(key: &str, items: &[String]) -> String {
     format!("{key} = [\n{}\n]\n", body.join("\n"))
 }
 
-pub fn config(bar: &BarCfg) -> String {
+pub fn config(bar: &BarCfg, t: &ThemeCfg) -> String {
     let mut o = String::new();
     let pos = match bar.position {
         BarPosition::Top => "top",
@@ -32,6 +32,18 @@ pub fn config(bar: &BarCfg) -> String {
         "position = \"{pos}\"\nheight = {}\nanchor_to_edges = true\n",
         bar.height
     );
+    if t.bar_margin > 0 {
+        // Barre flottante : marge sur le bord d'ancrage et sur les deux côtés.
+        let m = t.bar_margin;
+        let far = match bar.position {
+            BarPosition::Top => "top",
+            BarPosition::Bottom => "bottom",
+        };
+        let _ = writeln!(
+            o,
+            "margin.{far} = {m}\nmargin.left = {m}\nmargin.right = {m}\n"
+        );
+    }
     o.push_str(&list("start", &bar.left));
     o.push('\n');
     o.push_str(&list("center", &bar.center));
@@ -48,17 +60,43 @@ fn rgb(c: &str) -> (u8, u8, u8) {
 
 pub fn css(t: &ThemeCfg) -> String {
     let (r, g, b) = rgb(&t.background);
-    format!(
+    let (sr, sg, sb) = rgb(&t.surface);
+    let (fg, accent, muted, surface) = (
+        &t.foreground[..7],
+        &t.accent[..7],
+        &t.muted[..7],
+        format!("rgb({sr}, {sg}, {sb})"),
+    );
+    let rad = t.rounding;
+    let mut o = format!(
         "/* Généré par Hyprsimple : ne pas modifier. */\n\
 * {{ font-family: \"{font}\"; border: none; box-shadow: none; }}\n\
 #bar {{ background-color: rgba({r}, {g}, {b}, {op:.2}); color: {fg}; border-radius: {rad}px; }}\n\
+#bar .label {{ font-family: \"{mono}\"; color: {fg}; }}\n\
+.workspaces .item {{ color: {muted}; padding: 0 8px; border-radius: {rad}px; }}\n\
 .workspaces .item.focused {{ color: {accent}; }}\n",
         font = t.font,
+        mono = t.font_mono,
         op = t.opacity,
-        fg = &t.foreground[..7],
-        rad = t.rounding,
-        accent = &t.accent[..7],
-    )
+    );
+    // Forme des widgets et de l'espace de travail actif.
+    o.push_str(&match t.widget_style {
+        WidgetStyle::Plain => String::new(),
+        WidgetStyle::Pill => format!(
+            "#bar .label {{ background-color: {surface}; border-radius: 999px; padding: 2px 12px; margin: 4px 3px; }}\n\
+.workspaces .item.focused {{ background-color: {accent}; color: {bg}; }}\n",
+            bg = &t.background[..7]
+        ),
+        WidgetStyle::Outline => format!(
+            "#bar .label {{ border: 1px solid {muted}; border-radius: {rad}px; padding: 1px 10px; margin: 4px 3px; }}\n\
+.workspaces .item.focused {{ border: 1px solid {accent}; }}\n"
+        ),
+        WidgetStyle::Underline => format!(
+            "#bar .label {{ border-bottom: 2px solid {muted}; padding: 0 8px; margin: 0 3px; }}\n\
+.workspaces .item.focused {{ border-bottom: 2px solid {accent}; }}\n"
+        ),
+    });
+    o
 }
 
 #[cfg(test)]
@@ -69,13 +107,46 @@ mod tests {
     fn config_contains_modules_and_is_valid_toml() {
         let mut b = BarCfg::default();
         b.right.push("widget:clock".into());
-        let s = config(&b);
+        let s = config(&b, &ThemeCfg::default());
         assert!(s.contains("position = \"top\""));
         assert!(s.contains("{ type = \"workspaces\" }"));
         assert!(s.contains("{{watch:hyprsimple-core watch clock}}"));
         let v: toml::Value = toml::from_str(&s).expect("TOML valide");
         assert_eq!(v["end"].as_array().unwrap().len(), 2);
         assert_eq!(v["height"].as_integer(), Some(32));
+    }
+
+    #[test]
+    fn floating_bar_adds_margins_and_stays_valid_toml() {
+        let t = ThemeCfg {
+            bar_margin: 10,
+            ..Default::default()
+        };
+        let s = config(&BarCfg::default(), &t);
+        let v: toml::Value = toml::from_str(&s).expect("TOML valide");
+        assert_eq!(v["margin"]["top"].as_integer(), Some(10));
+        assert_eq!(v["margin"]["left"].as_integer(), Some(10));
+        assert!(
+            toml::from_str::<toml::Value>(&config(&BarCfg::default(), &ThemeCfg::default()))
+                .unwrap()
+                .get("margin")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn widget_styles_change_css() {
+        use protocols::config::WidgetStyle::*;
+        let css = |w| {
+            css(&ThemeCfg {
+                widget_style: w,
+                ..Default::default()
+            })
+        };
+        assert!(css(Pill).contains("border-radius: 999px"));
+        assert!(css(Outline).contains("border: 1px solid"));
+        assert!(css(Underline).contains("border-bottom: 2px solid"));
+        assert!(!css(Plain).contains("999px"));
     }
 
     #[test]

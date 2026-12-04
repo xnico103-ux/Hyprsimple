@@ -70,6 +70,20 @@ check "bascule vers la mosaïque" "'$BIN/hyprsimple-core' windows toggle && grep
 check "mode inconnu refusé"     "! '$BIN/hyprsimple-core' windows nexistepas 2>/dev/null"
 check "thème inconnu refusé"   "! '$BIN/hyprsimple-core' theme nexistepas 2>/dev/null"
 
+# Thèmes : copiés chez l'utilisateur au démarrage du cœur, appliqués à toute la pile, supprimables.
+G="$XDG_CONFIG_HOME/hyprsimple/generated"
+check "thèmes fournis installés"   "for t in nothing industriel naturel android; do '$BIN/hyprsimple-core' theme list | grep -qx \$t || exit 1; done"
+check "thème Nothing → verrouillage" "'$BIN/hyprsimple-core' theme nothing && grep -q 'rgba(d71921ff)' '$G/hyprlock.conf' && grep -q 'halign = left' '$G/hyprlock.conf'"
+check "thème Nothing → barre"        "grep -q 'border: 1px solid' '$G/ironbar.css' && grep -q 'margin.left = 6' '$G/ironbar.toml'"
+check "thème Android → pastilles"    "'$BIN/hyprsimple-core' theme android && grep -q 'border-radius: 999px' '$G/ironbar.css' && grep -q 'rounding = 22' '$XDG_CONFIG_HOME/hypr/hyprsimple/generated.lua'"
+check "palette depuis une couleur"   "'$BIN/hyprsimple-core' theme from-color '#3584e4' light && grep -q 'dynamique-clair' '$XDG_CONFIG_HOME/hyprsimple/theme.toml'"
+check "couleur invalide refusée"     "! '$BIN/hyprsimple-core' theme from-color rouge 2>/dev/null"
+check "thème actif enregistré"       "'$BIN/hyprsimple-core' theme save mon-theme && '$BIN/hyprsimple-core' theme list | grep -qx mon-theme"
+check "nom réservé refusé"           "! '$BIN/hyprsimple-core' theme save list 2>/dev/null"
+check "thème supprimé"               "'$BIN/hyprsimple-core' theme remove neon && ! '$BIN/hyprsimple-core' theme list | grep -qx neon"
+check "supprimé = ne revient pas"    "'$BIN/hyprsimple-core' theme seed && ! '$BIN/hyprsimple-core' theme list | grep -qx neon"
+check "suppression : nom piégé refusé" "! '$BIN/hyprsimple-core' theme remove '../theme' 2>/dev/null && [ -f '$XDG_CONFIG_HOME/hyprsimple/theme.toml' ]"
+
 printf 'widgets = []\n' > "$T/c0.toml"; printf 'widgets = ["clock", "sysinfo", "battery", "volume"]\n' > "$T/c1.toml"
 check "apply core"             "'$BIN/hyprsimple-core' apply core '$T/c0.toml'"
 check "widget retiré à chaud"  "sleep 1; ! pgrep -x hyprsimple-widg"

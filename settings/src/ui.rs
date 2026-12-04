@@ -1,5 +1,7 @@
 //! Colle entre l'interface Slint et le modèle. Aucune logique métier ici.
-use crate::model::{Comp, Draft, Session, ACTIONS, FITS, KINDS, LAYOUTS, POSITIONS};
+use crate::model::{
+    Comp, Draft, Session, ACTIONS, FITS, KINDS, LAYOUTS, LOCK_LAYOUTS, POSITIONS, WIDGET_STYLES,
+};
 use crate::service::Env;
 use crate::store;
 use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
@@ -11,6 +13,8 @@ slint::include_modules!();
 struct State {
     session: Session,
     env: Env,
+    /// La fenêtre prend les couleurs du thème actif (sauf si --scheme est donné).
+    skin: bool,
 }
 type Shared = Rc<RefCell<State>>;
 
@@ -72,6 +76,17 @@ fn form_from(d: &Draft) -> Form {
         th_gaps_out: g("theme.gaps_out"),
         th_blur: b("theme.blur"),
         th_font: g("theme.font"),
+        th_description: g("theme.description"),
+        th_surface: g("theme.surface"),
+        th_muted: g("theme.muted"),
+        th_warn: g("theme.warn"),
+        th_danger: g("theme.danger"),
+        th_font_mono: g("theme.font_mono"),
+        th_widget_style: g("theme.widget_style"),
+        th_bar_margin: g("theme.bar_margin"),
+        th_lock_layout: g("theme.lock_layout"),
+        th_lock_size: g("theme.lock_clock_size"),
+        th_lock_date: b("theme.lock_show_date"),
         bar_enabled: b("bar.enabled"),
         bar_position: g("bar.position"),
         bar_height: g("bar.height"),
@@ -105,7 +120,104 @@ fn preview_from(d: &Draft) -> Preview {
         border_size: px(d, "theme.border_size", 16.0),
         gap_in: px(d, "theme.gaps_in", 24.0),
         gap_out: px(d, "theme.gaps_out", 40.0),
+        surface: color(d.get("theme.surface")),
+        muted: color(d.get("theme.muted")),
+        warn: color(d.get("theme.warn")),
+        danger: color(d.get("theme.danger")),
+        font: ss(d.get("theme.font")),
+        font_mono: ss(d.get("theme.font_mono")),
+        widget_style: ss(d.get("theme.widget_style")),
+        bar_margin: px(d, "theme.bar_margin", 64.0),
+        lock_layout: ss(d.get("theme.lock_layout")),
+        lock_size: px(d, "theme.lock_clock_size", 240.0),
+        lock_date: d.get("theme.lock_show_date") == "true",
     }
+}
+
+/// Même teinte, sans transparence (les surfaces de la fenêtre doivent rester opaques).
+fn opaque(s: &str) -> Color {
+    let c = color(s);
+    Color::from_rgb_u8(c.red(), c.green(), c.blue())
+}
+
+fn skin_from(t: &protocols::config::ThemeCfg) -> Skin {
+    use protocols::palette::contrast;
+    let bg = opaque(&t.background);
+    let dark = contrast(&t.background[..7], "#ffffff") > contrast(&t.background[..7], "#000000");
+    let on_accent = if contrast(&t.accent[..7], &t.background[..7])
+        >= contrast(&t.accent[..7], &t.foreground[..7])
+    {
+        &t.background
+    } else {
+        &t.foreground
+    };
+    Skin {
+        on: true,
+        bg,
+        surface: opaque(&t.surface),
+        sidebar: bg.mix(&opaque(&t.surface), 0.5),
+        line: opaque(&t.border_inactive),
+        text: opaque(&t.foreground),
+        muted: opaque(&t.muted),
+        accent: opaque(&t.accent),
+        on_accent: opaque(on_accent),
+        error: opaque(&t.danger),
+        ok: if dark {
+            Color::from_rgb_u8(0xa6, 0xe3, 0xa1)
+        } else {
+            Color::from_rgb_u8(0x1f, 0x7a, 0x3a)
+        },
+    }
+}
+
+/// Habille la fenêtre avec le thème (et choisit le mode clair/sombre des composants standard).
+fn apply_skin(ui: &App, t: &protocols::config::ThemeCfg) {
+    use protocols::palette::contrast;
+    let dark = contrast(&t.background[..7], "#ffffff") > contrast(&t.background[..7], "#000000");
+    ui.global::<Palette>().set_color_scheme(if dark {
+        slint::language::ColorScheme::Dark
+    } else {
+        slint::language::ColorScheme::Light
+    });
+    ui.global::<Backend>().set_skin(skin_from(t));
+}
+
+fn push_themes(b: &Backend, st: &State) {
+    let active = st.session.draft.get("theme.name").to_string();
+    let mut rows: Vec<ThemeRow> = protocols::themes::list()
+        .into_iter()
+        .map(|(name, e)| {
+            let parsed = std::fs::read_to_string(&e.path)
+                .map_err(|er| er.to_string())
+                .and_then(|t| {
+                    <protocols::config::ThemeCfg as protocols::config::Component>::parse(&t)
+                });
+            match parsed {
+                Ok(t) => ThemeRow {
+                    description: ss(&t.description),
+                    bg: opaque(&t.background),
+                    fg: opaque(&t.foreground),
+                    accent: opaque(&t.accent),
+                    surface: opaque(&t.surface),
+                    removable: e.removable,
+                    active: name == active,
+                    name: ss(&name),
+                },
+                Err(er) => ThemeRow {
+                    description: ss(&format!("Fichier invalide : {er}")),
+                    bg: Color::from_rgb_u8(80, 80, 80),
+                    fg: Color::from_rgb_u8(160, 160, 160),
+                    accent: Color::from_rgb_u8(200, 60, 60),
+                    surface: Color::from_rgb_u8(110, 110, 110),
+                    removable: e.removable,
+                    active: false,
+                    name: ss(&name),
+                },
+            }
+        })
+        .collect();
+    rows.sort_by_key(|r| !r.active); // le thème en cours d'abord (tri stable : le reste reste alphabétique)
+    b.set_themes(ModelRc::new(VecModel::from(rows)));
 }
 
 fn ss(s: &str) -> SharedString {
@@ -176,6 +288,7 @@ fn push_all(b: &Backend, st: &State) {
     push_rows(b, &st.session.draft);
     push_flags(b, st);
     push_profiles(b, st);
+    push_themes(b, st);
 }
 
 fn toast(b: &Backend, ok: bool, msg: &str) {
@@ -288,7 +401,9 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
         &loaded.hyprland,
         &loaded.core,
     );
-    let state: Shared = Rc::new(RefCell::new(State { session, env }));
+    let _ = protocols::themes::seed(); // thèmes du paquet → chez l'utilisateur (supprimables)
+    let skin = args.scheme.is_none();
+    let state: Shared = Rc::new(RefCell::new(State { session, env, skin }));
 
     let ui = App::new()?;
     {
@@ -298,6 +413,8 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
         b.set_positions(strs(&POSITIONS));
         b.set_layouts(strs(&LAYOUTS));
         b.set_actions(strs(&ACTIONS));
+        b.set_widget_styles(strs(&WIDGET_STYLES));
+        b.set_lock_layouts(strs(&LOCK_LAYOUTS));
         b.set_warning(ss(&loaded.warnings.join("\n")));
         push_all(&b, &state.borrow());
         refresh_status(&b, &state.borrow());
@@ -310,7 +427,7 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
         Some("light") => ui
             .global::<Palette>()
             .set_color_scheme(slint::language::ColorScheme::Light),
-        _ => {}
+        _ => apply_skin(&ui, &loaded.theme),
     }
 
     let b = ui.global::<Backend>();
@@ -433,6 +550,11 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
         match res {
             Ok(via) => {
                 st.session.mark_applied(comp);
+                if comp == Comp::Theme && st.skin {
+                    if let Ok(t) = st.session.draft.build_theme() {
+                        apply_skin(&ui, &t);
+                    }
+                }
                 toast(
                     &b,
                     true,
@@ -525,6 +647,54 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
             }
             Err(e) => toast(&b, false, &format!("Profil non activé : {e}")),
         }
+    });
+
+    let (w, s) = (ui.as_weak(), state.clone());
+    b.on_theme_use(move |name| {
+        let Some(ui) = w.upgrade() else { return };
+        let mut st = s.borrow_mut();
+        let b = ui.global::<Backend>();
+        match protocols::themes::read(&name) {
+            Ok(t) => {
+                st.session.draft.set_theme(&t);
+                push_all(&b, &st);
+                toast(
+                    &b,
+                    true,
+                    &format!("Aperçu de « {name} » : « Appliquer » l'active partout."),
+                );
+            }
+            Err(e) => toast(&b, false, &e),
+        }
+    });
+
+    let (w, s) = (ui.as_weak(), state.clone());
+    b.on_theme_delete(move |name| {
+        let Some(ui) = w.upgrade() else { return };
+        let st = s.borrow();
+        let b = ui.global::<Backend>();
+        match protocols::themes::remove(&name) {
+            Ok(()) => toast(&b, true, &format!("Thème « {name} » supprimé.")),
+            Err(e) => toast(&b, false, &e),
+        }
+        push_themes(&b, &st);
+    });
+
+    let (w, s) = (ui.as_weak(), state.clone());
+    b.on_theme_save(move |name| {
+        let Some(ui) = w.upgrade() else { return };
+        let st = s.borrow();
+        let b = ui.global::<Backend>();
+        match st
+            .session
+            .draft
+            .build_theme()
+            .and_then(|t| protocols::themes::save(name.trim(), &t))
+        {
+            Ok(()) => toast(&b, true, &format!("Thème « {} » enregistré.", name.trim())),
+            Err(e) => toast(&b, false, &e),
+        }
+        push_themes(&b, &st);
     });
 
     let (w, s) = (ui.as_weak(), state);

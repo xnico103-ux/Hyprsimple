@@ -1,5 +1,5 @@
-import { LineEdit, ComboBox, Slider } from "std-widgets.slint";
-import { Backend, Pal, Card, Field, Choice, Toggle, Btn } from "common.slint";
+import { LineEdit, ComboBox, Slider, ListView } from "std-widgets.slint";
+import { Backend, Pal, Card, Field, Choice, Toggle, Btn, ThemeRow } from "common.slint";
 
 component Hint inherits Text {
     color: Pal.muted;
@@ -91,30 +91,78 @@ export component WallpaperPage inherits VerticalLayout {
     }
 }
 
-component ThemePreview inherits Rectangle {
-    background: Backend.preview.bg;
-    border-radius: 12px;
-    border-width: 1px;
-    border-color: Pal.line;
-    min-height: 250px;
-    VerticalLayout {
-        Rectangle {
-            height: 30px;
-            background: Backend.preview.bg.mix(Backend.preview.fg, 0.88);
-            opacity: Backend.preview.opacity;
-            HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                spacing: 10px;
-                Text { text: "1"; color: Backend.preview.accent; vertical-alignment: center; font-weight: 700; }
-                Text { text: "2"; color: Backend.preview.fg; vertical-alignment: center; }
-                Text { text: "3"; color: Backend.preview.fg; vertical-alignment: center; }
-                Rectangle { }
-                Text { text: "12:34"; color: Backend.preview.fg; vertical-alignment: center; }
+/// Mini-bureau : barre (forme des widgets, barre flottante), fenêtres, puis écran de verrouillage.
+component ThemePreview inherits VerticalLayout {
+    spacing: 10px;
+    property <bool> floating: Backend.preview.bar-margin > 0px;
+    property <string> ws: Backend.preview.widget-style;
+    Rectangle {
+        background: Backend.preview.bg;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: Pal.line;
+        min-height: 250px;
+        clip: true;
+        VerticalLayout {
+            padding: root.floating ? min(Backend.preview.bar-margin, 14px) : 0px;
+            Rectangle {
+                height: 32px;
+                background: Backend.preview.bg.mix(Backend.preview.fg, 0.88);
+                border-radius: root.floating ? min(Backend.preview.rounding, 16px) : 0px;
+                opacity: Backend.preview.opacity;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 6px;
+                    alignment: start;
+                    for n[i] in ["1", "2", "3"]: Rectangle {
+                        width: 24px;
+                        background: root.ws == "pill" && i == 0 ? Backend.preview.accent : transparent;
+                        border-radius: 12px;
+                        border-width: root.ws == "outline" && i == 0 ? 1px : 0px;
+                        border-color: Backend.preview.accent;
+                        Text {
+                            text: n;
+                            font-family: Backend.preview.font-mono;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            font-weight: i == 0 ? 700 : 400;
+                            color: root.ws == "pill" && i == 0 ? Backend.preview.bg : (i == 0 ? Backend.preview.accent : Backend.preview.muted);
+                        }
+                        if root.ws == "underline" && i == 0: Rectangle {
+                            y: parent.height - 4px;
+                            height: 2px;
+                            background: Backend.preview.accent;
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Rectangle {
+                        width: clk.preferred-width + 20px;
+                        background: root.ws == "pill" ? Backend.preview.surface : transparent;
+                        border-radius: 999px;
+                        border-width: root.ws == "outline" ? 1px : 0px;
+                        border-color: Backend.preview.muted;
+                        height: 24px;
+                        y: 4px;
+                        clk := Text {
+                            text: "12:34";
+                            font-family: Backend.preview.font-mono;
+                            color: Backend.preview.fg;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        if root.ws == "underline": Rectangle {
+                            y: parent.height - 2px;
+                            height: 2px;
+                            background: Backend.preview.muted;
+                        }
+                    }
+                }
             }
         }
         HorizontalLayout {
             padding: Backend.preview.gap-out;
+            padding-top: (root.floating ? min(Backend.preview.bar-margin, 14px) * 2 : 0px) + 32px + Backend.preview.gap-out;
             spacing: Backend.preview.gap-in;
             Rectangle {
                 border-radius: Backend.preview.rounding;
@@ -123,6 +171,7 @@ component ThemePreview inherits Rectangle {
                 background: Backend.preview.bg.mix(Backend.preview.fg, 0.85);
                 Text {
                     text: "Fenêtre active";
+                    font-family: Backend.preview.font;
                     color: Backend.preview.fg;
                     wrap: word-wrap;
                     horizontal-alignment: center;
@@ -137,11 +186,115 @@ component ThemePreview inherits Rectangle {
                 opacity: Backend.preview.opacity;
                 Text {
                     text: "Inactive";
-                    color: Backend.preview.fg;
+                    font-family: Backend.preview.font;
+                    color: Backend.preview.muted;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
             }
+        }
+    }
+    Text { text: "Écran de verrouillage"; color: Pal.muted; font-size: 12px; }
+    Rectangle {
+        height: 150px;
+        background: Backend.preview.bg;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: Pal.line;
+        clip: true;
+        property <string> lay: Backend.preview.lock-layout;
+        clock := Text {
+            text: "09:41";
+            font-family: Backend.preview.font-mono;
+            font-size: max(20px, Backend.preview.lock-size * 0.3);
+            color: Backend.preview.fg;
+            x: parent.lay == "left" ? 16px : (parent.width - self.width) / 2;
+            y: parent.lay == "bottom" ? parent.height - self.height - 14px : (parent.lay == "left" ? 12px : 16px);
+        }
+        if Backend.preview.lock-date: Text {
+            text: "jeudi 4 décembre";
+            font-family: Backend.preview.font-mono;
+            font-size: 11px;
+            color: Backend.preview.muted;
+            x: parent.lay == "left" ? 16px : (parent.width - self.width) / 2;
+            y: clock.y + clock.height - 2px;
+        }
+        Rectangle {
+            width: 120px;
+            height: 26px;
+            border-radius: min(Backend.preview.rounding, 13px);
+            background: Backend.preview.surface;
+            border-width: max(1px, min(Backend.preview.border-size, 3px));
+            border-color: Backend.preview.accent;
+            x: parent.lay == "left" ? 16px : (parent.width - self.width) / 2;
+            y: parent.lay == "left" ? parent.height - self.height - 14px : (parent.lay == "bottom" ? parent.height / 2 - 8px : parent.height - 56px);
+            Text {
+                text: "• • • •";
+                color: Backend.preview.muted;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+component ThemeTile inherits Rectangle {
+    in property <ThemeRow> t;
+    in property <bool> confirm: false;
+    callback choose();
+    callback remove();
+    callback ask-remove();
+    callback cancel-remove();
+    height: 56px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: root.t.active ? Pal.accent : Pal.line;
+    background: root.t.active ? Pal.line.with-alpha(0.6) : transparent;
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 12px;
+        Rectangle {
+            width: 52px;
+            border-radius: 8px;
+            background: root.t.bg;
+            border-width: 1px;
+            border-color: Pal.line;
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 4px;
+                    Rectangle { width: 10px; height: 10px; border-radius: 5px; background: root.t.accent; }
+                    Rectangle { width: 10px; height: 10px; border-radius: 5px; background: root.t.fg; }
+                    Rectangle { width: 10px; height: 10px; border-radius: 5px; background: root.t.surface; border-width: 1px; border-color: Pal.line; }
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.t.name; font-weight: 700; color: Pal.text; overflow: elide; }
+            Text { text: root.t.description; font-size: 11px; color: Pal.muted; overflow: elide; }
+        }
+        Btn {
+            text: root.t.active ? "En cours" : "Utiliser";
+            enabled: !root.t.active;
+            primary: !root.t.active;
+            clicked => { root.choose(); }
+        }
+        if root.t.removable && !root.confirm: Btn {
+            text: "Supprimer";
+            danger: true;
+            clicked => { root.ask-remove(); }
+        }
+        if root.t.removable && root.confirm: Btn {
+            text: "Confirmer la suppression";
+            danger: true;
+            clicked => { root.remove(); }
+        }
+        if root.t.removable && root.confirm: Btn {
+            text: "Non";
+            clicked => { root.cancel-remove(); }
         }
     }
 }
@@ -149,17 +302,54 @@ component ThemePreview inherits Rectangle {
 export component ThemePage inherits HorizontalLayout {
     spacing: 16px;
     alignment: stretch;
+    property <string> confirming: "";
     VerticalLayout {
         spacing: 16px;
         alignment: start;
         horizontal-stretch: 3;
         Card {
-            title: "Couleurs";
+            title: "Thèmes installés";
+            Hint { text: "« Utiliser » charge le thème dans l'aperçu ; « Appliquer » (en haut) l'active partout : fenêtres, barre, widgets, verrouillage et cette fenêtre. Un thème supprimé ne revient pas."; }
+            ListView {
+                height: 232px;
+                for t in Backend.themes: ThemeTile {
+                    t: t;
+                    confirm: root.confirming == t.name;
+                    choose => { root.confirming = ""; Backend.theme-use(t.name); }
+                    ask-remove => { root.confirming = t.name; }
+                    cancel-remove => { root.confirming = ""; }
+                    remove => { root.confirming = ""; Backend.theme-delete(t.name); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                save-name := Field {
+                    label: "Garder le réglage actuel comme thème";
+                    placeholder: "mon-theme";
+                    hint: "Lettres minuscules, chiffres, - et _.";
+                }
+                Btn {
+                    y: 20px;
+                    text: "Enregistrer";
+                    clicked => { Backend.theme-save(save-name.text); }
+                }
+            }
+        }
+        Card {
+            title: "Identité";
             Field {
                 label: "Nom du thème";
                 text <=> Backend.form.th-name;
                 edited(t) => { Backend.edit("theme.name", t); }
             }
+            Field {
+                label: "Description";
+                text <=> Backend.form.th-description;
+                edited(t) => { Backend.edit("theme.description", t); }
+            }
+        }
+        Card {
+            title: "Couleurs";
             Field {
                 label: "Fond";
                 show-swatch: true;
@@ -168,11 +358,25 @@ export component ThemePage inherits HorizontalLayout {
                 edited(t) => { Backend.edit("theme.background", t); }
             }
             Field {
+                label: "Surface (pastilles, champs)";
+                show-swatch: true;
+                swatch: Backend.preview.surface;
+                text <=> Backend.form.th-surface;
+                edited(t) => { Backend.edit("theme.surface", t); }
+            }
+            Field {
                 label: "Texte";
                 show-swatch: true;
                 swatch: Backend.preview.fg;
                 text <=> Backend.form.th-fg;
                 edited(t) => { Backend.edit("theme.foreground", t); }
+            }
+            Field {
+                label: "Texte secondaire";
+                show-swatch: true;
+                swatch: Backend.preview.muted;
+                text <=> Backend.form.th-muted;
+                edited(t) => { Backend.edit("theme.muted", t); }
             }
             Field {
                 label: "Accent (bordure active)";
@@ -187,6 +391,20 @@ export component ThemePage inherits HorizontalLayout {
                 swatch: Backend.preview.border;
                 text <=> Backend.form.th-border;
                 edited(t) => { Backend.edit("theme.border_inactive", t); }
+            }
+            Field {
+                label: "Avertissement";
+                show-swatch: true;
+                swatch: Backend.preview.warn;
+                text <=> Backend.form.th-warn;
+                edited(t) => { Backend.edit("theme.warn", t); }
+            }
+            Field {
+                label: "Alerte";
+                show-swatch: true;
+                swatch: Backend.preview.danger;
+                text <=> Backend.form.th-danger;
+                edited(t) => { Backend.edit("theme.danger", t); }
                 hint: "Format #RRGGBB ou #RRGGBBAA.";
             }
         }
@@ -233,10 +451,57 @@ export component ThemePage inherits HorizontalLayout {
                 checked <=> Backend.form.th-blur;
                 flipped(c) => { Backend.edit("theme.blur", c ? "true" : "false"); }
             }
-            Field {
-                label: "Police";
-                text <=> Backend.form.th-font;
-                edited(t) => { Backend.edit("theme.font", t); }
+        }
+        Card {
+            title: "Barre et widgets";
+            HorizontalLayout {
+                spacing: 12px;
+                Choice {
+                    label: "Forme des widgets";
+                    options: Backend.widget-styles;
+                    value <=> Backend.form.th-widget-style;
+                    selected(v) => { Backend.edit("theme.widget_style", v); }
+                }
+                Field {
+                    label: "Marge de la barre (0 = collée)";
+                    text <=> Backend.form.th-bar-margin;
+                    edited(t) => { Backend.edit("theme.bar_margin", t); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Field {
+                    label: "Police";
+                    text <=> Backend.form.th-font;
+                    edited(t) => { Backend.edit("theme.font", t); }
+                }
+                Field {
+                    label: "Police à chasse fixe";
+                    text <=> Backend.form.th-font-mono;
+                    edited(t) => { Backend.edit("theme.font_mono", t); }
+                }
+            }
+        }
+        Card {
+            title: "Écran de verrouillage";
+            HorizontalLayout {
+                spacing: 12px;
+                Choice {
+                    label: "Disposition";
+                    options: Backend.lock-layouts;
+                    value <=> Backend.form.th-lock-layout;
+                    selected(v) => { Backend.edit("theme.lock_layout", v); }
+                }
+                Field {
+                    label: "Taille de l'horloge";
+                    text <=> Backend.form.th-lock-size;
+                    edited(t) => { Backend.edit("theme.lock_clock_size", t); }
+                }
+            }
+            Toggle {
+                text: "Afficher la date";
+                checked <=> Backend.form.th-lock-date;
+                flipped(c) => { Backend.edit("theme.lock_show_date", c ? "true" : "false"); }
             }
         }
     }

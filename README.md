@@ -30,9 +30,22 @@ Puis suivre les deux étapes affichées (ligne `require` dans `hyprland.lua`, ac
     hyprsimple-core rollback theme
     hyprsimple-core profile jeu               # changer de profil (« - » = racine)
     hyprsimple-core wallpaper pause|resume [écran]   # pour Hypridle ; écran = un seul moniteur (plein écran : automatique)
-    hyprsimple-core theme list | <nom>       # thèmes prédéfinis du dossier themes/
+    hyprsimple-core theme list | <nom>       # thèmes installés (appliquer = un nom)
+    hyprsimple-core theme remove <nom>       # supprimer un thème (il ne revient pas)
+    hyprsimple-core theme save <nom>         # garder le thème actif sous un nom
+    hyprsimple-core theme from-color '#3584e4' [dark|light]   # palette type Material You
 
 Configuration : `~/.config/hyprsimple/{core,wallpaper,theme,hyprland,bar}.toml`
+
+### Thèmes
+
+Un thème est un seul fichier `theme.toml` qui habille tout : fenêtres Hyprland, barre Ironbar, widgets,
+écran de verrouillage Hyprlock et la fenêtre de réglages. Quatorze sont fournis, aucun n'est choisi d'office
+(le défaut reste `nuit`) : `nuit`, `clair`, `braise`, `foret`, `minimal`, `nothing`, `nothing-clair`,
+`industriel`, `naturel`, `android`, `android-clair`, `neon`, `papier`, `ocean`.
+Ils sont copiés une seule fois dans `~/.config/hyprsimple/themes/` : on les supprime comme ses propres thèmes
+(page Thème de l'interface, ou `theme remove`). Polices recommandées, facultatives (repli automatique) :
+Space Grotesk, Space Mono, IBM Plex Mono, Roboto, JetBrains Mono.
 (exemples dans `config/examples/`). Avec un profil actif, tout sauf `core.toml` vit dans
 `profiles/<nom>/`. Les sauvegardes sont dans `.backups/` à côté de chaque fichier.
 

@@ -6,6 +6,9 @@ export struct Form {
     th-name: string, th-bg: string, th-fg: string, th-accent: string, th-border: string,
     th-opacity: float, th-rounding: string, th-border-size: string,
     th-gaps-in: string, th-gaps-out: string, th-blur: bool, th-font: string,
+    th-description: string, th-surface: string, th-muted: string, th-warn: string, th-danger: string,
+    th-font-mono: string, th-widget-style: string, th-bar-margin: string,
+    th-lock-layout: string, th-lock-size: string, th-lock-date: bool,
     bar-enabled: bool, bar-position: string, bar-height: string,
     bar-left: string, bar-center: string, bar-right: string,
     hy-anim: bool, hy-speed: string, hy-layout: string, hy-floating: bool, hy-terminal: string, hy-launcher: string,
@@ -17,6 +20,19 @@ export struct OutputRow { name: string, path: string, fps: string }
 export struct Preview {
     bg: color, fg: color, accent: color, border: color, opacity: float,
     rounding: length, border-size: length, gap-in: length, gap-out: length,
+    surface: color, muted: color, warn: color, danger: color,
+    font: string, font-mono: string, widget-style: string, bar-margin: length,
+    lock-layout: string, lock-size: length, lock-date: bool,
+}
+export struct ThemeRow {
+    name: string, description: string,
+    bg: color, fg: color, accent: color, surface: color,
+    removable: bool, active: bool,
+}
+/// Couleurs de la fenêtre elle-même : le thème actif (désactivé si --scheme est donné).
+export struct Skin {
+    on: bool, bg: color, surface: color, sidebar: color, line: color,
+    text: color, muted: color, accent: color, on-accent: color, error: color, ok: color,
 }
 export struct PageState { error: string, dirty: bool, can-apply: bool }
 export struct StatusRow { label: string, value: string }
@@ -41,6 +57,13 @@ export global Backend {
     in property <[string]> positions;
     in property <[string]> layouts;
     in property <[string]> actions;
+    in property <[string]> widget-styles;
+    in property <[string]> lock-layouts;
+    in property <[ThemeRow]> themes;
+    in property <Skin> skin;
+    callback theme-use(string);
+    callback theme-delete(string);
+    callback theme-save(string);
     callback edit(string, string);
     callback browse(string, int);
     callback row-edit(string, int, int, string);
@@ -57,16 +80,16 @@ export global Backend {
 /// Couleurs dérivées de la palette système : clair/sombre automatique.
 export global Pal {
     out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
-    out property <color> bg: Palette.background;
-    out property <color> surface: Palette.background.mix(Palette.foreground, 0.95);
-    out property <color> sidebar: Palette.background.mix(Palette.foreground, 0.91);
-    out property <color> line: Palette.background.mix(Palette.foreground, 0.85);
-    out property <color> text: Palette.foreground;
-    out property <color> muted: Palette.foreground.mix(Palette.background, 0.6);
-    out property <color> accent: Palette.accent-background;
-    out property <color> on-accent: Palette.accent-foreground;
-    out property <color> error: root.dark ? #f38ba8 : #c0243f;
-    out property <color> ok: root.dark ? #a6e3a1 : #1f7a3a;
+    out property <color> bg: Backend.skin.on ? Backend.skin.bg : Palette.background;
+    out property <color> surface: Backend.skin.on ? Backend.skin.surface : Palette.background.mix(Palette.foreground, 0.95);
+    out property <color> sidebar: Backend.skin.on ? Backend.skin.sidebar : Palette.background.mix(Palette.foreground, 0.91);
+    out property <color> line: Backend.skin.on ? Backend.skin.line : Palette.background.mix(Palette.foreground, 0.85);
+    out property <color> text: Backend.skin.on ? Backend.skin.text : Palette.foreground;
+    out property <color> muted: Backend.skin.on ? Backend.skin.muted : Palette.foreground.mix(Palette.background, 0.6);
+    out property <color> accent: Backend.skin.on ? Backend.skin.accent : Palette.accent-background;
+    out property <color> on-accent: Backend.skin.on ? Backend.skin.on-accent : Palette.accent-foreground;
+    out property <color> error: Backend.skin.on ? Backend.skin.error : (root.dark ? #f38ba8 : #c0243f);
+    out property <color> ok: Backend.skin.on ? Backend.skin.ok : (root.dark ? #a6e3a1 : #1f7a3a);
 }
 
 export component Card inherits Rectangle {

@@ -220,6 +220,36 @@ impl Component for WallpaperCfg {
 
 // ───────────────────────── theme.toml ─────────────────────────
 
+/// Forme des widgets de la barre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum WidgetStyle {
+    /// Texte seul.
+    #[default]
+    Plain,
+    /// Pastille pleine (surface arrondie).
+    Pill,
+    /// Simple contour.
+    Outline,
+    /// Soulignement fin d'accent.
+    Underline,
+}
+
+/// Disposition de l'écran de verrouillage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LockLayout {
+    /// Horloge et champ de mot de passe centrés.
+    #[default]
+    Center,
+    /// Horloge en grand en haut à gauche, champ en bas à gauche.
+    Left,
+    /// Horloge en bas, champ au centre.
+    Bottom,
+}
+
+/// Un thème = l'identité visuelle complète : Hyprland, barre, widgets, verrouillage, interface.
+/// Tous les champs après `font` sont facultatifs : un ancien `theme.toml` reste valide.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ThemeCfg {
@@ -237,6 +267,24 @@ pub struct ThemeCfg {
     pub gaps_out: u32,
     pub blur: bool,
     pub font: String,
+    /// Phrase courte affichée dans la galerie de thèmes.
+    pub description: String,
+    /// Fond des pastilles, widgets et champs.
+    pub surface: String,
+    /// Texte secondaire.
+    pub muted: String,
+    /// Alerte modérée (batterie faible…).
+    pub warn: String,
+    /// Alerte forte (mot de passe faux, widget urgent…).
+    pub danger: String,
+    /// Police à chasse fixe des widgets (heure, mesures) et de l'horloge de verrouillage.
+    pub font_mono: String,
+    pub widget_style: WidgetStyle,
+    /// Marge autour de la barre (0 = collée au bord, >0 = flottante).
+    pub bar_margin: u32,
+    pub lock_layout: LockLayout,
+    pub lock_clock_size: u32,
+    pub lock_show_date: bool,
 }
 impl Default for ThemeCfg {
     fn default() -> Self {
@@ -253,6 +301,17 @@ impl Default for ThemeCfg {
             gaps_out: 8,
             blur: false,
             font: "Sans".into(),
+            description: String::new(),
+            surface: "#1e1e2e".into(),
+            muted: "#7f849c".into(),
+            warn: "#f9e2af".into(),
+            danger: "#f38ba8".into(),
+            font_mono: "Monospace".into(),
+            widget_style: WidgetStyle::Plain,
+            bar_margin: 0,
+            lock_layout: LockLayout::Center,
+            lock_clock_size: 72,
+            lock_show_date: false,
         }
     }
 }
@@ -264,6 +323,10 @@ impl Component for ThemeCfg {
             ("foreground", &self.foreground),
             ("accent", &self.accent),
             ("border_inactive", &self.border_inactive),
+            ("surface", &self.surface),
+            ("muted", &self.muted),
+            ("warn", &self.warn),
+            ("danger", &self.danger),
         ] {
             if !is_hex_color(c) {
                 return Err(format!("{n}: couleur #RRGGBB ou #RRGGBBAA attendue"));
@@ -275,8 +338,19 @@ impl Component for ThemeCfg {
         if self.rounding > 64 || self.border_size > 16 || self.gaps_in > 64 || self.gaps_out > 128 {
             return Err("rounding ≤ 64, border_size ≤ 16, gaps_in ≤ 64, gaps_out ≤ 128".into());
         }
-        if self.font.is_empty() || self.font.contains(['"', '\\', '\n']) {
-            return Err("font invalide".into());
+        for (n, f) in [("font", &self.font), ("font_mono", &self.font_mono)] {
+            if f.is_empty() || f.contains(['"', '\\', '\n', ',']) {
+                return Err(format!("{n} invalide"));
+            }
+        }
+        if self.bar_margin > 64 {
+            return Err("bar_margin ≤ 64".into());
+        }
+        if !(24..=240).contains(&self.lock_clock_size) {
+            return Err("lock_clock_size entre 24 et 240".into());
+        }
+        if self.description.contains('\n') || self.description.len() > 120 {
+            return Err("description : une ligne, 120 caractères au plus".into());
         }
         Ok(())
     }

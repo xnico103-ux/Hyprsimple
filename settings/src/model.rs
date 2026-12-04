@@ -7,7 +7,7 @@
 //! Garder du texte évite qu'une saisie en cours (« 1. ») soit écrasée.
 use protocols::config::{
     Animations, BarCfg, BarPosition, Bind, BindAction, Component, CoreCfg, Fit, HyprlandCfg, Kind,
-    Monitor, Source, ThemeCfg, WallpaperCfg,
+    LockLayout, Monitor, Source, ThemeCfg, WallpaperCfg, WidgetStyle,
 };
 use std::collections::BTreeMap;
 
@@ -131,6 +131,40 @@ fn parse_fit(t: &str) -> Result<Fit, String> {
         _ => return Err(format!("ajustement inconnu « {t} »")),
     })
 }
+pub const WIDGET_STYLES: [&str; 4] = ["plain", "pill", "outline", "underline"];
+pub const LOCK_LAYOUTS: [&str; 3] = ["center", "left", "bottom"];
+fn widget_style_name(w: WidgetStyle) -> &'static str {
+    match w {
+        WidgetStyle::Plain => "plain",
+        WidgetStyle::Pill => "pill",
+        WidgetStyle::Outline => "outline",
+        WidgetStyle::Underline => "underline",
+    }
+}
+fn parse_widget_style(t: &str) -> Result<WidgetStyle, String> {
+    Ok(match t {
+        "plain" => WidgetStyle::Plain,
+        "pill" => WidgetStyle::Pill,
+        "outline" => WidgetStyle::Outline,
+        "underline" => WidgetStyle::Underline,
+        _ => return Err(format!("style de widget inconnu « {t} »")),
+    })
+}
+fn lock_layout_name(l: LockLayout) -> &'static str {
+    match l {
+        LockLayout::Center => "center",
+        LockLayout::Left => "left",
+        LockLayout::Bottom => "bottom",
+    }
+}
+fn parse_lock_layout(t: &str) -> Result<LockLayout, String> {
+    Ok(match t {
+        "center" => LockLayout::Center,
+        "left" => LockLayout::Left,
+        "bottom" => LockLayout::Bottom,
+        _ => return Err(format!("disposition de verrouillage inconnue « {t} »")),
+    })
+}
 fn action_name(a: BindAction) -> &'static str {
     match a {
         BindAction::Exec => "exec",
@@ -198,6 +232,20 @@ impl Draft {
         put("theme.gaps_out", s(t.gaps_out));
         put("theme.blur", s(t.blur));
         put("theme.font", t.font.clone());
+        put("theme.description", t.description.clone());
+        put("theme.surface", t.surface.clone());
+        put("theme.muted", t.muted.clone());
+        put("theme.warn", t.warn.clone());
+        put("theme.danger", t.danger.clone());
+        put("theme.font_mono", t.font_mono.clone());
+        put(
+            "theme.widget_style",
+            widget_style_name(t.widget_style).into(),
+        );
+        put("theme.bar_margin", s(t.bar_margin));
+        put("theme.lock_layout", lock_layout_name(t.lock_layout).into());
+        put("theme.lock_clock_size", s(t.lock_clock_size));
+        put("theme.lock_show_date", s(t.lock_show_date));
         put("bar.enabled", s(b.enabled));
         put(
             "bar.position",
@@ -266,6 +314,22 @@ impl Draft {
     }
 
     /// Modifie un champ connu ; retourne `false` si la clé n'existe pas.
+    /// Remplace tous les champs du thème (galerie) ; le reste du brouillon est inchangé.
+    pub fn set_theme(&mut self, t: &ThemeCfg) {
+        let tmp = Draft::from_configs(
+            &WallpaperCfg::default(),
+            t,
+            &BarCfg::default(),
+            &HyprlandCfg::default(),
+            &CoreCfg::default(),
+        );
+        for (k, v) in tmp.fields {
+            if k.starts_with("theme.") {
+                self.fields.insert(k, v);
+            }
+        }
+    }
+
     pub fn set(&mut self, key: &str, value: &str) -> bool {
         match self.fields.get_mut(key) {
             Some(v) => {
@@ -332,6 +396,17 @@ impl Draft {
             gaps_out: self.num("theme.gaps_out")?,
             blur: parse_bool(self.get("theme.blur")),
             font: self.get("theme.font").trim().to_string(),
+            description: self.get("theme.description").trim().to_string(),
+            surface: self.get("theme.surface").trim().to_string(),
+            muted: self.get("theme.muted").trim().to_string(),
+            warn: self.get("theme.warn").trim().to_string(),
+            danger: self.get("theme.danger").trim().to_string(),
+            font_mono: self.get("theme.font_mono").trim().to_string(),
+            widget_style: parse_widget_style(self.get("theme.widget_style"))?,
+            bar_margin: self.num("theme.bar_margin")?,
+            lock_layout: parse_lock_layout(self.get("theme.lock_layout"))?,
+            lock_clock_size: self.num("theme.lock_clock_size")?,
+            lock_show_date: parse_bool(self.get("theme.lock_show_date")),
         };
         cfg.validate()?;
         Ok(cfg)
@@ -507,6 +582,39 @@ mod tests {
             &HyprlandCfg::default(),
             &CoreCfg::default(),
         )
+    }
+
+    #[test]
+    fn every_bundled_theme_survives_the_form_roundtrip() {
+        // Appliquer depuis l'interface ne doit perdre aucun champ du thème.
+        for src in [
+            include_str!("../../themes/nothing.toml"),
+            include_str!("../../themes/android.toml"),
+            include_str!("../../themes/industriel.toml"),
+            include_str!("../../themes/naturel.toml"),
+            include_str!("../../themes/papier.toml"),
+        ] {
+            let t = ThemeCfg::parse(src).unwrap();
+            let mut se = session();
+            se.draft.set_theme(&t);
+            assert_eq!(se.draft.build_theme().unwrap(), t, "{}", t.name);
+            assert!(se.dirty(Comp::Theme) && se.can_apply(Comp::Theme));
+        }
+    }
+
+    #[test]
+    fn theme_form_rejects_bad_new_fields() {
+        let mut se = session();
+        se.draft.set("theme.widget_style", "carré");
+        assert!(se.error(Comp::Theme).is_some());
+        se.draft.set("theme.widget_style", "pill");
+        se.draft.set("theme.lock_clock_size", "5");
+        assert!(se.error(Comp::Theme).is_some());
+        se.draft.set("theme.lock_clock_size", "80");
+        se.draft.set("theme.warn", "orange");
+        assert!(se.error(Comp::Theme).is_some());
+        se.draft.set("theme.warn", "#ffaa00");
+        assert!(se.error(Comp::Theme).is_none());
     }
 
     #[test]

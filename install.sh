@@ -29,6 +29,9 @@ else
     cp "$TMP"/systemd/* "$UNITS/"
 fi
 
+# Thèmes fournis : copiés chez toi une seule fois (tu peux les supprimer, ils ne reviennent pas).
+"$BIN/hyprsimple-core" theme seed
+
 # Le fichier Lua généré doit exister avant que Hyprland ne le require.
 "$BIN/hyprsimple-core" generate
 echo "Hyprsimple installé dans $BIN."

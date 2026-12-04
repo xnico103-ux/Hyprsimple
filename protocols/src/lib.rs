@@ -7,6 +7,8 @@
 //!
 //! Chaque ligne fait au plus [`MAX_LINE`] octets : une ligne plus longue est refusée.
 pub mod config;
+pub mod palette;
+pub mod themes;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;

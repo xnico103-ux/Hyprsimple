@@ -125,8 +125,11 @@ impl Engine {
             &lua::generate(&l.theme, &l.hyprland),
         )
         .map_err(|e| format!("generated.lua: {e}"))?;
-        store::write_atomic(&self.paths.ironbar_config(), &ironbar::config(&l.bar))
-            .map_err(|e| format!("ironbar.toml: {e}"))?;
+        store::write_atomic(
+            &self.paths.ironbar_config(),
+            &ironbar::config(&l.bar, &l.theme),
+        )
+        .map_err(|e| format!("ironbar.toml: {e}"))?;
         store::write_atomic(&self.paths.ironbar_css(), &ironbar::css(&l.theme))
             .map_err(|e| format!("ironbar.css: {e}"))?;
         store::write_atomic(&self.paths.hyprlock_config(), &hyprlock::config(&l.theme))

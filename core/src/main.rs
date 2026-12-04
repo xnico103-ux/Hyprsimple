@@ -28,7 +28,10 @@ const USAGE: &str = "usage: hyprsimple-core [run]
        hyprsimple-core apply <composant> <fichier.toml>
        hyprsimple-core rollback <composant>
        hyprsimple-core profile <nom|->
-       hyprsimple-core theme list | <nom>       thèmes prédéfinis (dossiers themes/)
+       hyprsimple-core theme list | seed | <nom>   thèmes installés ; seed = copie ceux du paquet chez toi
+       hyprsimple-core theme remove <nom>       supprime un thème installé
+       hyprsimple-core theme save <nom>         garde le thème actif sous ce nom
+       hyprsimple-core theme from-color #RRGGBB [dark|light]   palette dérivée d'une couleur
        hyprsimple-core wallpaper pause|resume|reload [écran]   (écran : pause/reprise d'un seul écran)
        hyprsimple-core windows tiling|floating|toggle   mosaïque ou fenêtres flottantes
        hyprsimple-core watch <widget>           une ligne par mise à jour (pour Ironbar)
@@ -98,6 +101,9 @@ fn watch_hyprland(engine: Arc<Engine>, st: server::Shared) {
 
 fn run() -> std::io::Result<()> {
     protocols::ensure_runtime_dir()?;
+    if let Err(e) = protocols::themes::seed() {
+        eprintln!("thèmes: {e}");
+    }
     let engine = Arc::new(Engine::from_env());
     match engine.generate() {
         Ok(l) => l.warnings.iter().for_each(|w| eprintln!("config: {w}")),
@@ -183,62 +189,87 @@ fn watch(widget: &str) -> ExitCode {
     }
 }
 
-/// Dossiers de thèmes, du plus prioritaire au moins prioritaire.
-fn theme_dirs() -> Vec<PathBuf> {
-    let mut d = vec![protocols::config::config_dir().join("themes")];
-    if let Ok(h) = std::env::var("HOME") {
-        d.push(PathBuf::from(h).join(".local/share/hyprsimple/themes"));
-    }
-    if let Some(p) = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(PathBuf::from))
-    {
-        d.push(p.join("../share/hyprsimple/themes"));
-        d.push(p.join("../../themes"));
-    }
-    d
-}
-
-/// Nom → fichier, en ignorant les noms invalides ; le premier dossier gagne.
-fn themes() -> std::collections::BTreeMap<String, PathBuf> {
-    let mut m = std::collections::BTreeMap::new();
-    for dir in theme_dirs() {
-        let Ok(rd) = std::fs::read_dir(dir) else {
-            continue;
-        };
-        for e in rd.flatten() {
-            let p = e.path();
-            let name = p
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .to_string();
-            if p.extension().is_some_and(|x| x == "toml") && protocols::config::is_name(&name) {
-                m.entry(name).or_insert(p);
-            }
-        }
-    }
-    m
-}
-
-fn theme_cmd(arg: &str) -> ExitCode {
-    let all = themes();
-    if arg == "list" {
-        all.keys().for_each(|k| println!("{k}"));
-        return ExitCode::SUCCESS;
-    }
-    let Some(path) = all.get(arg) else {
-        eprintln!("thème inconnu « {arg} » (voir : hyprsimple-core theme list)");
-        return ExitCode::FAILURE;
-    };
-    match std::fs::read_to_string(path) {
+/// Applique un thème (déjà validé) comme `theme.toml` actif, via le démon.
+fn apply_theme(t: &protocols::config::ThemeCfg) -> ExitCode {
+    use protocols::config::Component;
+    match t.validate().and_then(|()| t.render()) {
         Ok(toml) => report(call(&Request::Apply {
             component: "theme".into(),
             toml,
         })),
         Err(e) => {
-            eprintln!("{}: {e}", path.display());
+            eprintln!("{e}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+fn fail(e: impl std::fmt::Display) -> ExitCode {
+    eprintln!("{e}");
+    ExitCode::FAILURE
+}
+
+fn theme_cmd(args: &[&str]) -> ExitCode {
+    use protocols::{palette, themes};
+    match args {
+        ["list"] => {
+            for (name, e) in themes::list() {
+                println!(
+                    "{name}{}",
+                    if e.removable {
+                        ""
+                    } else {
+                        "  (pas encore installé : theme seed)"
+                    }
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        ["seed"] => match themes::seed() {
+            Ok(0) => ExitCode::SUCCESS,
+            Ok(n) => {
+                println!("{n} thèmes installés dans {}", themes::user_dir().display());
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        },
+        ["remove", name] => match themes::remove(name) {
+            Ok(()) => {
+                println!("thème « {name} » supprimé");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        },
+        // Enregistre le thème actif sous un nom, pour le retrouver plus tard.
+        ["save", name] => {
+            use protocols::config::{active_dir, Component, ThemeCfg};
+            match ThemeCfg::load_from(&active_dir()).and_then(|t| themes::save(name, &t)) {
+                Ok(()) => {
+                    println!("thème actif enregistré sous « {name} »");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(e),
+            }
+        }
+        // Palette dérivée d'une couleur (style Material You) ; `save` pour la garder.
+        ["from-color", hex, rest @ ..] if rest.len() <= 1 => {
+            let dark = match rest.first().copied() {
+                None | Some("dark") => true,
+                Some("light") => false,
+                Some(o) => return fail(format!("mode « {o} » inconnu (dark ou light)")),
+            };
+            match palette::from_seed(hex, dark) {
+                Ok(t) => apply_theme(&t),
+                Err(e) => fail(e),
+            }
+        }
+        [name] => match themes::read(name) {
+            Ok(t) => apply_theme(&t),
+            Err(e) => fail(format!("{e} (voir : hyprsimple-core theme list)")),
+        },
+        _ => {
+            eprintln!("{USAGE}");
+            ExitCode::from(2)
         }
     }
 }
@@ -340,7 +371,7 @@ fn main() -> ExitCode {
                 }
             }
         }
-        ["theme", arg] => theme_cmd(arg),
+        ["theme", rest @ ..] => theme_cmd(rest),
         ["watch", w] => watch(w),
         _ => {
             eprintln!("{USAGE}");
@@ -354,14 +385,44 @@ mod tests {
     use protocols::config::{Component, ThemeCfg};
 
     #[test]
-    fn bundled_themes_are_valid() {
+    fn bundled_themes_are_valid_and_readable() {
+        use protocols::palette::contrast;
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../themes");
-        let mut n = 0;
+        let mut names = Vec::new();
         for e in std::fs::read_dir(dir).unwrap().flatten() {
-            let t = std::fs::read_to_string(e.path()).unwrap();
-            ThemeCfg::parse(&t).unwrap_or_else(|er| panic!("{}: {er}", e.path().display()));
-            n += 1;
+            let path = e.path();
+            let t = std::fs::read_to_string(&path).unwrap();
+            let th = ThemeCfg::parse(&t).unwrap_or_else(|er| panic!("{}: {er}", path.display()));
+            let stem = path.file_stem().unwrap().to_str().unwrap().to_string();
+            assert_eq!(th.name, stem, "le nom doit être celui du fichier");
+            assert!(!th.description.is_empty(), "{stem}: description manquante");
+            let c = |a: &str, b: &str| contrast(a, b);
+            assert!(
+                c(&th.foreground, &th.background) >= 7.0,
+                "{stem}: texte/fond"
+            );
+            assert!(
+                c(&th.foreground, &th.surface) >= 7.0,
+                "{stem}: texte/surface"
+            );
+            assert!(c(&th.accent, &th.background) >= 3.0, "{stem}: accent/fond");
+            assert!(
+                c(&th.muted, &th.background) >= 3.0,
+                "{stem}: secondaire/fond"
+            );
+            assert!(
+                c(&th.muted, &th.surface) >= 3.0,
+                "{stem}: secondaire/surface"
+            );
+            assert!(c(&th.danger, &th.background) >= 3.0, "{stem}: alerte/fond");
+            assert!(
+                c(&th.warn, &th.background) >= 3.0,
+                "{stem}: avertissement/fond"
+            );
+            names.push(stem);
         }
-        assert!(n >= 5);
+        for want in ["nuit", "nothing", "industriel", "naturel", "android"] {
+            assert!(names.iter().any(|n| n == want), "thème manquant : {want}");
+        }
     }
 }
