@@ -21,3 +21,7 @@ bar_margin = 0
 lock_layout = "center"
 lock_clock_size = 72
 lock_show_date = false
+widget_labels = "glyph"
+
+[widget_colors]
+volume = "#7fc99a"

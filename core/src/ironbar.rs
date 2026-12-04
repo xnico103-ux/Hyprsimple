@@ -96,6 +96,16 @@ pub fn css(t: &ThemeCfg) -> String {
 .workspaces .item.focused {{ border-bottom: 2px solid {accent}; }}\n"
         ),
     });
+    // Couleur propre à chaque widget (`#hs-<nom>` : voir `module`).
+    for (w, c) in &t.widget_colors {
+        let _ = writeln!(o, "#hs-{w} {{ color: {}; }}", &c[..7]);
+    }
+    // Direction artistique supplémentaire du thème, en dernier pour pouvoir tout surcharger.
+    if !t.extra_css.trim().is_empty() {
+        o.push_str("/* extra_css du thème */\n");
+        o.push_str(t.extra_css.trim());
+        o.push('\n');
+    }
     o
 }
 
@@ -147,6 +157,20 @@ mod tests {
         assert!(css(Outline).contains("border: 1px solid"));
         assert!(css(Underline).contains("border-bottom: 2px solid"));
         assert!(!css(Plain).contains("999px"));
+    }
+
+    #[test]
+    fn widget_colors_and_extra_css_come_last() {
+        let mut t = ThemeCfg::default();
+        t.widget_colors.insert("clock".into(), "#ff7a1a".into());
+        t.extra_css = "#bar { letter-spacing: 1px; }".into();
+        let s = css(&t);
+        let (a, b) = (
+            s.find("#hs-clock { color: #ff7a1a; }"),
+            s.find("letter-spacing"),
+        );
+        assert!(a.is_some() && b.is_some() && a < b);
+        assert!(!css(&ThemeCfg::default()).contains("extra_css"));
     }
 
     #[test]

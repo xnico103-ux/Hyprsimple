@@ -7,7 +7,7 @@ export struct Form {
     th-opacity: float, th-rounding: string, th-border-size: string,
     th-gaps-in: string, th-gaps-out: string, th-blur: bool, th-font: string,
     th-description: string, th-surface: string, th-muted: string, th-warn: string, th-danger: string,
-    th-font-mono: string, th-widget-style: string, th-bar-margin: string,
+    th-font-mono: string, th-widget-style: string, th-widget-labels: string, th-bar-margin: string,
     th-lock-layout: string, th-lock-size: string, th-lock-date: bool,
     bar-enabled: bool, bar-position: string, bar-height: string,
     bar-left: string, bar-center: string, bar-right: string,
@@ -17,11 +17,13 @@ export struct Form {
 export struct BindRow { mods: string, key: string, action: string, arg: string }
 export struct MonitorRow { name: string, mode: string, position: string, scale: string, disabled: bool }
 export struct OutputRow { name: string, path: string, fps: string }
+/// Un widget de la barre tel que le thème l'affiche (texte habillé, couleur propre).
+export struct Chip { text: string, color: color }
 export struct Preview {
     bg: color, fg: color, accent: color, border: color, opacity: float,
     rounding: length, border-size: length, gap-in: length, gap-out: length,
     surface: color, muted: color, warn: color, danger: color,
-    font: string, font-mono: string, widget-style: string, bar-margin: length,
+    font: string, font-mono: string, widget-style: string, chips: [Chip], bar-margin: length,
     lock-layout: string, lock-size: length, lock-date: bool,
 }
 export struct ThemeRow {
@@ -58,6 +60,8 @@ export global Backend {
     in property <[string]> layouts;
     in property <[string]> actions;
     in property <[string]> widget-styles;
+    in property <[string]> widget-labels;
+    callback theme-import(string);
     in property <[string]> lock-layouts;
     in property <[ThemeRow]> themes;
     in property <Skin> skin;

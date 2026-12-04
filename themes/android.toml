@@ -21,3 +21,7 @@ bar_margin = 10
 lock_layout = "center"
 lock_clock_size = 104
 lock_show_date = true
+widget_labels = "plain"
+
+[widget_colors]
+clock = "#d0bcff"

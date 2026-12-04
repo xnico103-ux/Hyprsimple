@@ -49,6 +49,19 @@ Space Grotesk, Space Mono, IBM Plex Mono, Roboto, JetBrains Mono.
 (exemples dans `config/examples/`). Avec un profil actif, tout sauf `core.toml` vit dans
 `profiles/<nom>/`. Les sauvegardes sont dans `.backups/` à côté de chaque fichier.
 
+### Thèmes personnalisés (packs)
+
+Un thème peut être un dossier : `theme.toml` + `bar.css` (CSS Ironbar ajouté en dernier) + `wallpaper.*`
+(fond d'écran appliqué avec le thème) + `fonts/` (polices installées pour lui). Exemple : `config/examples/theme-pack/`.
+
+    hyprsimple-core theme import <dossier|theme.toml|archive.tar.gz>   # jamais appliqué d'office
+    hyprsimple-core theme <nom>                                        # l'applique (fond compris)
+    hyprsimple-core theme remove <nom>                                 # retire dossier et polices
+
+Côté widgets, `theme.toml` accepte `widget_labels = "plain|glyph|tag"` (symbole ou crochets autour du texte,
+alerte `!` visible) et `[widget_colors]` (couleur par widget). Import refusé : `@import`/`url()` dans le CSS,
+liens symboliques, chemins `..` dans une archive, thème déjà installé ; seuls les fichiers listés sont copiés.
+
 ## Développer
 
     cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace

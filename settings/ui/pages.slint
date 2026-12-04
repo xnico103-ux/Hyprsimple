@@ -136,7 +136,7 @@ component ThemePreview inherits VerticalLayout {
                         }
                     }
                     Rectangle { horizontal-stretch: 1; }
-                    Rectangle {
+                    for c in Backend.preview.chips: Rectangle {
                         width: clk.preferred-width + 20px;
                         background: root.ws == "pill" ? Backend.preview.surface : transparent;
                         border-radius: 999px;
@@ -145,9 +145,10 @@ component ThemePreview inherits VerticalLayout {
                         height: 24px;
                         y: 4px;
                         clk := Text {
-                            text: "12:34";
+                            text: c.text;
                             font-family: Backend.preview.font-mono;
-                            color: Backend.preview.fg;
+                            font-size: 12px;
+                            color: c.color;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
@@ -334,6 +335,19 @@ export component ThemePage inherits HorizontalLayout {
                     clicked => { Backend.theme-save(save-name.text); }
                 }
             }
+            HorizontalLayout {
+                spacing: 8px;
+                import-path := Field {
+                    label: "Importer un thème (dossier, theme.toml ou .tar.gz)";
+                    placeholder: "/chemin/vers/mon-theme";
+                    hint: "Un pack peut apporter CSS de barre, fond d'écran et polices. Il n'est jamais appliqué d'office.";
+                }
+                Btn {
+                    y: 20px;
+                    text: "Importer";
+                    clicked => { Backend.theme-import(import-path.text); }
+                }
+            }
         }
         Card {
             title: "Identité";
@@ -461,6 +475,12 @@ export component ThemePage inherits HorizontalLayout {
                     options: Backend.widget-styles;
                     value <=> Backend.form.th-widget-style;
                     selected(v) => { Backend.edit("theme.widget_style", v); }
+                }
+                Choice {
+                    label: "Habillage du texte";
+                    options: Backend.widget-labels;
+                    value <=> Backend.form.th-widget-labels;
+                    selected(v) => { Backend.edit("theme.widget_labels", v); }
                 }
                 Field {
                     label: "Marge de la barre (0 = collée)";

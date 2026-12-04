@@ -1,0 +1,23 @@
+# Pack de thème d'exemple : copie ce dossier, change `name` et les couleurs, puis
+#   hyprsimple-core theme import ./mon-pack && hyprsimple-core theme mon-pack
+name = "exemple"
+description = "Pack d'exemple : CSS de barre, couleurs par widget, habillage en crochets"
+background = "#14161a"
+foreground = "#e8e6e1"
+accent = "#7cc4ff"
+border_inactive = "#3a3f47"
+surface = "#20242b"
+muted = "#98a0ab"
+warn = "#ffd27a"
+danger = "#ff8080"
+rounding = 6
+border_size = 2
+widget_style = "outline"
+widget_labels = "tag"
+lock_layout = "left"
+lock_clock_size = 96
+lock_show_date = true
+
+[widget_colors]
+clock = "#7cc4ff"
+sysinfo = "#ffd27a"

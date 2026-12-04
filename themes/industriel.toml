@@ -21,3 +21,8 @@ bar_margin = 0
 lock_layout = "bottom"
 lock_clock_size = 96
 lock_show_date = true
+widget_labels = "tag"
+
+[widget_colors]
+clock = "#ff7a1a"
+sysinfo = "#ffb000"

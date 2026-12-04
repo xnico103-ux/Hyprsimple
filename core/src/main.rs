@@ -31,6 +31,7 @@ const USAGE: &str = "usage: hyprsimple-core [run]
        hyprsimple-core theme list | seed | <nom>   thèmes installés ; seed = copie ceux du paquet chez toi
        hyprsimple-core theme remove <nom>       supprime un thème installé
        hyprsimple-core theme save <nom>         garde le thème actif sous ce nom
+       hyprsimple-core theme import <dossier|theme.toml|archive.tar.gz>
        hyprsimple-core theme from-color #RRGGBB [dark|light]   palette dérivée d'une couleur
        hyprsimple-core wallpaper pause|resume|reload [écran]   (écran : pause/reprise d'un seul écran)
        hyprsimple-core windows tiling|floating|toggle   mosaïque ou fenêtres flottantes
@@ -172,9 +173,19 @@ fn watch(widget: &str) -> ExitCode {
         line.push('\n');
         s.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
         let mut out = std::io::stdout().lock();
+        // Habillage du thème actif ; Ironbar est relancé quand le thème change, donc ce flux aussi.
+        let labels = {
+            use protocols::config::{active_dir, Component, ThemeCfg};
+            ThemeCfg::load_from(&active_dir())
+                .map(|t| t.widget_labels)
+                .unwrap_or_default()
+        };
         for l in BufReader::new(s).lines() {
             if let Ok(Response::Widget(i)) = serde_json::from_str(&l.map_err(|e| e.to_string())?) {
-                writeln!(out, "{}", i.text.replace('\n', " ")).map_err(|e| e.to_string())?;
+                let urgent = i.class.as_deref() == Some("urgent");
+                let text =
+                    protocols::themes::decorate(labels, widget, &i.text.replace('\n', " "), urgent);
+                writeln!(out, "{text}").map_err(|e| e.to_string())?;
                 out.flush().map_err(|e| e.to_string())?;
             }
         }
@@ -201,6 +212,21 @@ fn apply_theme(t: &protocols::config::ThemeCfg) -> ExitCode {
             eprintln!("{e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Met le fond d'écran d'un pack, en gardant les autres réglages du fond.
+fn apply_pack_wallpaper(path: &std::path::Path) -> ExitCode {
+    use protocols::config::{active_dir, Component, Kind, WallpaperCfg};
+    let mut w = WallpaperCfg::load_from(&active_dir()).unwrap_or_default();
+    w.default.path = Some(path.display().to_string());
+    w.default.kind = Kind::Auto;
+    match w.validate().and_then(|()| w.render()) {
+        Ok(toml) => report(call(&Request::Apply {
+            component: "wallpaper".into(),
+            toml,
+        })),
+        Err(e) => fail(e),
     }
 }
 
@@ -263,8 +289,25 @@ fn theme_cmd(args: &[&str]) -> ExitCode {
                 Err(e) => fail(e),
             }
         }
+        // Importe un pack (dossier, theme.toml ou .tar.gz) ; il n'est pas appliqué d'office.
+        ["import", path] => match themes::import(std::path::Path::new(path)) {
+            Ok(name) => {
+                println!(
+                    "thème « {name} » importé (pour l'utiliser : hyprsimple-core theme {name})"
+                );
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        },
         [name] => match themes::read(name) {
-            Ok(t) => apply_theme(&t),
+            Ok(t) => {
+                let r = apply_theme(&t);
+                // Un pack peut livrer son fond d'écran : on l'applique avec le thème.
+                match (r == ExitCode::SUCCESS, themes::pack_wallpaper(name)) {
+                    (true, Some(w)) => apply_pack_wallpaper(&w),
+                    _ => r,
+                }
+            }
             Err(e) => fail(format!("{e} (voir : hyprsimple-core theme list)")),
         },
         _ => {
@@ -419,6 +462,10 @@ mod tests {
                 c(&th.warn, &th.background) >= 3.0,
                 "{stem}: avertissement/fond"
             );
+            for (w, col) in &th.widget_colors {
+                assert!(c(col, &th.background) >= 3.0, "{stem}: {w}/fond");
+                assert!(c(col, &th.surface) >= 3.0, "{stem}: {w}/surface");
+            }
             names.push(stem);
         }
         for want in ["nuit", "nothing", "industriel", "naturel", "android"] {

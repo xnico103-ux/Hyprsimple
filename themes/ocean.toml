@@ -21,3 +21,7 @@ bar_margin = 6
 lock_layout = "bottom"
 lock_clock_size = 92
 lock_show_date = true
+widget_labels = "glyph"
+
+[widget_colors]
+clock = "#4fd1c5"

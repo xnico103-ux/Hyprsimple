@@ -1,6 +1,7 @@
 //! Colle entre l'interface Slint et le modèle. Aucune logique métier ici.
 use crate::model::{
-    Comp, Draft, Session, ACTIONS, FITS, KINDS, LAYOUTS, LOCK_LAYOUTS, POSITIONS, WIDGET_STYLES,
+    Comp, Draft, Session, ACTIONS, FITS, KINDS, LAYOUTS, LOCK_LAYOUTS, POSITIONS, WIDGET_LABELS,
+    WIDGET_STYLES,
 };
 use crate::service::Env;
 use crate::store;
@@ -83,6 +84,7 @@ fn form_from(d: &Draft) -> Form {
         th_danger: g("theme.danger"),
         th_font_mono: g("theme.font_mono"),
         th_widget_style: g("theme.widget_style"),
+        th_widget_labels: g("theme.widget_labels"),
         th_bar_margin: g("theme.bar_margin"),
         th_lock_layout: g("theme.lock_layout"),
         th_lock_size: g("theme.lock_clock_size"),
@@ -127,11 +129,44 @@ fn preview_from(d: &Draft) -> Preview {
         font: ss(d.get("theme.font")),
         font_mono: ss(d.get("theme.font_mono")),
         widget_style: ss(d.get("theme.widget_style")),
+        chips: chips_from(d),
         bar_margin: px(d, "theme.bar_margin", 64.0),
         lock_layout: ss(d.get("theme.lock_layout")),
         lock_size: px(d, "theme.lock_clock_size", 240.0),
         lock_date: d.get("theme.lock_show_date") == "true",
     }
+}
+
+/// Les widgets de la barre tels que le thème en cours d'édition les habille.
+fn chips_from(d: &Draft) -> ModelRc<Chip> {
+    let labels = match d.get("theme.widget_labels") {
+        "glyph" => protocols::config::WidgetLabels::Glyph,
+        "tag" => protocols::config::WidgetLabels::Tag,
+        _ => protocols::config::WidgetLabels::Plain,
+    };
+    let colors: std::collections::BTreeMap<&str, &str> = d
+        .get("theme.widget_colors")
+        .split(',')
+        .filter_map(|p| p.split_once('='))
+        .map(|(k, v)| (k.trim(), v.trim()))
+        .collect();
+    let rows: Vec<Chip> = [
+        ("clock", "12:34"),
+        ("sysinfo", "CPU 23%"),
+        ("volume", "70%"),
+    ]
+    .iter()
+    .map(|(w, t)| Chip {
+        text: ss(&protocols::themes::decorate(labels, w, t, false)),
+        color: color(
+            colors
+                .get(w)
+                .copied()
+                .unwrap_or_else(|| d.get("theme.foreground")),
+        ),
+    })
+    .collect();
+    ModelRc::new(VecModel::from(rows))
 }
 
 /// Même teinte, sans transparence (les surfaces de la fenêtre doivent rester opaques).
@@ -194,7 +229,11 @@ fn push_themes(b: &Backend, st: &State) {
                 });
             match parsed {
                 Ok(t) => ThemeRow {
-                    description: ss(&t.description),
+                    description: ss(&if e.pack {
+                        format!("Pack · {}", t.description)
+                    } else {
+                        t.description.clone()
+                    }),
                     bg: opaque(&t.background),
                     fg: opaque(&t.foreground),
                     accent: opaque(&t.accent),
@@ -414,6 +453,7 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
         b.set_layouts(strs(&LAYOUTS));
         b.set_actions(strs(&ACTIONS));
         b.set_widget_styles(strs(&WIDGET_STYLES));
+        b.set_widget_labels(strs(&WIDGET_LABELS));
         b.set_lock_layouts(strs(&LOCK_LAYOUTS));
         b.set_warning(ss(&loaded.warnings.join("\n")));
         push_all(&b, &state.borrow());
@@ -657,6 +697,12 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
         match protocols::themes::read(&name) {
             Ok(t) => {
                 st.session.draft.set_theme(&t);
+                // Un pack peut apporter son fond d'écran : il suit le thème à « Appliquer ».
+                if let Some(w) = protocols::themes::pack_wallpaper(&name) {
+                    st.session
+                        .draft
+                        .set("wallpaper.path", &w.display().to_string());
+                }
                 push_all(&b, &st);
                 toast(
                     &b,
@@ -692,6 +738,22 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
             .and_then(|t| protocols::themes::save(name.trim(), &t))
         {
             Ok(()) => toast(&b, true, &format!("Thème « {} » enregistré.", name.trim())),
+            Err(e) => toast(&b, false, &e),
+        }
+        push_themes(&b, &st);
+    });
+
+    let (w, s) = (ui.as_weak(), state.clone());
+    b.on_theme_import(move |path| {
+        let Some(ui) = w.upgrade() else { return };
+        let st = s.borrow();
+        let b = ui.global::<Backend>();
+        match protocols::themes::import(std::path::Path::new(path.trim())) {
+            Ok(name) => toast(
+                &b,
+                true,
+                &format!("Thème « {name} » importé : « Utiliser » pour l'essayer."),
+            ),
             Err(e) => toast(&b, false, &e),
         }
         push_themes(&b, &st);

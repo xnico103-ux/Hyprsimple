@@ -21,3 +21,4 @@ bar_margin = 0
 lock_layout = "left"
 lock_clock_size = 110
 lock_show_date = true
+widget_labels = "tag"

@@ -7,7 +7,7 @@
 //! Garder du texte évite qu'une saisie en cours (« 1. ») soit écrasée.
 use protocols::config::{
     Animations, BarCfg, BarPosition, Bind, BindAction, Component, CoreCfg, Fit, HyprlandCfg, Kind,
-    LockLayout, Monitor, Source, ThemeCfg, WallpaperCfg, WidgetStyle,
+    LockLayout, Monitor, Source, ThemeCfg, WallpaperCfg, WidgetLabels, WidgetStyle,
 };
 use std::collections::BTreeMap;
 
@@ -132,6 +132,39 @@ fn parse_fit(t: &str) -> Result<Fit, String> {
     })
 }
 pub const WIDGET_STYLES: [&str; 4] = ["plain", "pill", "outline", "underline"];
+pub const WIDGET_LABELS: [&str; 3] = ["plain", "glyph", "tag"];
+fn widget_labels_name(w: WidgetLabels) -> &'static str {
+    match w {
+        WidgetLabels::Plain => "plain",
+        WidgetLabels::Glyph => "glyph",
+        WidgetLabels::Tag => "tag",
+    }
+}
+fn parse_widget_labels(t: &str) -> Result<WidgetLabels, String> {
+    Ok(match t {
+        "plain" => WidgetLabels::Plain,
+        "glyph" => WidgetLabels::Glyph,
+        "tag" => WidgetLabels::Tag,
+        _ => return Err(format!("habillage de widget inconnu « {t} »")),
+    })
+}
+/// `clock=#ff7a1a, volume=#00ff88` ↔ table (champ caché : le formulaire le conserve tel quel).
+fn colors_text(m: &std::collections::BTreeMap<String, String>) -> String {
+    m.iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+fn parse_colors(t: &str) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let mut m = std::collections::BTreeMap::new();
+    for p in t.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let (k, v) = p
+            .split_once('=')
+            .ok_or("couleurs de widgets : nom=#RRGGBB")?;
+        m.insert(k.trim().to_string(), v.trim().to_string());
+    }
+    Ok(m)
+}
 pub const LOCK_LAYOUTS: [&str; 3] = ["center", "left", "bottom"];
 fn widget_style_name(w: WidgetStyle) -> &'static str {
     match w {
@@ -246,6 +279,12 @@ impl Draft {
         put("theme.lock_layout", lock_layout_name(t.lock_layout).into());
         put("theme.lock_clock_size", s(t.lock_clock_size));
         put("theme.lock_show_date", s(t.lock_show_date));
+        put(
+            "theme.widget_labels",
+            widget_labels_name(t.widget_labels).into(),
+        );
+        put("theme.widget_colors", colors_text(&t.widget_colors));
+        put("theme.extra_css", t.extra_css.clone());
         put("bar.enabled", s(b.enabled));
         put(
             "bar.position",
@@ -407,6 +446,9 @@ impl Draft {
             lock_layout: parse_lock_layout(self.get("theme.lock_layout"))?,
             lock_clock_size: self.num("theme.lock_clock_size")?,
             lock_show_date: parse_bool(self.get("theme.lock_show_date")),
+            widget_labels: parse_widget_labels(self.get("theme.widget_labels"))?,
+            widget_colors: parse_colors(self.get("theme.widget_colors"))?,
+            extra_css: self.get("theme.extra_css").to_string(),
         };
         cfg.validate()?;
         Ok(cfg)

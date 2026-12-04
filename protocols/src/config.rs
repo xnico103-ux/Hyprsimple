@@ -235,6 +235,19 @@ pub enum WidgetStyle {
     Underline,
 }
 
+/// Habillage du texte des widgets (glyphe ou étiquette autour de la valeur).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum WidgetLabels {
+    /// Texte seul : `12:34`.
+    #[default]
+    Plain,
+    /// Petit symbole devant : `● 12:34`.
+    Glyph,
+    /// Entre crochets : `[12:34]`.
+    Tag,
+}
+
 /// Disposition de l'écran de verrouillage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -285,6 +298,44 @@ pub struct ThemeCfg {
     pub lock_layout: LockLayout,
     pub lock_clock_size: u32,
     pub lock_show_date: bool,
+    /// Habillage du texte des widgets.
+    pub widget_labels: WidgetLabels,
+    /// Couleur propre à un widget (`clock = "#ff7a1a"`), sinon la couleur du texte.
+    pub widget_colors: BTreeMap<String, String>,
+    /// CSS Ironbar supplémentaire de la direction artistique (ajouté après le CSS généré).
+    pub extra_css: String,
+}
+/// Taille maximale du CSS supplémentaire d'un thème.
+pub const EXTRA_CSS_MAX: usize = 16 * 1024;
+
+/// Vérifie un CSS fourni par un thème : pas d'import ni d'URL (rien ne doit charger autre chose
+/// que ce qui est dans le thème), accolades équilibrées.
+pub fn check_extra_css(css: &str) -> Result<(), String> {
+    if css.len() > EXTRA_CSS_MAX {
+        return Err(format!("extra_css : {} Ko au plus", EXTRA_CSS_MAX / 1024));
+    }
+    let low = css.to_ascii_lowercase();
+    if low.contains("@import") || low.contains("url(") || low.contains("</") {
+        return Err("extra_css : @import et url() sont interdits".into());
+    }
+    if css.contains('\0') {
+        return Err("extra_css : caractère nul".into());
+    }
+    let mut depth = 0i32;
+    for c in css.chars() {
+        match c {
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            _ => {}
+        }
+        if depth < 0 {
+            break;
+        }
+    }
+    if depth != 0 {
+        return Err("extra_css : accolades non équilibrées".into());
+    }
+    Ok(())
 }
 impl Default for ThemeCfg {
     fn default() -> Self {
@@ -312,6 +363,9 @@ impl Default for ThemeCfg {
             lock_layout: LockLayout::Center,
             lock_clock_size: 72,
             lock_show_date: false,
+            widget_labels: WidgetLabels::Plain,
+            widget_colors: BTreeMap::new(),
+            extra_css: String::new(),
         }
     }
 }
@@ -352,6 +406,17 @@ impl Component for ThemeCfg {
         if self.description.contains('\n') || self.description.len() > 120 {
             return Err("description : une ligne, 120 caractères au plus".into());
         }
+        if self.widget_colors.len() > 64 {
+            return Err("widget_colors : 64 widgets au plus".into());
+        }
+        for (w, c) in &self.widget_colors {
+            if !is_name(w) || !is_hex_color(c) {
+                return Err(format!(
+                    "widget_colors.{w} : nom de widget et couleur #RRGGBB attendus"
+                ));
+            }
+        }
+        check_extra_css(&self.extra_css)?;
         Ok(())
     }
 }

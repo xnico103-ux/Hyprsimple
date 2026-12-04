@@ -4,19 +4,28 @@
 //! (`~/.config/hyprsimple/themes/`), d'où on peut les supprimer comme les siens.
 //! Une fois cette copie faite (fichier `.seeded`), les dossiers du paquet ne sont plus lus :
 //! un thème supprimé ne revient pas.
-use crate::config::{config_dir, is_name, Component, ThemeCfg};
+use crate::config::{config_dir, is_name, Component, ThemeCfg, WidgetLabels};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 const MARKER: &str = ".seeded";
 /// Mots de la commande `theme` : un thème ne peut pas porter ces noms.
-const RESERVED: [&str; 5] = ["list", "seed", "remove", "save", "from-color"];
+const RESERVED: [&str; 6] = ["list", "seed", "remove", "save", "from-color", "import"];
+/// Extensions de fond d'écran acceptées dans un pack (`wallpaper.<ext>`).
+const WALLPAPER_EXT: [&str; 9] = [
+    "png", "jpg", "jpeg", "webp", "gif", "mp4", "webm", "glsl", "frag",
+];
+const MAX_WALLPAPER: u64 = 64 << 20;
+const MAX_FONT: u64 = 10 << 20;
+const MAX_FONTS: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub path: PathBuf,
     /// `true` : fichier de l'utilisateur (supprimable). `false` : thème du paquet pas encore copié.
     pub removable: bool,
+    /// `true` : pack (dossier `<nom>/` avec `theme.toml`, et peut-être CSS, fond, polices).
+    pub pack: bool,
 }
 
 pub fn user_dir() -> PathBuf {
@@ -39,36 +48,45 @@ pub fn bundled_dirs() -> Vec<PathBuf> {
     d
 }
 
-fn toml_files(dir: &Path) -> Vec<(String, PathBuf)> {
+/// (nom, fichier theme, est un pack) : `<nom>.toml` ou `<nom>/theme.toml`.
+fn toml_files(dir: &Path) -> Vec<(String, PathBuf, bool)> {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
     rd.flatten()
         .filter_map(|e| {
             let p = e.path();
+            if p.is_dir() {
+                let name = p.file_name()?.to_str()?.to_string();
+                let t = p.join("theme.toml");
+                return (is_name(&name) && t.is_file()).then_some((name, t, true));
+            }
             let name = p.file_stem()?.to_str()?.to_string();
-            (p.extension().is_some_and(|x| x == "toml") && is_name(&name)).then_some((name, p))
+            (p.extension().is_some_and(|x| x == "toml") && is_name(&name))
+                .then_some((name, p, false))
         })
         .collect()
 }
 
 pub fn list_in(user: &Path, bundled: &[PathBuf]) -> BTreeMap<String, Entry> {
     let mut m = BTreeMap::new();
-    for (n, path) in toml_files(user) {
+    for (n, path, pack) in toml_files(user) {
         m.insert(
             n,
             Entry {
                 path,
                 removable: true,
+                pack,
             },
         );
     }
     if !user.join(MARKER).exists() {
         for d in bundled {
-            for (n, path) in toml_files(d) {
+            for (n, path, pack) in toml_files(d) {
                 m.entry(n).or_insert(Entry {
                     path,
                     removable: false,
+                    pack,
                 });
             }
         }
@@ -121,6 +139,11 @@ pub fn remove_in(user: &Path, bundled: &[PathBuf], name: &str) -> Result<(), Str
         Some(e) if !e.removable => Err(format!(
             "« {name} » n'est pas encore installé chez toi (lance : hyprsimple-core theme seed)"
         )),
+        Some(e) if e.pack => {
+            // Le dossier du pack vient de la liste du dossier utilisateur : rien d'autre n'est touché.
+            let dir = e.path.parent().ok_or("chemin de pack invalide")?;
+            std::fs::remove_dir_all(dir).map_err(|er| format!("{}: {er}", dir.display()))
+        }
         Some(e) => {
             std::fs::remove_file(&e.path).map_err(|er| format!("{}: {er}", e.path.display()))
         }
@@ -128,7 +151,222 @@ pub fn remove_in(user: &Path, bundled: &[PathBuf], name: &str) -> Result<(), Str
 }
 
 pub fn remove(name: &str) -> Result<(), String> {
-    remove_in(&user_dir(), &bundled_dirs(), name)
+    remove_in(&user_dir(), &bundled_dirs(), name)?;
+    // Polices installées par l'import du pack (absentes si le thème n'en avait pas).
+    let _ = std::fs::remove_dir_all(fonts_dir().join(name));
+    Ok(())
+}
+
+/// Où les polices des packs sont installées (fontconfig les trouve sans réglage).
+pub fn fonts_dir() -> PathBuf {
+    match std::env::var("XDG_DATA_HOME") {
+        Ok(d) if !d.is_empty() => PathBuf::from(d),
+        _ => PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".local/share"),
+    }
+    .join("fonts/hyprsimple")
+}
+
+/// Fond d'écran livré par un pack, s'il y en a un.
+pub fn pack_wallpaper(name: &str) -> Option<PathBuf> {
+    let e = list().remove(name)?;
+    if !e.pack {
+        return None;
+    }
+    let dir = e.path.parent()?;
+    WALLPAPER_EXT
+        .iter()
+        .map(|x| dir.join(format!("wallpaper.{x}")))
+        .find(|p| p.is_file())
+}
+
+fn ext_of(p: &Path) -> String {
+    p.extension()
+        .and_then(|x| x.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+fn regular_file(p: &Path, max: u64) -> Result<bool, String> {
+    let Ok(m) = std::fs::symlink_metadata(p) else {
+        return Ok(false);
+    };
+    if m.file_type().is_symlink() {
+        return Err(format!("{} : lien symbolique refusé", p.display()));
+    }
+    if !m.is_file() {
+        return Ok(false);
+    }
+    if m.len() > max {
+        return Err(format!("{} : plus de {} Mo", p.display(), max >> 20));
+    }
+    Ok(true)
+}
+
+/// Installe un pack de thème depuis un dossier : `theme.toml` (obligatoire), `bar.css`,
+/// `wallpaper.<ext>`, `fonts/*.ttf|otf`. Seuls ces fichiers sont copiés, rien d'autre.
+/// Retourne le nom du thème. Un thème déjà installé n'est jamais écrasé.
+pub fn import_dir_in(user: &Path, fonts: &Path, src: &Path) -> Result<String, String> {
+    let toml_p = src.join("theme.toml");
+    if !regular_file(&toml_p, 64 << 10)? {
+        return Err(format!("{} : pas de theme.toml", src.display()));
+    }
+    let text = std::fs::read_to_string(&toml_p).map_err(|e| format!("theme.toml: {e}"))?;
+    let mut t = ThemeCfg::parse(&text)?;
+    let name = t.name.clone();
+    if !is_name(&name) || RESERVED.contains(&name.as_str()) {
+        return Err(format!(
+            "theme.toml : name « {name} » invalide (a-z, 0-9, - et _ ; pas un mot réservé)"
+        ));
+    }
+    let css_p = src.join("bar.css");
+    if regular_file(&css_p, crate::config::EXTRA_CSS_MAX as u64)? {
+        if !t.extra_css.is_empty() {
+            return Err("bar.css et extra_css sont tous deux présents : garde-en un".into());
+        }
+        t.extra_css = std::fs::read_to_string(&css_p).map_err(|e| format!("bar.css: {e}"))?;
+    }
+    t.validate()?;
+    if list_in(user, &[]).contains_key(&name) {
+        return Err(format!(
+            "« {name} » est déjà installé (supprime-le d'abord : theme remove {name})"
+        ));
+    }
+    // Fichiers à copier, tous vérifiés avant d'écrire quoi que ce soit.
+    let wall = WALLPAPER_EXT
+        .iter()
+        .map(|x| src.join(format!("wallpaper.{x}")))
+        .find_map(|p| {
+            regular_file(&p, MAX_WALLPAPER)
+                .map(|ok| ok.then_some(p))
+                .transpose()
+        })
+        .transpose()?;
+    let mut font_files = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(src.join("fonts")) {
+        let mut names: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+        names.sort();
+        for p in names {
+            if matches!(ext_of(&p).as_str(), "ttf" | "otf" | "ttc") && regular_file(&p, MAX_FONT)? {
+                font_files.push(p);
+            }
+        }
+        if font_files.len() > MAX_FONTS {
+            return Err(format!("fonts/ : {MAX_FONTS} polices au plus"));
+        }
+    }
+    let rendered = t.render()?;
+    let tmp = user.join(format!(".import-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let build = || -> Result<(), String> {
+        let io = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
+        std::fs::create_dir_all(&tmp).map_err(|e| io(&tmp, e))?;
+        std::fs::write(tmp.join("theme.toml"), &rendered).map_err(|e| io(&tmp, e))?;
+        if let Some(w) = &wall {
+            let dst = tmp.join(format!("wallpaper.{}", ext_of(w)));
+            std::fs::copy(w, &dst).map_err(|e| io(&dst, e))?;
+        }
+        if !font_files.is_empty() {
+            let (fd, user_fd) = (tmp.join("fonts"), fonts.join(&name));
+            for d in [&fd, &user_fd] {
+                std::fs::create_dir_all(d).map_err(|e| io(d, e))?;
+            }
+            for f in &font_files {
+                let n = f.file_name().ok_or("nom de police invalide")?;
+                std::fs::copy(f, fd.join(n)).map_err(|e| io(f, e))?;
+                std::fs::copy(f, user_fd.join(n)).map_err(|e| io(f, e))?;
+            }
+        }
+        std::fs::rename(&tmp, user.join(&name)).map_err(|e| io(&tmp, e))
+    };
+    if let Err(e) = build() {
+        let _ = std::fs::remove_dir_all(&tmp);
+        let _ = std::fs::remove_dir_all(fonts.join(&name));
+        return Err(e);
+    }
+    Ok(name)
+}
+
+/// Importe un dossier, un `theme.toml` seul, ou une archive `.tar.gz` / `.tgz`.
+pub fn import(src: &Path) -> Result<String, String> {
+    let (user, fonts) = (user_dir(), fonts_dir());
+    std::fs::create_dir_all(&user).map_err(|e| format!("{}: {e}", user.display()))?;
+    let name = import_any(&user, &fonts, src)?;
+    // Polices neuves : on prévient fontconfig (facultatif, sans effet si absent).
+    let _ = std::process::Command::new("fc-cache")
+        .arg(fonts.join(&name))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    Ok(name)
+}
+
+fn import_any(user: &Path, fonts: &Path, src: &Path) -> Result<String, String> {
+    if src.is_dir() {
+        return import_dir_in(user, fonts, src);
+    }
+    let ext = ext_of(src);
+    if ext == "toml" {
+        // Un thème sans pack : on le traite comme un dossier d'un seul fichier.
+        let tmp = std::env::temp_dir().join(format!("hs-import-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+        let r = std::fs::copy(src, tmp.join("theme.toml"))
+            .map_err(|e| format!("{}: {e}", src.display()))
+            .and_then(|_| import_dir_in(user, fonts, &tmp));
+        let _ = std::fs::remove_dir_all(&tmp);
+        return r;
+    }
+    if ext == "gz" || ext == "tgz" {
+        return import_archive(user, fonts, src);
+    }
+    Err("import : un dossier, un theme.toml ou une archive .tar.gz".into())
+}
+
+fn import_archive(user: &Path, fonts: &Path, src: &Path) -> Result<String, String> {
+    use std::process::Command;
+    let list = Command::new("tar")
+        .arg("-tzf")
+        .arg(src)
+        .output()
+        .map_err(|e| format!("tar: {e}"))?;
+    if !list.status.success() {
+        return Err(format!("{} : archive illisible", src.display()));
+    }
+    for l in String::from_utf8_lossy(&list.stdout).lines() {
+        if l.starts_with('/') || l.split('/').any(|c| c == "..") {
+            return Err(format!("archive refusée : chemin dangereux « {l} »"));
+        }
+    }
+    let tmp = std::env::temp_dir().join(format!("hs-import-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let r = (|| {
+        let st = Command::new("tar")
+            .args(["-xzf"])
+            .arg(src)
+            .args(["--no-same-owner", "--no-same-permissions", "-C"])
+            .arg(&tmp)
+            .status()
+            .map_err(|e| format!("tar: {e}"))?;
+        if !st.success() {
+            return Err("extraction impossible".to_string());
+        }
+        // Le pack est à la racine ou dans un unique dossier.
+        let mut root = tmp.clone();
+        if !root.join("theme.toml").exists() {
+            let dirs: Vec<PathBuf> = std::fs::read_dir(&tmp)
+                .map_err(|e| e.to_string())?
+                .flatten()
+                .map(|e| e.path())
+                .collect();
+            if let [d] = dirs.as_slice() {
+                root = d.clone();
+            }
+        }
+        import_dir_in(user, fonts, &root)
+    })();
+    let _ = std::fs::remove_dir_all(&tmp);
+    r
 }
 
 /// Enregistre un thème (validé) sous `<nom>.toml` chez l'utilisateur.
@@ -137,6 +375,11 @@ pub fn save_in(user: &Path, name: &str, theme: &ThemeCfg) -> Result<(), String> 
         return Err(
             "nom de thème : a-z, 0-9, - et _ (hors list, seed, remove, save, from-color)".into(),
         );
+    }
+    if user.join(name).is_dir() {
+        return Err(format!(
+            "« {name} » est un pack importé : choisis un autre nom"
+        ));
     }
     let mut t = theme.clone();
     t.name = name.to_string();
@@ -148,6 +391,30 @@ pub fn save_in(user: &Path, name: &str, theme: &ThemeCfg) -> Result<(), String> 
 
 pub fn save(name: &str, theme: &ThemeCfg) -> Result<(), String> {
     save_in(&user_dir(), name, theme)
+}
+
+/// Symbole d'un widget pour le style `glyph` (formes géométriques courantes dans les polices).
+pub fn glyph(widget: &str) -> &'static str {
+    match widget {
+        "clock" => "◷",
+        "sysinfo" => "▤",
+        "battery" => "▮",
+        "volume" => "◖",
+        _ => "●",
+    }
+}
+
+/// Texte d'un widget tel que le thème veut l'afficher. Une alerte (`urgent`) reste visible
+/// même si le thème ne peut pas colorer le texte : Ironbar ne change pas de classe à la volée.
+pub fn decorate(labels: WidgetLabels, widget: &str, text: &str, urgent: bool) -> String {
+    match (labels, urgent) {
+        (WidgetLabels::Plain, false) => text.to_string(),
+        (WidgetLabels::Plain, true) => format!("! {text}"),
+        (WidgetLabels::Glyph, false) => format!("{} {text}", glyph(widget)),
+        (WidgetLabels::Glyph, true) => format!("▲ {text}"),
+        (WidgetLabels::Tag, false) => format!("[{text}]"),
+        (WidgetLabels::Tag, true) => format!("[! {text}]"),
+    }
 }
 
 #[cfg(test)]
@@ -194,6 +461,100 @@ mod tests {
         );
         assert!(remove_in(&user, &b, "a").is_err());
         assert!(remove_in(&user, &b, "../x").is_err());
+    }
+
+    fn make_pack(d: &Path, name: &str) -> PathBuf {
+        let p = d.join(format!("src-{name}"));
+        std::fs::create_dir_all(p.join("fonts")).unwrap();
+        std::fs::write(
+            p.join("theme.toml"),
+            format!(
+                "name = '{name}'\nwidget_labels = 'glyph'\n[widget_colors]\nclock = '#ff7a1a'\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(p.join("bar.css"), "#bar { letter-spacing: 1px; }").unwrap();
+        std::fs::write(p.join("wallpaper.png"), b"png").unwrap();
+        std::fs::write(p.join("fonts/a.ttf"), b"ttf").unwrap();
+        std::fs::write(p.join("evil.sh"), b"rm -rf").unwrap();
+        p
+    }
+
+    #[test]
+    fn import_pack_copies_only_known_files_and_remove_cleans_up() {
+        let d = tmp("imp");
+        let (user, fonts) = (d.join("user"), d.join("fonts"));
+        std::fs::create_dir_all(&user).unwrap();
+        let src = make_pack(&d, "mien");
+        assert_eq!(import_dir_in(&user, &fonts, &src).unwrap(), "mien");
+        assert!(user.join("mien/theme.toml").is_file());
+        assert!(user.join("mien/wallpaper.png").is_file());
+        assert!(fonts.join("mien/a.ttf").is_file());
+        assert!(
+            !user.join("mien/evil.sh").exists(),
+            "fichier inconnu non copié"
+        );
+        let t = ThemeCfg::parse(&std::fs::read_to_string(user.join("mien/theme.toml")).unwrap())
+            .unwrap();
+        assert!(
+            t.extra_css.contains("letter-spacing"),
+            "bar.css intégré au thème"
+        );
+        assert_eq!(t.widget_colors["clock"], "#ff7a1a");
+        assert!(list_in(&user, &[])["mien"].pack);
+        // Pas d'écrasement.
+        assert!(import_dir_in(&user, &fonts, &src)
+            .unwrap_err()
+            .contains("déjà installé"));
+        remove_in(&user, &[], "mien").unwrap();
+        assert!(!user.join("mien").exists());
+    }
+
+    #[test]
+    fn import_refuses_bad_packs() {
+        let d = tmp("impbad");
+        let (user, fonts) = (d.join("user"), d.join("fonts"));
+        std::fs::create_dir_all(&user).unwrap();
+        let bad = |tag: &str, toml: &str, css: &str| {
+            let p = d.join(tag);
+            std::fs::create_dir_all(&p).unwrap();
+            std::fs::write(p.join("theme.toml"), toml).unwrap();
+            if !css.is_empty() {
+                std::fs::write(p.join("bar.css"), css).unwrap();
+            }
+            import_dir_in(&user, &fonts, &p)
+        };
+        assert!(bad("a", "name = 'x'\naccent = 'rouge'", "").is_err());
+        assert!(bad("b", "name = '../x'", "").is_err());
+        assert!(bad("c", "name = 'list'", "").is_err());
+        assert!(bad("d", "name = 'd'", "@import 'http://x/y.css';").is_err());
+        assert!(bad("e", "name = 'e'", "#a { background: url(http://x/y.png); }").is_err());
+        assert!(bad("f", "name = 'f'", "#a { color: red;").is_err());
+        assert!(bad("g", "name = 'g'\nchampinconnu = 1", "").is_err());
+        assert!(import_dir_in(&user, &fonts, &d.join("vide")).is_err());
+        assert_eq!(
+            std::fs::read_dir(&user).unwrap().count(),
+            0,
+            "rien d'installé"
+        );
+        // Lien symbolique : refusé.
+        let p = d.join("sym");
+        std::fs::create_dir_all(&p).unwrap();
+        std::fs::write(p.join("theme.toml"), "name = 'sym'").unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", p.join("bar.css")).unwrap();
+        assert!(import_dir_in(&user, &fonts, &p).is_err());
+    }
+
+    #[test]
+    fn decorate_styles_and_urgent() {
+        use WidgetLabels::*;
+        assert_eq!(decorate(Plain, "clock", "12:34", false), "12:34");
+        assert_eq!(decorate(Glyph, "clock", "12:34", false), "◷ 12:34");
+        assert_eq!(decorate(Glyph, "inconnu", "x", false), "● x");
+        assert_eq!(decorate(Tag, "clock", "12:34", false), "[12:34]");
+        for l in [Plain, Glyph, Tag] {
+            assert!(decorate(l, "sysinfo", "CPU 95%", true).contains(['!', '▲']));
+        }
     }
 
     #[test]

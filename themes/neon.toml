@@ -21,3 +21,8 @@ bar_margin = 0
 lock_layout = "center"
 lock_clock_size = 88
 lock_show_date = true
+widget_labels = "glyph"
+
+[widget_colors]
+clock = "#ff2e97"
+sysinfo = "#ffd166"
