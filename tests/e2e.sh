@@ -22,6 +22,12 @@ im=Image.new('RGB',(640,360),(0,255,0)); im.save('$T/b.png')"
 printf 'path = "%s"\nfps = 10\n' "$T/a.png" > "$XDG_CONFIG_HOME/hyprsimple/wallpaper.toml"
 printf 'widgets = ["clock", "sysinfo", "battery", "volume"]\n' > "$XDG_CONFIG_HOME/hyprsimple/core.toml"
 
+# Faux Hyprland : le cœur lit ses événements (plein écran) et lui envoie reload / activeworkspace.
+OUT="$(swaymsg -s "$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock | head -1)" -t get_outputs | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["name"])')"
+export HYPRLAND_INSTANCE_SIGNATURE=fake
+FH="$XDG_RUNTIME_DIR/hypr/fake"
+python3 "$(dirname "$0")/fake_hyprland.py" "$FH" "$OUT" &
+sleep 0.5
 PATH="$BIN:$PATH" "$BIN/hyprsimple-core" run >"$T/core.log" 2>&1 &
 "$BIN/hyprsimple-wallpaper" >"$T/wp.log" 2>&1 &
 sleep 2.5
@@ -66,10 +72,16 @@ check "apply core"             "'$BIN/hyprsimple-core' apply core '$T/c0.toml'"
 check "widget retiré à chaud"  "sleep 1; ! pgrep -x hyprsimple-widg"
 check "widget rajouté à chaud" "'$BIN/hyprsimple-core' apply core '$T/c1.toml' && sleep 1 && pgrep -x hyprsimple-widg"
 
-OUT="$(swaymsg -s "$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock | head -1)" -t get_outputs | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["name"])')"
 check "pause d'un seul écran"  "'$BIN/hyprsimple-core' wallpaper pause '$OUT' && sleep 0.5 && grep -q \"pause ($OUT)\" '$T/wp.log'"
 check "reprise de cet écran"   "'$BIN/hyprsimple-core' wallpaper resume '$OUT' && sleep 0.5 && grep -q \"reprise ($OUT)\" '$T/wp.log'"
 check "écran inconnu signalé"  "'$BIN/hyprsimple-core' wallpaper pause ZZ-9 && sleep 0.5 && grep -q 'écran inconnu : ZZ-9' '$T/wp.log'"
+
+# Plein écran simulé : l'événement Hyprland doit mettre en pause cet écran, puis le reprendre.
+N0=$(grep -c "pause ($OUT)" "$T/wp.log"); R0=$(grep -c "reprise ($OUT)" "$T/wp.log")
+echo 'fullscreen>>1' >> "$FH/events.in"
+check "plein écran → pause auto" "sleep 1; [ \$(grep -c 'pause ($OUT)' '$T/wp.log') -gt $N0 ]"
+echo 'fullscreen>>0' >> "$FH/events.in"
+check "fin du plein écran → reprise auto" "sleep 1; [ \$(grep -c 'reprise ($OUT)' '$T/wp.log') -gt $R0 ]"
 
 check "pause du fond"          "'$BIN/hyprsimple-core' wallpaper pause"
 
@@ -78,7 +90,7 @@ check "SIGHUP recharge"        "kill -HUP \$(pgrep -x hyprsimple-wall) && sleep 
 check "SIGTERM arrêt propre"   "kill -TERM \$(pgrep -x hyprsimple-wall) && sleep 1 && grep -q 'arrêté proprement' '$T/wp.log' && [ ! -e '$XDG_RUNTIME_DIR/hyprsimple/wallpaper.sock' ]"
 
 # Résilience : tuer le fond d'écran ne gêne ni le cœur ni le widget.
-kill %3 2>/dev/null; sleep 0.5  # déjà arrêté par SIGTERM ci-dessus
+kill %4 2>/dev/null; sleep 0.5  # déjà arrêté par SIGTERM ci-dessus
 check "cœur vivant sans fond"  "'$BIN/hyprsimple-core' status | grep -q '\"wallpaper_running\": false'"
 check "widget vivant"          "'$BIN/hyprsimple-core' widgets | grep -q clock"
 [ $fail = 0 ] && echo "TOUT EST OK" || { echo "ÉCHECS"; tail -5 "$T/core.log" "$T/wp.log"; }
