@@ -1,0 +1,9 @@
+[package]
+name = "hyprsimple-widget-volume"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+protocols = { path = "../../protocols" }
+serde_json.workspace = true

@@ -20,7 +20,7 @@ python3 -c "
 from PIL import Image; im=Image.new('RGB',(640,360),(255,0,0)); im.paste((0,0,255),(320,0,640,360)); im.save('$T/a.png')
 im=Image.new('RGB',(640,360),(0,255,0)); im.save('$T/b.png')"
 printf 'path = "%s"\nfps = 10\n' "$T/a.png" > "$XDG_CONFIG_HOME/hyprsimple/wallpaper.toml"
-printf 'widgets = ["clock", "sysinfo", "battery"]\n' > "$XDG_CONFIG_HOME/hyprsimple/core.toml"
+printf 'widgets = ["clock", "sysinfo", "battery", "volume"]\n' > "$XDG_CONFIG_HOME/hyprsimple/core.toml"
 
 PATH="$BIN:$PATH" "$BIN/hyprsimple-core" run >"$T/core.log" 2>&1 &
 "$BIN/hyprsimple-wallpaper" >"$T/wp.log" 2>&1 &
@@ -33,7 +33,7 @@ check "génération Ironbar"     "grep -q 'position' '$XDG_CONFIG_HOME/hyprsimpl
 check "cœur : status"          "'$BIN/hyprsimple-core' status | grep -q '\"wallpaper_running\": true'"
 check "widget horloge inscrit" "'$BIN/hyprsimple-core' widgets | grep -q clock"
 check "watch horloge (1 ligne)" "timeout 3 '$BIN/hyprsimple-core' watch clock | grep -Eq '^[0-9]{2}:[0-9]{2}\$'"
-check "widgets sysinfo et battery inscrits" "'$BIN/hyprsimple-core' widgets | grep -q sysinfo && '$BIN/hyprsimple-core' widgets | grep -q battery"
+check "widgets sysinfo, battery et volume inscrits" "'$BIN/hyprsimple-core' widgets | grep -q sysinfo && '$BIN/hyprsimple-core' widgets | grep -q battery && '$BIN/hyprsimple-core' widgets | grep -q volume"
 check "un seul exemplaire par widget" "[ \"\$(pgrep -fc hyprsimple-widget-sysinfo)\" = 1 ]"
 check "fond rouge à gauche"    "[ \"\$(px 100 200)\" = '(255, 0, 0)' ]"
 check "fond bleu à droite"     "[ \"\$(px 1000 200)\" = '(0, 0, 255)' ]"
@@ -61,7 +61,7 @@ check "thèmes listés"          "'$BIN/hyprsimple-core' theme list | grep -qx b
 check "thème appliqué"         "'$BIN/hyprsimple-core' theme braise && grep -q 'braise' '$XDG_CONFIG_HOME/hyprsimple/theme.toml'"
 check "thème inconnu refusé"   "! '$BIN/hyprsimple-core' theme nexistepas 2>/dev/null"
 
-printf 'widgets = []\n' > "$T/c0.toml"; printf 'widgets = ["clock", "sysinfo", "battery"]\n' > "$T/c1.toml"
+printf 'widgets = []\n' > "$T/c0.toml"; printf 'widgets = ["clock", "sysinfo", "battery", "volume"]\n' > "$T/c1.toml"
 check "apply core"             "'$BIN/hyprsimple-core' apply core '$T/c0.toml'"
 check "widget retiré à chaud"  "sleep 1; ! pgrep -x hyprsimple-widg"
 check "widget rajouté à chaud" "'$BIN/hyprsimple-core' apply core '$T/c1.toml' && sleep 1 && pgrep -x hyprsimple-widg"
