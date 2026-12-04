@@ -229,7 +229,7 @@ say "Compilation et installation de Hyprsimple"
 if [ "$DRY" = 1 ]; then
     echo "   \$ (cd $SRC && ./install.sh --from-source)"
 else
-    (cd "$SRC" && ./install.sh --from-source)
+    (cd "$SRC" && HYPRSIMPLE_FROM_ALL=1 ./install.sh --from-source)
 fi
 
 # ---------- configuration Hyprland ----------

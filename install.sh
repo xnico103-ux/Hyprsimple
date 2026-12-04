@@ -35,6 +35,9 @@ fi
 # Le fichier Lua généré doit exister avant que Hyprland ne le require.
 "$BIN/hyprsimple-core" generate
 echo "Hyprsimple installé dans $BIN."
-echo "Étapes restantes :"
-echo "  1. ajouter à $HYPR/hyprland.lua :  require(\"hyprsimple/generated\")   (exemple : config/hypr/hyprland.lua)"
-echo "  2. systemctl --user daemon-reload && systemctl --user enable hyprsimple.target"
+# install-all.sh fait déjà ces deux étapes lui-même (HYPRSIMPLE_FROM_ALL=1).
+if [ -z "${HYPRSIMPLE_FROM_ALL:-}" ]; then
+    echo "Étapes restantes :"
+    echo "  1. ajouter à $HYPR/hyprland.lua :  require(\"hyprsimple/generated\")   (exemple : config/hypr/hyprland.lua)"
+    echo "  2. systemctl --user daemon-reload && systemctl --user enable hyprsimple.target"
+fi
