@@ -13,7 +13,18 @@ protocols/   API commune (JSON par ligne sur sockets Unix) + schéma de config T
 integrations/ notes sur Hyprland ; config/ exemples ; systemd/ unités ; tests/ bout en bout
 ```
 
-## Installer (depuis les sources)
+## Installation complète (Hyprland + Hyprlock + Hypridle + Ironbar + Hyprsimple)
+
+    git clone https://github.com/xnico103-ux/hyprsimple && cd hyprsimple
+    ./install-all.sh            # --dry-run pour voir sans rien exécuter, --yes sans confirmation
+
+Le script détecte la distribution (Arch/CachyOS, Fedora, Debian/Ubuntu), installe les paquets
+(sudo), compile Ironbar s'il n'a pas de paquet, met à jour le dépôt, compile Hyprsimple, copie la
+config Hyprland d'exemple si tu n'en as pas (jamais d'écrasement) et active `hyprsimple.target`.
+Sur Ubuntu/Debian stable, Hyprland >= 0.55 et Ironbar (GTK 4.20+) ne sont en général pas disponibles :
+le script le dit et installe quand même Hyprsimple.
+
+## Installer Hyprsimple seul (depuis les sources)
 
     sudo apt install pkg-config libwayland-dev libegl-dev libgles-dev libfontconfig1-dev \
         libxkbcommon-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev

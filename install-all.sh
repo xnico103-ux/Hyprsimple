@@ -1,0 +1,259 @@
+#!/usr/bin/env bash
+# Hyprsimple : installation complète.
+#
+# Installe Hyprland, Hyprlock, Hypridle et Ironbar, puis récupère la dernière version de
+# Hyprsimple, la compile et l'installe (via install.sh --from-source).
+#
+#   ./install-all.sh                 installation complète
+#   ./install-all.sh --dry-run       affiche ce qui serait fait, sans rien exécuter
+#   ./install-all.sh --yes           ne demande aucune confirmation
+#   ./install-all.sh --no-system     saute Hyprland/Hyprlock/Hypridle/Ironbar (Hyprsimple seul)
+#   ./install-all.sh --no-ironbar    ne compile pas Ironbar si aucun paquet n'existe
+#
+# Variables : HYPRSIMPLE_REPO (défaut xnico103-ux/hyprsimple), HYPRSIMPLE_SRC (défaut
+# ~/.local/src/hyprsimple), HYPRSIMPLE_BRANCH (défaut main).
+#
+# Distributions prises en charge : Arch/CachyOS/Manjaro/EndeavourOS, Fedora, Debian/Ubuntu.
+# Rien n'est supprimé ; ta config Hyprland existante n'est jamais écrasée.
+set -euo pipefail
+
+REPO="${HYPRSIMPLE_REPO:-xnico103-ux/hyprsimple}"
+BRANCH="${HYPRSIMPLE_BRANCH:-main}"
+SRC="${HYPRSIMPLE_SRC:-$HOME/.local/src/hyprsimple}"
+DRY=0 YES=0 SYSTEM=1 IRONBAR=1 NOCONF=""
+
+for a in "$@"; do
+    case "$a" in
+        --dry-run) DRY=1 ;;
+        --yes | -y) YES=1; NOCONF="--noconfirm" ;;
+        --no-system) SYSTEM=0 ;;
+        --no-ironbar) IRONBAR=0 ;;
+        -h | --help) sed -n '2,19p' "$0"; exit 0 ;;
+        *) echo "option inconnue : $a (voir --help)" >&2; exit 2 ;;
+    esac
+done
+
+say() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }
+die() { printf '\033[1;31mErreur :\033[0m %s\n' "$*" >&2; exit 1; }
+# Exécute (ou affiche en --dry-run) une commande.
+run() {
+    if [ "$DRY" = 1 ]; then printf '   $ %s\n' "$*"; else "$@"; fi
+}
+have() { command -v "$1" >/dev/null 2>&1; }
+
+[ "$DRY" = 1 ] || [ "$(id -u)" -ne 0 ] || die "lance ce script avec ton utilisateur (sudo est utilisé quand il faut), pas en root."
+[ "$(uname -m)" = x86_64 ] || warn "architecture $(uname -m) : seul x86_64 est testé."
+
+SUDO=""
+if [ "$DRY" = 0 ] && [ "$SYSTEM" = 1 ]; then
+    have sudo || die "sudo est requis pour installer les paquets système."
+    SUDO="sudo"
+elif [ "$SYSTEM" = 1 ]; then
+    SUDO="sudo"
+fi
+
+# ---------- distribution ----------
+ID="" LIKE=""
+if [ -r /etc/os-release ]; then
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    ID="${ID:-}"; LIKE="${ID_LIKE:-}"
+fi
+FAMILY=""
+case " $ID $LIKE " in
+    *" arch "* | *" cachyos "*) FAMILY=arch ;;
+    *" fedora "*) FAMILY=fedora ;;
+    *" debian "* | *" ubuntu "*) FAMILY=debian ;;
+esac
+FAMILY="${HYPRSIMPLE_FAMILY:-$FAMILY}"   # forçable : arch | fedora | debian
+say "Distribution : ${PRETTY_NAME:-inconnue} (famille : ${FAMILY:-non reconnue})"
+
+confirm() {
+    [ "$YES" = 1 ] || [ "$DRY" = 1 ] && return 0
+    printf '%s [o/N] ' "$1"
+    read -r r
+    case "$r" in o | O | y | Y) return 0 ;; *) return 1 ;; esac
+}
+
+# Dépendances de compilation de Hyprsimple (voir README).
+BUILD_ARCH="base-devel git curl pkgconf wayland libglvnd fontconfig libxkbcommon gstreamer gst-plugins-base rust"
+BUILD_FEDORA="@development-tools git curl pkgconf-pkg-config wayland-devel mesa-libEGL-devel mesa-libGLES-devel fontconfig-devel libxkbcommon-devel gstreamer1-devel gstreamer1-plugins-base-devel cargo rust"
+BUILD_DEBIAN="build-essential git curl pkg-config libwayland-dev libegl-dev libgles-dev libfontconfig1-dev libxkbcommon-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev"
+
+# Dépendances de compilation d'Ironbar (GTK 4 >= 4.20 requis par la dernière version).
+IRON_ARCH="gtk4 gtk4-layer-shell dbus libpulse libinput libevdev luajit"
+IRON_FEDORA="gtk4-devel gtk4-layer-shell-devel dbus-devel pulseaudio-libs-devel libinput-devel libevdev-devel luajit-devel"
+IRON_DEBIAN="libgtk-4-dev libgtk4-layer-shell-dev libdbus-1-dev libpulse-dev libinput-dev libevdev-dev libluajit-5.1-dev"
+
+# ---------- Rust ----------
+ensure_rust() {
+    if have cargo; then return 0; fi
+    say "Rust absent : installation de rustup (toolchain stable, dans ~/.cargo)"
+    if [ "$DRY" = 1 ]; then
+        echo "   \$ curl https://sh.rustup.rs | sh -s -- -y --profile minimal"
+        return 0
+    fi
+    curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+    # shellcheck disable=SC1091
+    . "$HOME/.cargo/env"
+}
+
+# ---------- Ironbar depuis les sources ----------
+build_ironbar() {
+    [ "$IRONBAR" = 1 ] || { warn "Ironbar ignoré (--no-ironbar). La barre ne s'affichera pas."; return 0; }
+    say "Ironbar : compilation depuis les sources (GTK 4.20+ requis)"
+    local tmp
+    tmp="$(mktemp -d)"
+    run git clone --depth 1 https://github.com/JakeStanger/ironbar "$tmp/ironbar"
+    if [ "$DRY" = 1 ]; then
+        echo "   \$ (cd $tmp/ironbar && cargo build --locked --release) && install -Dm755 target/release/ironbar ~/.local/bin/ironbar"
+        rm -rf "$tmp"
+        return 0
+    fi
+    if (cd "$tmp/ironbar" && cargo build --locked --release); then
+        install -Dm755 "$tmp/ironbar/target/release/ironbar" "$HOME/.local/bin/ironbar"
+        say "Ironbar installé dans ~/.local/bin/ironbar"
+    else
+        warn "La compilation d'Ironbar a échoué (GTK 4 trop ancien ?). Hyprsimple fonctionne sans barre."
+    fi
+    rm -rf "$tmp"
+}
+
+# ---------- composants système ----------
+install_arch() {
+    say "Paquets (pacman) : Hyprland, Hyprlock, Hypridle + dépendances de compilation"
+    # shellcheck disable=SC2086
+    run $SUDO pacman -S --needed $NOCONF hyprland hyprlock hypridle \
+        xdg-desktop-portal-hyprland pipewire wireplumber libpulse libnotify $BUILD_ARCH
+    if have ironbar; then
+        say "Ironbar déjà présent."
+    elif pacman -Si ironbar >/dev/null 2>&1; then
+        # shellcheck disable=SC2086
+        run $SUDO pacman -S --needed $NOCONF ironbar
+    elif have paru; then
+        run paru -S --needed $NOCONF ironbar
+    elif have yay; then
+        run yay -S --needed $NOCONF ironbar
+    else
+        # shellcheck disable=SC2086
+        run $SUDO pacman -S --needed $NOCONF $IRON_ARCH
+        ensure_rust
+        build_ironbar
+    fi
+}
+
+install_fedora() {
+    say "Paquets (dnf) : Hyprland, Hyprlock, Hypridle + dépendances de compilation"
+    local y=""; [ "$YES" = 1 ] && y="-y"
+    if ! dnf info hyprland >/dev/null 2>&1; then
+        warn "Hyprland absent des dépôts : activation du COPR solopasha/hyprland"
+        run $SUDO dnf $y copr enable solopasha/hyprland
+    fi
+    # shellcheck disable=SC2086
+    run $SUDO dnf $y install hyprland hyprlock hypridle xdg-desktop-portal-hyprland \
+        pipewire wireplumber pulseaudio-libs libnotify $BUILD_FEDORA
+    if ! have ironbar; then
+        # shellcheck disable=SC2086
+        run $SUDO dnf $y install $IRON_FEDORA
+        ensure_rust
+        build_ironbar
+    fi
+}
+
+install_debian() {
+    say "Paquets (apt) : dépendances de compilation"
+    local y=""; [ "$YES" = 1 ] && y="-y"
+    run $SUDO apt-get update
+    # shellcheck disable=SC2086
+    run $SUDO apt-get install $y $BUILD_DEBIAN pipewire wireplumber libnotify-bin
+    local missing=""
+    for p in hyprland hyprlock hypridle; do
+        if apt-cache show "$p" >/dev/null 2>&1; then
+            run $SUDO apt-get install $y "$p"
+        else
+            missing="$missing $p"
+        fi
+    done
+    if [ -n "$missing" ]; then
+        warn "Non disponibles dans tes dépôts apt :$missing"
+        warn "Ubuntu/Debian stable n'empaquettent pas (ou pas assez récemment) Hyprland >= 0.55."
+        warn "Compile-les depuis https://github.com/hyprwm (Hyprland, hyprlock, hypridle) ou utilise"
+        warn "Arch/CachyOS/Fedora. Hyprsimple sera quand même installé."
+    fi
+    if ! have ironbar; then
+        if apt-cache show libgtk4-layer-shell-dev >/dev/null 2>&1; then
+            # shellcheck disable=SC2086
+            run $SUDO apt-get install $y $IRON_DEBIAN
+            ensure_rust
+            build_ironbar
+        else
+            warn "Ironbar demande GTK 4.20+ et gtk4-layer-shell : indisponibles ici. Ironbar ignoré."
+        fi
+    fi
+}
+
+if [ "$SYSTEM" = 1 ]; then
+    confirm "Installer les paquets système (sudo) ?" || die "annulé."
+    case "$FAMILY" in
+        arch) install_arch ;;
+        fedora) install_fedora ;;
+        debian) install_debian ;;
+        *) warn "Distribution non reconnue : installe toi-même Hyprland (>= 0.55), Hyprlock, Hypridle, Ironbar, Rust et les dépendances du README." ;;
+    esac
+fi
+ensure_rust
+
+# ---------- dernière version de Hyprsimple ----------
+if [ -f "$(dirname "$0")/Cargo.toml" ] && [ -f "$(dirname "$0")/install.sh" ] && [ -d "$(dirname "$0")/core" ]; then
+    # Lancé depuis une copie du dépôt : on met cette copie à jour si c'est un clone git propre.
+    SRC="$(cd "$(dirname "$0")" && pwd)"
+    if [ -d "$SRC/.git" ] && [ -z "$(git -C "$SRC" status --porcelain 2>/dev/null)" ]; then
+        say "Mise à jour de $SRC ($BRANCH)"
+        run git -C "$SRC" pull --ff-only origin "$BRANCH" || warn "mise à jour impossible, version locale utilisée."
+    else
+        say "Copie locale utilisée telle quelle : $SRC"
+    fi
+elif [ -d "$SRC/.git" ]; then
+    say "Mise à jour de $SRC ($BRANCH)"
+    run git -C "$SRC" fetch --depth 1 origin "$BRANCH"
+    run git -C "$SRC" checkout -q "$BRANCH"
+    run git -C "$SRC" reset --hard "origin/$BRANCH"
+else
+    say "Téléchargement de la dernière version : https://github.com/$REPO ($BRANCH)"
+    run mkdir -p "$(dirname "$SRC")"
+    run git clone --depth 1 --branch "$BRANCH" "https://github.com/$REPO" "$SRC"
+fi
+
+say "Compilation et installation de Hyprsimple"
+if [ "$DRY" = 1 ]; then
+    echo "   \$ (cd $SRC && ./install.sh --from-source)"
+else
+    (cd "$SRC" && ./install.sh --from-source)
+fi
+
+# ---------- configuration Hyprland ----------
+HYPR="$HOME/.config/hypr"
+if [ "$DRY" = 0 ]; then
+    if [ ! -e "$HYPR/hyprland.lua" ]; then
+        say "Aucune config Hyprland : exemple Hyprsimple copié dans $HYPR/hyprland.lua"
+        mkdir -p "$HYPR"
+        cp "$SRC/config/hypr/hyprland.lua" "$HYPR/hyprland.lua"
+    elif ! grep -q 'hyprsimple/generated' "$HYPR/hyprland.lua"; then
+        warn "$HYPR/hyprland.lua existe déjà : ajoute-y cette ligne (je ne la modifie pas) :"
+        warn '    require("hyprsimple/generated")'
+    fi
+    export PATH="$HOME/.local/bin:$PATH"
+    if have systemctl && systemctl --user daemon-reload 2>/dev/null; then
+        systemctl --user enable hyprsimple.target 2>/dev/null \
+            && say "hyprsimple.target activé (démarrage à la prochaine session Hyprland)"
+    else
+        warn "systemd utilisateur indisponible : active plus tard avec  systemctl --user enable hyprsimple.target"
+    fi
+    case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "Ajoute ~/.local/bin à ton PATH." ;; esac
+else
+    echo "   \$ copie de la config d'exemple si ~/.config/hypr/hyprland.lua est absent"
+    echo "   \$ systemctl --user daemon-reload && systemctl --user enable hyprsimple.target"
+fi
+
+say "Terminé. Ferme ta session, relance-la sous Hyprland, puis ouvre : hyprsimple-settings"
