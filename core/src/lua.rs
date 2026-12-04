@@ -152,6 +152,10 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg) -> String {
     let _ = writeln!(w, "hl.on(\"hyprland.start\", function()");
     let _ = writeln!(
         w,
+        "  hl.exec_cmd(\"dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE\")"
+    );
+    let _ = writeln!(
+        w,
         "  hl.exec_cmd(\"systemctl --user start hyprsimple.target\")"
     );
     let _ = writeln!(w, "end)");
