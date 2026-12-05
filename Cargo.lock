@@ -1667,6 +1667,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hyprsimple-monitor"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "protocols",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
 name = "hyprsimple-settings"
 version = "0.1.0"
 dependencies = [

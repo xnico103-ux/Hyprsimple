@@ -1,0 +1,77 @@
+import { ScrollView } from "std-widgets.slint";
+export struct Row { title: string, detail: string, value: float, known: bool }
+export struct Skin {
+    bg: color, surface: color, text: color, muted: color, accent: color,
+    warn: color, danger: color, line: color, radius: length, font: string, frame-width: length,
+}
+
+component Meter inherits Rectangle {
+    in property <Row> data;
+    in property <Skin> skin;
+    background: skin.surface;
+    border-radius: skin.radius;
+    height: 72px;
+    property <color> fill: data.value >= 90 ? skin.danger : data.value >= 75 ? skin.warn : skin.accent;
+    VerticalLayout {
+        padding: 10px;
+        spacing: 6px;
+        HorizontalLayout {
+            Text { text: data.title; color: skin.text; font-size: 14px; font-weight: 600; horizontal-stretch: 1; }
+            Text { text: data.known ? Math.round(data.value) + " %" : "n/d"; color: data.known ? skin.text : skin.muted; font-size: 14px; }
+        }
+        Rectangle {
+            height: 8px;
+            border-radius: 4px;
+            background: skin.line;
+            Rectangle {
+                x: 0;
+                width: data.known ? parent.width * Math.min(data.value, 100) / 100 : 0;
+                height: parent.height;
+                border-radius: 4px;
+                background: root.fill;
+                animate width { duration: 250ms; easing: ease-out; }
+            }
+        }
+        Text { text: data.detail; color: skin.muted; font-size: 12px; overflow: elide; }
+    }
+}
+
+component Section inherits VerticalLayout {
+    in property <string> title;
+    in property <[Row]> rows;
+    in property <Skin> skin;
+    spacing: 6px;
+    if rows.length > 0: Text { text: root.title; color: skin.muted; font-size: 12px; font-weight: 700; }
+    for r in rows: Meter { data: r; skin: root.skin; }
+}
+
+export component Monitor inherits Window {
+    title: "Hyprsimple — Moniteur système";
+    min-width: 360px;
+    preferred-width: 440px;
+    preferred-height: 620px;
+    in property <Skin> skin;
+    in property <[Row]> cpu;
+    in property <[Row]> memory;
+    in property <[Row]> gpus;
+    in property <[Row]> disks;
+    background: skin.bg;
+    default-font-family: skin.font;
+
+    Rectangle {
+        border-width: skin.frame-width;
+        border-color: skin.accent;
+        border-radius: skin.radius;
+        ScrollView {
+            VerticalLayout {
+                padding: 16px;
+                spacing: 14px;
+                alignment: start;
+                Section { title: "PROCESSEUR"; rows: root.cpu; skin: root.skin; }
+                Section { title: "MÉMOIRE"; rows: root.memory; skin: root.skin; }
+                Section { title: "CARTE GRAPHIQUE"; rows: root.gpus; skin: root.skin; }
+                Section { title: "STOCKAGE"; rows: root.disks; skin: root.skin; }
+            }
+        }
+    }
+}

@@ -29,6 +29,8 @@ Le script n'active **pas** Plymouth au démarrage : il affiche les étapes manue
 reconstruction de l'initramfs). Le clavier est en AZERTY (`fr`) par défaut ; change-le dans les réglages ou avec
 `keyboard_layout` dans `hyprland.toml`. `foot` (terminal) et `fuzzel` (lanceur) sont installés par défaut.
 
+**Moniteur système** : Super + Échap (ou `hyprsimple-monitor`) ouvre CPU, mémoire, GPU (AMD via sysfs, NVIDIA via `nvidia-smi` ; Intel n'expose pas de charge) et stockage, avec le thème actif.
+
 **Fenêtres flottantes** : Super + clic gauche déplace, Super + clic droit redimensionne, et le bord d'une fenêtre
 flottante se saisit pour la redimensionner. Pour une barre de titre (fermer, agrandir/restaurer, double-clic),
 lance `./install-titlebars.sh` depuis une session Hyprland : il installe le plugin facultatif hyprbars via `hyprpm`.
