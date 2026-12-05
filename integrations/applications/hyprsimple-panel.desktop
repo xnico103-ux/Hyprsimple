@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Panneau rapide Hyprsimple
+Comment=Wi-Fi, Bluetooth, volume, luminosité, session
+Exec=hyprsimple-panel
+Icon=preferences-system
+Categories=System;
+Terminal=false

@@ -7,6 +7,10 @@ use protocols::config::{BarCfg, BarPosition, ThemeCfg, WidgetStyle};
 use std::fmt::Write;
 
 fn module(m: &str) -> String {
+    if m == "panel" {
+        // Bouton qui ouvre le panneau rapide ; rien ne tourne tant qu'on n'y touche pas.
+        return "{ type = \"custom\", name = \"hs-panel\", bar = [{ type = \"button\", label = \"≡\", on_click = \"!hyprsimple-panel\" }] }".into();
+    }
     match m.strip_prefix("widget:") {
         Some(name) => format!(
             "{{ type = \"label\", name = \"hs-{name}\", label = \"{{{{watch:hyprsimple-core watch {name}}}}}\" }}"
@@ -76,7 +80,8 @@ pub fn css(t: &ThemeCfg) -> String {
 #bar .label.urgent {{ color: {danger}; }}\n\
 #bar .label.muted {{ color: {muted}; }}\n\
 .workspaces .item {{ color: {muted}; padding: 0 8px; border-radius: {rad}px; }}\n\
-.workspaces .item.focused {{ color: {accent}; }}\n",
+.workspaces .item.focused {{ color: {accent}; }}\n\
+#hs-panel button {{ background: transparent; color: {fg}; padding: 0 10px; margin: 0 3px; min-height: 0; }}\n",
         font = t.font,
         mono = t.font_mono,
         op = t.opacity,
@@ -90,11 +95,13 @@ pub fn css(t: &ThemeCfg) -> String {
         ),
         WidgetStyle::Pill => format!(
             "#bar .label {{ background-color: {surface}; border-radius: 999px; padding: 2px 12px; margin: 4px 3px; }}\n\
+#hs-panel button {{ background-color: {accent}; color: {bg}; border-radius: 999px; margin: 4px 3px; }}\n\
 .workspaces .item.focused {{ background-color: {accent}; color: {bg}; }}\n",
             bg = &t.background[..7]
         ),
         WidgetStyle::Outline => format!(
             "#bar .label {{ border: 1px solid {muted}; border-radius: {rad}px; padding: 1px 10px; margin: 4px 3px; }}\n\
+#hs-panel button {{ border: 1px solid {accent}; color: {accent}; border-radius: {rad}px; margin: 4px 3px; }}\n\
 .workspaces .item.focused {{ border: 1px solid {accent}; }}\n"
         ),
         WidgetStyle::Underline => format!(

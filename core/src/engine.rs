@@ -21,6 +21,28 @@ pub struct Loaded {
     pub warnings: Vec<String>,
 }
 
+impl Loaded {
+    /// Widgets à faire tourner : ceux de `core.toml` et ceux que la barre affiche (`widget:<nom>`).
+    /// Ajouter un widget à la barre suffit donc à le démarrer, et le retirer l'arrête.
+    pub fn wanted_widgets(&self) -> Vec<String> {
+        let mut v = self.core.widgets.clone();
+        for m in self
+            .bar
+            .left
+            .iter()
+            .chain(&self.bar.center)
+            .chain(&self.bar.right)
+        {
+            if let Some(n) = m.strip_prefix("widget:") {
+                if !v.iter().any(|x| x == n) {
+                    v.push(n.to_string());
+                }
+            }
+        }
+        v
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Comp {
     Core,
@@ -184,13 +206,16 @@ impl Engine {
                 self.reload_hypr()
             }
             Comp::Bar => {
+                if let Some(pool) = crate::supervisor::WIDGETS.get() {
+                    pool.sync(&self.load().wanted_widgets(), crate::widget_command);
+                }
                 self.generate()?;
                 self.restart_bar();
                 Ok(())
             }
             Comp::Core => {
                 if let Some(pool) = crate::supervisor::WIDGETS.get() {
-                    pool.sync(&self.load().core.widgets, crate::widget_command);
+                    pool.sync(&self.load().wanted_widgets(), crate::widget_command);
                 }
                 self.generate()?;
                 self.restart_bar();
@@ -269,6 +294,15 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bar_widgets_are_started_without_duplicates() {
+        let mut l = Loaded::default();
+        l.core.widgets = vec!["clock".into()];
+        l.bar.left = vec!["workspaces".into(), "widget:battery".into(), "panel".into()];
+        l.bar.right = vec!["widget:clock".into()];
+        assert_eq!(l.wanted_widgets(), ["clock", "battery"]);
+    }
+
     use super::*;
     use std::fs;
 

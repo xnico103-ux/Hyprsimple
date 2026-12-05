@@ -4,6 +4,7 @@ PartOf=hyprsimple.target
 After=graphical-session.target
 
 [Service]
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
 ExecStart=%h/.local/bin/hyprsimple-core run
 Restart=on-failure
 RestartSec=2

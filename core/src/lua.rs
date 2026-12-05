@@ -37,6 +37,17 @@ fn bind_keys(mods: &str, key: &str) -> String {
     parts.join(" + ")
 }
 
+/// `fuzzel` seul ne propose que les applications ayant un fichier .desktop : on lui ajoute la liste des
+/// exécutables du PATH (applications en ligne de commande, hyprsimple-settings…) et le terminal pour
+/// celles qui en demandent un. Une commande personnalisée est laissée telle quelle.
+fn launcher_command(launcher: &str, terminal: &str) -> String {
+    if launcher.trim() == "fuzzel" {
+        format!("fuzzel --list-executables-in-path --terminal '{terminal} -e'")
+    } else {
+        launcher.to_string()
+    }
+}
+
 pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg) -> String {
     let mut o = String::new();
     let w = &mut o;
@@ -50,7 +61,21 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg) -> String {
         "local terminal = {}",
         q(&crate::system::terminal(&h.terminal))
     );
-    let _ = writeln!(w, "local launcher = {}\n", q(&h.launcher));
+    let _ = writeln!(
+        w,
+        "local launcher = {}\n",
+        q(&launcher_command(
+            &h.launcher,
+            &crate::system::terminal(&h.terminal)
+        ))
+    );
+    // Une session lancée depuis un gestionnaire de connexion n'a souvent pas ~/.local/bin dans son PATH :
+    // sans cela ni le lanceur ni les raccourcis ne trouvent hyprsimple-settings, hyprsimple-monitor…
+    // (gardé par un test pour ne pas empiler le dossier à chaque rechargement).
+    let _ = writeln!(
+        w,
+        "do\n  local bin = (os.getenv(\"HOME\") or \"\") .. \"/.local/bin\"\n  local path = os.getenv(\"PATH\") or \"/usr/local/bin:/usr/bin\"\n  if not path:find(bin, 1, true) then hl.env(\"PATH\", bin .. \":\" .. path) end\nend\n"
+    );
 
     if h.monitors.is_empty() {
         let _ = writeln!(
@@ -145,6 +170,11 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg) -> String {
         "hl.bind(\"SUPER + mouse:273\", hl.dsp.window.resize(), {{ mouse = true }})"
     );
 
+    // Le panneau rapide est une petite fenêtre : toujours flottante, même en mode mosaïque.
+    let _ = writeln!(
+        w,
+        "hl.window_rule({{ name = \"hyprsimple-panel\", match = {{ class = \"hyprsimple-panel\" }}, float = true }})"
+    );
     let _ = writeln!(w);
     for b in &h.binds {
         let keys = q(&bind_keys(&b.mods, &b.key));
@@ -231,6 +261,23 @@ mod tests {
     use protocols::config::{Bind, Monitor};
 
     #[test]
+    fn launcher_lists_executables_and_path_gets_local_bin() {
+        let s = generate(&ThemeCfg::default(), &HyprlandCfg::default());
+        assert!(
+            s.contains("fuzzel --list-executables-in-path --terminal"),
+            "{s}"
+        );
+        assert!(s.contains("/.local/bin"));
+        assert!(s.contains("name = \"hyprsimple-panel\""));
+        let custom = HyprlandCfg {
+            launcher: "wofi --show run".into(),
+            ..Default::default()
+        };
+        assert!(generate(&ThemeCfg::default(), &custom)
+            .contains("local launcher = \"wofi --show run\""));
+    }
+
+    #[test]
     fn default_output_has_expected_calls() {
         let s = generate(&ThemeCfg::default(), &HyprlandCfg::default());
         assert!(s.contains("[\"col.active_border\"] = \"rgba(89b4faff)\""));
@@ -247,7 +294,7 @@ mod tests {
     #[test]
     fn floating_mode_adds_a_float_rule_only_when_asked() {
         let tiled = generate(&ThemeCfg::default(), &HyprlandCfg::default());
-        assert!(!tiled.contains("hl.window_rule"));
+        assert!(!tiled.contains("hyprsimple-floating"));
         let h = HyprlandCfg {
             window_mode: WindowMode::Floating,
             ..HyprlandCfg::default()

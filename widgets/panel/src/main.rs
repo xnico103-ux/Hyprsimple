@@ -1,0 +1,200 @@
+//! Panneau rapide (Wi-Fi, Bluetooth, volume, luminosité) et menu de session.
+//! Fenêtre Slint habillée par le thème : la forme (tuiles rondes, contours, sobre) vient du style
+//! de widgets du thème. Pas de processus de fond : elle lit l'état à l'ouverture et s'arrête à la
+//! fermeture. `hyprsimple-panel lock|logout|suspend|reboot|poweroff` exécute directement l'action.
+use hyprsimple_panel::*;
+use protocols::config::{Component, ThemeCfg, WidgetStyle};
+use slint::{Color, Model, ModelRc, SharedString, VecModel};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+slint::include_modules!();
+
+fn color(s: &str) -> Color {
+    let h = s.trim_start_matches('#');
+    let p = |i: usize| u8::from_str_radix(h.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0);
+    Color::from_rgb_u8(p(0), p(2), p(4))
+}
+
+fn skin(t: &ThemeCfg) -> Skin {
+    Skin {
+        bg: color(&t.background),
+        surface: color(&t.surface),
+        text: color(&t.foreground),
+        muted: color(&t.muted),
+        accent: color(&t.accent),
+        warn: color(&t.warn),
+        danger: color(&t.danger),
+        line: color(&t.border_inactive),
+        radius: t.rounding.min(16) as f32,
+        font: SharedString::from(t.font.as_str()),
+        font_mono: SharedString::from(t.font_mono.as_str()),
+        style: match t.widget_style {
+            WidgetStyle::Pill => 0,
+            WidgetStyle::Outline => 1,
+            _ => 2,
+        },
+    }
+}
+
+fn tile(id: &str, title: &str, on: Option<bool>, on_text: &str, off_text: &str) -> Option<Tile> {
+    let on = on?;
+    Some(Tile {
+        id: id.into(),
+        title: title.into(),
+        sub: (if on { on_text } else { off_text }).into(),
+        on,
+    })
+}
+
+/// Lit l'état courant ; un outil absent fait simplement disparaître sa tuile.
+fn read_tiles() -> Vec<Tile> {
+    let radios = out("rfkill", &["-n", "-r"]).unwrap_or_default();
+    let wifi = out("nmcli", &["radio", "wifi"])
+        .and_then(|o| parse_wifi(&o))
+        .or_else(|| parse_radio(&radios, "wlan"));
+    let mute = out("pactl", &["get-sink-mute", "@DEFAULT_SINK@"]).and_then(|o| parse_mute(&o));
+    [
+        tile("wifi", "Wi-Fi", wifi, "Activé", "Désactivé"),
+        tile(
+            "bluetooth",
+            "Bluetooth",
+            parse_radio(&radios, "bluetooth"),
+            "Activé",
+            "Désactivé",
+        ),
+        tile(
+            "airplane",
+            "Mode avion",
+            parse_airplane(&radios),
+            "Activé",
+            "Désactivé",
+        ),
+        tile("mute", "Son coupé", mute, "Oui", "Non"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+fn refresh(ui: &Panel) {
+    ui.set_tiles(ModelRc::new(VecModel::from(read_tiles())));
+    let vol = out("pactl", &["get-sink-volume", "@DEFAULT_SINK@"]).and_then(|o| parse_volume(&o));
+    ui.set_volume(vol.map_or(-1.0, |v| v.min(100) as f32));
+    let br = out("brightnessctl", &["-m"]).and_then(|o| parse_brightness(&o));
+    ui.set_brightness(br.map_or(-1.0, |v| v as f32));
+}
+
+fn toggle(id: &str, tiles: &[Tile]) {
+    let on = tiles.iter().find(|t| t.id == id).is_some_and(|t| t.on);
+    match id {
+        "wifi" => {
+            let v = if on { "off" } else { "on" };
+            if !run("nmcli", &["radio", "wifi", v]) {
+                run("rfkill", &[if on { "block" } else { "unblock" }, "wlan"]);
+            }
+        }
+        "bluetooth" => {
+            run(
+                "rfkill",
+                &[if on { "block" } else { "unblock" }, "bluetooth"],
+            );
+        }
+        "airplane" => {
+            run("rfkill", &[if on { "unblock" } else { "block" }, "all"]);
+        }
+        "mute" => {
+            run("pactl", &["set-sink-mute", "@DEFAULT_SINK@", "toggle"]);
+        }
+        _ => {}
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("usage: hyprsimple-panel [lock|suspend|logout|reboot|poweroff]");
+        println!("  sans argument : ouvre le panneau rapide et le menu de session");
+        return;
+    }
+    if let Some(a) = args.first() {
+        if let Err(e) = run_session(a) {
+            eprintln!("hyprsimple-panel: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    let _lock = match protocols::single_instance("panel") {
+        Ok(Some(l)) => Some(l),
+        Ok(None) => return,
+        Err(_) => None,
+    };
+    let _ = slint::set_xdg_app_id("hyprsimple-panel");
+    let ui = Panel::new().unwrap_or_else(|e| {
+        eprintln!("hyprsimple-panel: {e}");
+        std::process::exit(1);
+    });
+    ui.set_skin(skin(&ThemeCfg::load().unwrap_or_default()));
+    ui.set_acts(ModelRc::new(VecModel::from(
+        SESSION
+            .iter()
+            .map(|(id, title, danger)| Act {
+                id: (*id).into(),
+                title: (*title).into(),
+                danger: *danger,
+            })
+            .collect::<Vec<_>>(),
+    )));
+    refresh(&ui);
+
+    let w = ui.as_weak();
+    ui.on_toggle(move |id| {
+        let Some(ui) = w.upgrade() else { return };
+        let tiles: Vec<Tile> = ui.get_tiles().iter().collect();
+        toggle(&id, &tiles);
+        refresh(&ui);
+    });
+    ui.on_set_volume(|v| {
+        run(
+            "pactl",
+            &[
+                "set-sink-volume",
+                "@DEFAULT_SINK@",
+                &format!("{}%", v.round() as u32),
+            ],
+        );
+    });
+    ui.on_set_brightness(|v| {
+        run(
+            "brightnessctl",
+            &["set", &format!("{}%", (v.round() as u32).max(1))],
+        );
+    });
+    // Une action destructrice demande une seconde pression ; toute autre action l'annule.
+    let armed = Rc::new(RefCell::new(String::new()));
+    let w = ui.as_weak();
+    ui.on_act(move |id| {
+        let Some(ui) = w.upgrade() else { return };
+        let danger = SESSION.iter().any(|s| s.0 == id.as_str() && s.2);
+        let mut a = armed.borrow_mut();
+        if danger && *a != id.as_str() {
+            *a = id.to_string();
+            ui.set_armed(id);
+            return;
+        }
+        a.clear();
+        ui.set_armed("".into());
+        match run_session(&id) {
+            Ok(()) => {
+                let _ = slint::quit_event_loop();
+            }
+            Err(e) => ui.set_message(e.into()),
+        }
+    });
+    ui.on_dismiss(|| {
+        let _ = slint::quit_event_loop();
+    });
+    if let Err(e) = ui.run() {
+        eprintln!("hyprsimple-panel: {e}");
+    }
+}

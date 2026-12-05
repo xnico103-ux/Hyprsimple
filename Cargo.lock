@@ -1678,6 +1678,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hyprsimple-panel"
+version = "0.1.0"
+dependencies = [
+ "protocols",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
 name = "hyprsimple-settings"
 version = "0.1.0"
 dependencies = [

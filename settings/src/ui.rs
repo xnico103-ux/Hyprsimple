@@ -365,7 +365,22 @@ fn push_profiles(b: &Backend, st: &State) {
     b.set_active_profile(ss(&st.session.profile));
 }
 
+fn push_catalog(b: &Backend, d: &Draft) {
+    b.set_catalog(ModelRc::new(VecModel::from(
+        crate::model::CATALOG
+            .iter()
+            .map(|(id, title, desc)| CatalogRow {
+                id: ss(id),
+                title: ss(title),
+                desc: ss(desc),
+                zone: ss(d.bar_zone(id)),
+            })
+            .collect::<Vec<_>>(),
+    )));
+}
+
 fn push_all(b: &Backend, st: &State) {
+    push_catalog(b, &st.session.draft);
     b.set_form(form_from(&st.session.draft));
     push_rows(b, &st.session.draft);
     push_flags(b, st);
@@ -664,10 +679,25 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
         if st.session.draft.set(&key, &value) {
             ui.global::<Backend>().set_toast(ss(""));
             push_flags(&ui.global::<Backend>(), &st);
+            if key.starts_with("bar.") {
+                push_catalog(&ui.global::<Backend>(), &st.session.draft);
+            }
             if key == "hyprland.cursor_theme" {
                 push_cursors(&ui.global::<Backend>(), &st.session.draft);
             }
         }
+    });
+
+    let (w, s) = (ui.as_weak(), state.clone());
+    b.on_bar_place(move |id, zone| {
+        let Some(ui) = w.upgrade() else { return };
+        let mut st = s.borrow_mut();
+        st.session.draft.bar_place(&id, &zone);
+        let b = ui.global::<Backend>();
+        b.set_toast(ss(""));
+        push_catalog(&b, &st.session.draft);
+        b.set_form(form_from(&st.session.draft));
+        push_flags(&b, &st);
     });
 
     STATE.with(|c| *c.borrow_mut() = Some(state.clone()));

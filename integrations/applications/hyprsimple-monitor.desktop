@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Moniteur Hyprsimple
+Comment=Processeur, mémoire, carte graphique, disques
+Exec=hyprsimple-monitor
+Icon=utilities-system-monitor
+Categories=System;Monitor;
+Terminal=false

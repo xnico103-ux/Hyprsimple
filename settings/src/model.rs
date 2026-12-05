@@ -231,7 +231,63 @@ pub struct Draft {
     pub outputs: Vec<OutputRow>,
 }
 
+/// Modules proposables dans la barre : (identifiant, titre, description).
+/// `widget:*` sont des widgets Hyprsimple (démarrés dès qu'ils sont dans la barre).
+pub const CATALOG: [(&str, &str, &str); 8] = [
+    (
+        "workspaces",
+        "Espaces de travail",
+        "Pastilles des bureaux ; l'actif est mis en avant",
+    ),
+    ("widget:clock", "Horloge", "Heure, mise à jour à la minute"),
+    (
+        "widget:sysinfo",
+        "Charge système",
+        "Processeur et mémoire, toutes les 5 s",
+    ),
+    ("widget:battery", "Batterie", "Niveau et état de charge"),
+    (
+        "widget:volume",
+        "Volume",
+        "Niveau sonore, mis à jour à chaque changement",
+    ),
+    (
+        "panel",
+        "Panneau rapide",
+        "Bouton ≡ : Wi-Fi, Bluetooth, volume, luminosité, session",
+    ),
+    (
+        "focused",
+        "Fenêtre active",
+        "Titre de la fenêtre au premier plan",
+    ),
+    ("tray", "Zone de notification", "Icônes des applications"),
+];
+
 impl Draft {
+    /// Zone de la barre (`left`, `center`, `right`) où se trouve le module, ou `""`.
+    pub fn bar_zone(&self, id: &str) -> &'static str {
+        for z in ["left", "center", "right"] {
+            if list(self.get(&format!("bar.{z}"))).iter().any(|m| m == id) {
+                return z;
+            }
+        }
+        ""
+    }
+
+    /// Place un module dans une zone (il quitte l'ancienne) ; `zone` vide = le retirer.
+    pub fn bar_place(&mut self, id: &str, zone: &str) {
+        for z in ["left", "center", "right"] {
+            let key = format!("bar.{z}");
+            let mut items = list(self.get(&key));
+            items.retain(|m| m != id);
+            if z == zone {
+                items.push(id.to_string());
+            }
+            self.set(&key, &items.join(", "));
+        }
+    }
+
     pub fn from_configs(
         w: &WallpaperCfg,
         t: &ThemeCfg,
@@ -815,6 +871,29 @@ mod tests {
         );
         se.draft.set("bar.left", "Pas Valide");
         assert!(se.error(Comp::Bar).is_some());
+    }
+
+    #[test]
+    fn bar_modules_move_between_zones() {
+        let mut se = session();
+        se.draft.set("bar.left", "workspaces");
+        se.draft.set("bar.center", "");
+        se.draft.set("bar.right", "");
+        se.draft.bar_place("widget:battery", "right");
+        assert_eq!(se.draft.bar_zone("widget:battery"), "right");
+        se.draft.bar_place("widget:battery", "left");
+        assert_eq!(se.draft.bar_zone("widget:battery"), "left");
+        assert_eq!(
+            se.draft.build_bar().unwrap().left,
+            vec!["workspaces", "widget:battery"]
+        );
+        assert!(se.draft.build_bar().unwrap().right.is_empty());
+        se.draft.bar_place("widget:battery", "");
+        assert_eq!(se.draft.bar_zone("widget:battery"), "");
+        for (id, _, _) in CATALOG {
+            se.draft.bar_place(id, "center");
+        }
+        se.draft.build_bar().expect("tout le catalogue est valide");
     }
 
     #[test]

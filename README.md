@@ -29,6 +29,12 @@ Le script n'active **pas** Plymouth au démarrage : il affiche les étapes manue
 reconstruction de l'initramfs). Le clavier est en AZERTY (`fr`) par défaut ; change-le dans les réglages ou avec
 `keyboard_layout` dans `hyprland.toml`. `foot` (terminal) et `fuzzel` (lanceur) sont installés par défaut.
 
+**Panneau rapide et session** : Super + A (`hyprsimple-panel`) ouvre des tuiles Wi-Fi / Bluetooth / mode avion / son coupé, les curseurs de volume et de luminosité, et les actions de session (verrouiller, veille, quitter, redémarrer, éteindre ; les trois dernières demandent une seconde pression). Super + L verrouille directement ; `hyprsimple-panel lock|suspend|logout|reboot|poweroff` exécute l'action sans fenêtre. La forme suit le thème : tuiles pleines et arrondies avec style de widgets « pastille » (Android), contours fins, points et chasse fixe avec « contour » (Nothing), sobre sinon. Rien ne tourne en fond. Les outils absents (`nmcli`, `rfkill`, `pactl`, `brightnessctl`) font simplement disparaître la tuile ou le curseur.
+
+**Modules de la barre** : page « Barre » des réglages, section « Ajouter un module ». Un widget placé dans la barre est démarré par le cœur, et arrêté quand on le retire.
+
+**Lanceur** : `fuzzel` est appelé avec la liste des exécutables du PATH, donc les applications en ligne de commande et `hyprsimple-settings` se lancent aussi ; `~/.local/bin` est ajouté au PATH de la session Hyprland.
+
 **Moniteur système** : page « Moniteur » des réglages, ou fenêtre seule avec Super + Échap (`hyprsimple-monitor`) ouvre CPU, mémoire, GPU (AMD via sysfs, NVIDIA via `nvidia-smi`, Intel via le compteur PMU i915 et la fréquence) et stockage, avec le thème actif.
 
 **Fenêtres flottantes** : Super + clic gauche déplace, Super + clic droit redimensionne, et le bord d'une fenêtre

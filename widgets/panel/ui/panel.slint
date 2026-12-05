@@ -1,0 +1,198 @@
+export struct Skin {
+    bg: color, surface: color, text: color, muted: color, accent: color,
+    warn: color, danger: color, line: color, radius: length, font: string, font-mono: string,
+    // 0 = tuiles pleines et arrondies (Android), 1 = contours fins et chasse fixe (Nothing), 2 = sobre
+    style: int,
+}
+export struct Tile { id: string, title: string, sub: string, on: bool }
+export struct Act { id: string, title: string, danger: bool }
+
+// Tuile : la forme suit le style du thème, l'état « actif » reste lisible dans les trois.
+component TileButton inherits Rectangle {
+    in property <Tile> t;
+    in property <Skin> skin;
+    callback tapped;
+    height: skin.style == 1 ? 64px : 72px;
+    property <bool> pill: skin.style == 0;
+    border-radius: pill ? 28px : skin.radius;
+    background: skin.style == 1 ? skin.bg : (t.on ? skin.accent : skin.surface);
+    border-width: skin.style == 1 ? 1px : (skin.style == 2 && !t.on ? 1px : 0px);
+    border-color: skin.style == 1 ? (t.on ? skin.accent : skin.line) : skin.line;
+    property <color> fg: skin.style == 1 ? skin.text : (t.on ? skin.bg : skin.text);
+    animate background { duration: 140ms; }
+    ta := TouchArea { clicked => { root.tapped(); } }
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 14px;
+        spacing: 12px;
+        if skin.style == 1: Text {
+            width: 14px;
+            text: t.on ? "●" : "○";
+            color: t.on ? skin.accent : skin.muted;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: t.title;
+                color: root.fg;
+                font-family: skin.style == 1 ? skin.font-mono : skin.font;
+                font-size: skin.style == 1 ? 12px : 15px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: t.sub;
+                color: skin.style == 1 ? skin.muted : root.fg.with-alpha(0.72);
+                font-family: skin.font-mono;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+    }
+    Rectangle {
+        background: ta.has-hover ? skin.text.with-alpha(0.06) : transparent;
+        border-radius: root.border-radius;
+    }
+}
+
+// Curseur : épais et arrondi (style 0), trait fin avec repère carré (style 1).
+component Level inherits Rectangle {
+    in property <string> title;
+    in property <float> value;
+    in property <Skin> skin;
+    callback changed(float);
+    height: skin.style == 1 ? 46px : 56px;
+    property <length> track: skin.style == 1 ? 2px : root.height - 8px;
+    VerticalLayout {
+        alignment: center;
+        spacing: 6px;
+        if skin.style == 1: HorizontalLayout {
+            Text { text: title; color: skin.muted; font-family: skin.font-mono; font-size: 11px; horizontal-stretch: 1; }
+            Text { text: Math.round(value) + "%"; color: skin.text; font-family: skin.font-mono; font-size: 11px; }
+        }
+        Rectangle {
+            height: skin.style == 1 ? 18px : root.track;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: skin.style == 1 ? 2px : parent.height;
+                border-radius: skin.style == 0 ? self.height / 2 : (skin.style == 2 ? skin.radius : 0px);
+                background: skin.style == 0 ? skin.surface : skin.line;
+                Rectangle {
+                    x: 0;
+                    width: max(skin.style == 0 ? parent.height : 0px, parent.width * Math.min(value, 100) / 100);
+                    height: parent.height;
+                    border-radius: parent.border-radius;
+                    background: skin.accent;
+                }
+            }
+            if skin.style == 1: Rectangle {
+                x: Math.max(0px, Math.min(parent.width - self.width, parent.width * Math.min(value, 100) / 100 - self.width / 2));
+                y: (parent.height - self.height) / 2;
+                width: 8px;
+                height: 14px;
+                background: skin.accent;
+            }
+            if skin.style != 1: Text {
+                x: 18px;
+                text: title;
+                color: value > 12 ? skin.bg : skin.text;
+                font-size: 14px;
+                font-weight: 600;
+                vertical-alignment: center;
+                height: parent.height;
+            }
+            TouchArea {
+                function pick() { root.changed(Math.max(0, Math.min(100, self.mouse-x / self.width * 100))); }
+                clicked => { self.pick(); }
+                moved => { if self.pressed { self.pick(); } }
+            }
+        }
+    }
+}
+
+component ActButton inherits Rectangle {
+    in property <Act> a;
+    in property <Skin> skin;
+    in property <bool> armed;
+    callback tapped;
+    height: 44px;
+    border-radius: skin.style == 0 ? 22px : skin.radius;
+    background: armed ? skin.danger : (skin.style == 1 ? skin.bg : skin.surface);
+    border-width: skin.style == 0 ? 0px : 1px;
+    border-color: armed ? skin.danger : skin.line;
+    animate background { duration: 120ms; }
+    ta := TouchArea { clicked => { root.tapped(); } }
+    Text {
+        text: armed ? "Confirmer ?" : a.title;
+        color: armed ? skin.bg : (a.danger && ta.has-hover ? skin.danger : skin.text);
+        font-family: skin.style == 1 ? skin.font-mono : skin.font;
+        font-size: skin.style == 1 ? 11px : 13px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component Panel inherits Window {
+    in property <Skin> skin;
+    in property <[Tile]> tiles;
+    in property <[Act]> acts;
+    in property <float> volume: -1;
+    in property <float> brightness: -1;
+    in property <string> armed;
+    in property <string> message;
+    callback toggle(string);
+    callback set-volume(float);
+    callback set-brightness(float);
+    callback act(string);
+    callback dismiss;
+    title: "Hyprsimple";
+    background: skin.bg;
+    default-font-family: skin.font;
+    preferred-width: 400px;
+    min-width: 400px;
+    max-width: 400px;
+    FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape { root.dismiss(); return accept; }
+            reject
+        }
+        VerticalLayout {
+            padding: 18px;
+            spacing: 12px;
+            if skin.style == 1: HorizontalLayout {
+                Rectangle { width: 3px; height: 14px; background: skin.accent; }
+                Text { text: "  PANNEAU RAPIDE"; color: skin.muted; font-family: skin.font-mono; font-size: 11px; letter-spacing: 2px; }
+            }
+            // Deux colonnes de tuiles.
+            GridLayout {
+                spacing: 10px;
+                for t[i] in tiles: TileButton {
+                    row: floor(i / 2);
+                    col: mod(i, 2);
+                    t: t;
+                    skin: root.skin;
+                    tapped => { root.toggle(t.id); }
+                }
+            }
+            if volume >= 0: Level { title: "Volume"; value: volume; skin: root.skin; changed(v) => { root.set-volume(v); } }
+            if brightness >= 0: Level { title: "Luminosité"; value: brightness; skin: root.skin; changed(v) => { root.set-brightness(v); } }
+            Rectangle { height: 1px; background: skin.line; }
+            GridLayout {
+                spacing: 8px;
+                for a[i] in acts: ActButton {
+                    row: floor(i / 3);
+                    col: mod(i, 3);
+                    a: a;
+                    skin: root.skin;
+                    armed: root.armed == a.id;
+                    tapped => { root.act(a.id); }
+                }
+            }
+            if message != "": Text { text: message; color: skin.danger; font-size: 12px; wrap: word-wrap; }
+        }
+    }
+}

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Réglages Hyprsimple
+Comment=Thèmes, barre, widgets, raccourcis, fond d'écran
+Exec=hyprsimple-settings
+Icon=preferences-desktop
+Categories=Settings;DesktopSettings;
+Terminal=false

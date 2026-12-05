@@ -14,6 +14,7 @@ export struct Form {
     hy-anim: bool, hy-speed: string, hy-layout: string, hy-floating: bool, hy-titlebars: bool, hy-terminal: string, hy-launcher: string, hy-keyboard: string, hy-shortcuts: string, hy-cursor-size: string,
     co-backups: string, co-widgets: string,
 }
+export struct CatalogRow { id: string, title: string, desc: string, zone: string }
 export struct BindRow { mods: string, key: string, action: string, arg: string }
 export struct MonitorRow { name: string, mode: string, position: string, scale: string, disabled: bool }
 export struct OutputRow { name: string, path: string, fps: string }
@@ -74,6 +75,8 @@ export global Backend {
     callback theme-use(string);
     callback theme-delete(string);
     callback theme-save(string);
+    in property <[CatalogRow]> catalog;
+    callback bar-place(string, string);
     callback edit(string, string);
     callback browse(string, int);
     callback row-edit(string, int, int, string);

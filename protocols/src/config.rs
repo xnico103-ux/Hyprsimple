@@ -562,6 +562,8 @@ impl Default for HyprlandCfg {
                 "hyprsimple-core windows toggle",
             ),
             b("SUPER", "Escape", BindAction::Exec, "hyprsimple-monitor"),
+            b("SUPER", "A", BindAction::Exec, "hyprsimple-panel"),
+            b("SUPER", "L", BindAction::Exec, "hyprsimple-panel lock"),
             b("SUPER SHIFT", "E", BindAction::Exit, ""),
         ];
         for i in 1..=9 {

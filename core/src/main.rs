@@ -119,7 +119,7 @@ fn run() -> std::io::Result<()> {
 
     supervisor::WIDGETS
         .get_or_init(supervisor::Pool::default)
-        .sync(&engine.load().core.widgets, widget_command);
+        .sync(&engine.load().wanted_widgets(), widget_command);
     {
         let (e, s) = (engine.clone(), st.clone());
         std::thread::spawn(move || watch_hyprland(e, s));

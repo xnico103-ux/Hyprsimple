@@ -4,6 +4,7 @@ PartOf=hyprsimple.target
 After=graphical-session.target
 
 [Service]
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
 Environment=IRONBAR_CONFIG=%h/.config/hyprsimple/generated/ironbar.toml
 Environment=IRONBAR_CSS=%h/.config/hyprsimple/generated/ironbar.css
 ExecStart=ironbar
