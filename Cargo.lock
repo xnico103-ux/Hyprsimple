@@ -1660,6 +1660,7 @@ checksum = "48ce8546b993eaf241d69ded33b1be6d205dd9857ec879d9d18bd05d3676e144"
 name = "hyprsimple-core"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "protocols",
  "serde",
  "serde_json",

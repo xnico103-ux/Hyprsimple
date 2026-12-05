@@ -62,6 +62,7 @@ fn watch_hyprland(engine: Arc<Engine>, st: server::Shared) {
     // Moniteur mis en pause par le plein écran en cours (None = pause globale ou rien).
     let mut paused_output: Option<String> = None;
     let mut global = false;
+    let mut wait = 2u64;
     loop {
         let r = hypr::events_at(&dir, |event| {
             if let hypr::Event::Fullscreen(on) = event {
@@ -95,10 +96,12 @@ fn watch_hyprland(engine: Arc<Engine>, st: server::Shared) {
                 }
             }
         });
+        // Hyprland injoignable : on espace les tentatives (2 s → 30 s) au lieu de boucler.
+        wait = if r.is_err() { (wait * 2).min(30) } else { 2 };
         if let Err(e) = r {
             eprintln!("événements Hyprland: {e}");
         }
-        std::thread::sleep(Duration::from_secs(2));
+        std::thread::sleep(Duration::from_secs(wait));
     }
 }
 

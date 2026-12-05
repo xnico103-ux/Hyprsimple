@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 protocols = { path = "../protocols" }
+libc = "0.2"
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true

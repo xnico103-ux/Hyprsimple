@@ -1,9 +1,9 @@
 //! Relance un service qui plante, avec un délai croissant.
 //! Un service qui plante n'affecte ni le cœur ni les autres services.
 use std::collections::BTreeMap;
-use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::process::{Command, ExitStatus};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -11,14 +11,20 @@ pub fn backoff(failures: u32) -> Duration {
     Duration::from_secs((1u64 << failures.min(5)).min(30))
 }
 
+/// Événements reçus par le thread de supervision.
+enum Ev {
+    Stop,
+    Exit(std::io::Result<ExitStatus>),
+}
+
 /// Service supervisé ; `stop()` l'arrête (et tue le processus) sans toucher aux autres.
 pub struct Service {
-    stop: Arc<AtomicBool>,
+    tx: Sender<Ev>,
 }
 
 impl Service {
     pub fn stop(&self) {
-        self.stop.store(true, Ordering::SeqCst);
+        let _ = self.tx.send(Ev::Stop);
     }
 }
 
@@ -28,41 +34,37 @@ impl Drop for Service {
     }
 }
 
-/// Dort jusqu'à `d`, par tranches courtes, en s'arrêtant dès que `stop` est levé.
-fn nap(d: Duration, stop: &AtomicBool) {
-    let end = Instant::now() + d;
-    while !stop.load(Ordering::SeqCst) && Instant::now() < end {
-        thread::sleep(Duration::from_millis(100));
-    }
-}
-
-pub fn spawn(name: &'static str, make: impl Fn() -> Command + Send + 'static) -> Service {
-    let stop = Arc::new(AtomicBool::new(false));
-    let flag = stop.clone();
+/// Lance le service et le relance s'il s'arrête. Aucun réveil périodique : le thread dort
+/// sur un canal jusqu'à la fin du processus ou jusqu'à `stop()`.
+pub fn spawn(name: String, make: impl Fn() -> Command + Send + 'static) -> Service {
+    let (tx, rx) = channel::<Ev>();
+    let events = tx.clone();
     thread::spawn(move || {
         let mut failures = 0u32;
-        while !flag.load(Ordering::SeqCst) {
+        loop {
             let started = Instant::now();
             match make().spawn() {
-                Ok(mut child) => loop {
-                    if flag.load(Ordering::SeqCst) {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        eprintln!("{name} arrêté sur demande");
-                        break;
-                    }
-                    match child.try_wait() {
-                        Ok(Some(status)) => {
-                            eprintln!("{name} arrêté ({status})");
-                            break;
+                Ok(mut child) => {
+                    let pid = child.id();
+                    let tx = events.clone();
+                    let waiter = thread::spawn(move || {
+                        let _ = tx.send(Ev::Exit(child.wait()));
+                    });
+                    match rx.recv() {
+                        Ok(Ev::Exit(Ok(status))) => eprintln!("{name} arrêté ({status})"),
+                        Ok(Ev::Exit(Err(e))) => eprintln!("{name}: attente impossible: {e}"),
+                        Ok(Ev::Stop) | Err(_) => {
+                            if let Ok(pid) = i32::try_from(pid) {
+                                // SAFETY: simple appel système sur le PID de notre enfant.
+                                unsafe { libc::kill(pid, libc::SIGKILL) };
+                            }
+                            let _ = waiter.join();
+                            eprintln!("{name} arrêté sur demande");
+                            return;
                         }
-                        Ok(None) => thread::sleep(Duration::from_millis(100)),
-                        Err(e) => {
-                            eprintln!("{name}: attente impossible: {e}");
-                            break;
-                        }
                     }
-                },
+                    let _ = waiter.join();
+                }
                 Err(e) => eprintln!("{name}: lancement impossible: {e}"),
             }
             // Un service resté stable plus de 10 s repart de zéro.
@@ -71,10 +73,13 @@ pub fn spawn(name: &'static str, make: impl Fn() -> Command + Send + 'static) ->
             } else {
                 failures + 1
             };
-            nap(backoff(failures), &flag);
+            match rx.recv_timeout(backoff(failures)) {
+                Ok(Ev::Stop) | Err(RecvTimeoutError::Disconnected) => return,
+                _ => {}
+            }
         }
     });
-    Service { stop }
+    Service { tx }
 }
 
 /// Widgets lancés par le démon (absent hors `run`, ex. en test : rien n'est lancé).
@@ -94,8 +99,7 @@ impl Pool {
         for n in wanted {
             if !r.contains_key(n) {
                 let (name, mk) = (n.clone(), make.clone());
-                let leaked: &'static str = Box::leak(n.clone().into_boxed_str());
-                r.insert(n.clone(), spawn(leaked, move || mk(&name)));
+                r.insert(n.clone(), spawn(name.clone(), move || mk(&name)));
             }
         }
     }
@@ -129,7 +133,7 @@ mod tests {
 
     #[test]
     fn stop_kills_the_child() {
-        let s = spawn("t", || {
+        let s = spawn("t".into(), || {
             let mut c = Command::new("sleep");
             c.arg("30");
             c
