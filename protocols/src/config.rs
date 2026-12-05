@@ -529,11 +529,14 @@ pub struct HyprlandCfg {
     pub terminal: String,
     pub launcher: String,
     pub layout: String,
-    /// Disposition du clavier (`fr`, `us`, `fr` par défaut = AZERTY) et variante éventuelle.
+    /// Disposition du clavier : `auto` (déduite de la langue du système), `fr`, `us`… et variante éventuelle.
     pub keyboard_layout: String,
     pub keyboard_variant: String,
     /// `tiling` (mosaïque) ou `floating` (toutes les fenêtres flottantes).
     pub window_mode: WindowMode,
+    /// Barre de titre (fermer / agrandir-restaurer) sur les fenêtres en mode flottant,
+    /// via le plugin hyprbars s'il est installé (`install-all.sh --titlebars`).
+    pub titlebars: bool,
 }
 impl Default for HyprlandCfg {
     fn default() -> Self {
@@ -569,9 +572,10 @@ impl Default for HyprlandCfg {
             terminal: "foot".into(),
             launcher: "fuzzel".into(),
             layout: "dwindle".into(),
-            keyboard_layout: "fr".into(),
+            keyboard_layout: "auto".into(),
             keyboard_variant: String::new(),
             window_mode: WindowMode::default(),
+            titlebars: true,
         }
     }
 }

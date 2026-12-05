@@ -45,7 +45,11 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg) -> String {
         "-- Fichier généré par Hyprsimple. Ne pas modifier : il est réécrit"
     );
     let _ = writeln!(w, "-- à chaque application d'une configuration.\n");
-    let _ = writeln!(w, "local terminal = {}", q(&h.terminal));
+    let _ = writeln!(
+        w,
+        "local terminal = {}",
+        q(&crate::system::terminal(&h.terminal))
+    );
     let _ = writeln!(w, "local launcher = {}\n", q(&h.launcher));
 
     if h.monitors.is_empty() {
@@ -89,11 +93,13 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg) -> String {
         q(&color(&theme.border_inactive))
     );
     let _ = writeln!(w, "    layout = {},", q(&h.layout));
+    // Redimensionner une fenêtre flottante en saisissant son bord.
+    let _ = writeln!(w, "    resize_on_border = true,");
     let _ = writeln!(w, "  }},");
     let _ = writeln!(
         w,
         "  input = {{ kb_layout = {}, kb_variant = {} }},",
-        q(&h.keyboard_layout),
+        q(&crate::system::keyboard(&h.keyboard_layout)),
         q(&h.keyboard_variant)
     );
     let _ = writeln!(w, "  decoration = {{");
@@ -128,6 +134,16 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg) -> String {
             "hl.window_rule({{ name = \"hyprsimple-floating\", match = {{ class = \".*\" }}, float = true }})"
         );
     }
+
+    // Déplacer / redimensionner à la souris (Super + clic gauche / droit), tiling ou flottant.
+    let _ = writeln!(
+        w,
+        "\nhl.bind(\"SUPER + mouse:272\", hl.dsp.window.drag(), {{ mouse = true }})"
+    );
+    let _ = writeln!(
+        w,
+        "hl.bind(\"SUPER + mouse:273\", hl.dsp.window.resize(), {{ mouse = true }})"
+    );
 
     let _ = writeln!(w);
     for b in &h.binds {
@@ -164,7 +180,64 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg) -> String {
         w,
         "  hl.exec_cmd(\"systemctl --user start hyprsimple.target\")"
     );
+    if h.titlebars && h.window_mode == WindowMode::Floating {
+        // hyprbars est un plugin optionnel : tout est protégé par pcall, son absence ne casse rien.
+        // Le plugin n'existe qu'après `hyprpm reload` : réglages et boutons passent par hyprctl.
+        let ctl = |k: &str, v: &str| format!("hyprctl keyword plugin:hyprbars:{k} '{v}'");
+        let cmds = [
+            "hyprpm reload -n".to_string(),
+            ctl("bar_height", "26"),
+            ctl("bar_color", &color(&theme.surface)),
+            ctl("col.text", &color(&theme.foreground)),
+            ctl("bar_precedence_over_border", "true"),
+            ctl("on_double_click", "hyprctl dispatch fullscreen 1"),
+            ctl(
+                "hyprbars-button",
+                &format!(
+                    "{},14,✕,hyprctl dispatch killactive,{}",
+                    color(&theme.danger),
+                    color(&theme.background)
+                ),
+            ),
+            ctl(
+                "hyprbars-button",
+                &format!(
+                    "{},14,▢,hyprctl dispatch fullscreen 1,{}",
+                    color(&theme.accent),
+                    color(&theme.background)
+                ),
+            ),
+        ];
+        let script = cmds.join("; ").replace('\\', "\\\\").replace('"', "\\\"");
+        let _ = writeln!(w, "  hl.exec_cmd(\"sh -c \\\"{script}\\\"\")");
+    }
     let _ = writeln!(w, "end)");
+    if h.titlebars && h.window_mode == WindowMode::Floating {
+        let _ = writeln!(
+            w,
+            "\n-- Barre de titre des fenêtres flottantes (plugin hyprbars, facultatif)."
+        );
+        let _ = writeln!(w, "pcall(function()");
+        let _ = writeln!(
+            w,
+            "  hl.config({{ plugin = {{ hyprbars = {{ bar_height = 26, bar_color = {}, col_text = {}, bar_title_enabled = true, bar_precedence_over_border = true, on_double_click = \"hyprctl dispatch fullscreen 1\" }} }} }})",
+            q(&color(&theme.surface)),
+            q(&color(&theme.foreground))
+        );
+        let _ = writeln!(
+            w,
+            "  hl.plugin.hyprbars.add_button({{ bg_color = {}, fg_color = {}, size = 14, icon = \"✕\", action = \"hyprctl dispatch killactive\" }})",
+            q(&color(&theme.danger)),
+            q(&color(&theme.background))
+        );
+        let _ = writeln!(
+            w,
+            "  hl.plugin.hyprbars.add_button({{ bg_color = {}, fg_color = {}, size = 14, icon = \"▢\", action = \"hyprctl dispatch fullscreen 1\" }})",
+            q(&color(&theme.accent)),
+            q(&color(&theme.background))
+        );
+        let _ = writeln!(w, "end)");
+    }
     o
 }
 
@@ -177,7 +250,7 @@ mod tests {
     fn default_output_has_expected_calls() {
         let s = generate(&ThemeCfg::default(), &HyprlandCfg::default());
         assert!(s.contains("[\"col.active_border\"] = \"rgba(89b4faff)\""));
-        assert!(s.contains("kb_layout = \"fr\""));
+        assert!(s.contains("kb_layout = \""));
         assert!(s.contains("hl.bind(\"SUPER + Return\", hl.dsp.exec_cmd(terminal))"));
         assert!(
             s.contains("hl.bind(\"SUPER + SHIFT + 3\", hl.dsp.window.move({ workspace = \"3\" }))")
@@ -228,6 +301,25 @@ mod tests {
         assert!(s.contains("output = \"HDMI-A-1\", disabled = true"));
         assert!(s.contains("enabled = false"));
         assert!(!s.contains("hl.curve"));
+    }
+
+    #[test]
+    fn titlebars_only_in_floating_mode() {
+        let t = ThemeCfg::default();
+        let tiled = generate(&t, &HyprlandCfg::default());
+        assert!(!tiled.contains("hyprbars"));
+        assert!(tiled.contains("mouse:272") && tiled.contains("resize_on_border"));
+        let h = HyprlandCfg {
+            window_mode: WindowMode::Floating,
+            ..HyprlandCfg::default()
+        };
+        let f = generate(&t, &h);
+        assert!(f.contains("hyprpm reload -n") && f.contains("hl.plugin.hyprbars.add_button"));
+        let off = HyprlandCfg {
+            titlebars: false,
+            ..h
+        };
+        assert!(!generate(&t, &off).contains("hyprbars"));
     }
 
     #[test]

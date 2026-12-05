@@ -675,6 +675,11 @@ export component HyprlandPage inherits VerticalLayout {
             checked <=> Backend.form.hy-floating;
             flipped(c) => { Backend.edit("hyprland.window_mode", c ? "floating" : "tiling"); }
         }
+        Toggle {
+            text: "Barre de titre sur les fenêtres flottantes (plugin hyprbars)";
+            checked <=> Backend.form.hy-titlebars;
+            flipped(c) => { Backend.edit("hyprland.titlebars", c ? "true" : "false"); }
+        }
         Hint { text: "S'applique aussi aux fenêtres déjà ouvertes. Raccourci : Super + T bascule à tout moment. Avec la barre, le module « launcher » sert de barre des tâches."; }
         Choice {
             label: "Disposition";
@@ -693,7 +698,7 @@ export component HyprlandPage inherits VerticalLayout {
             edited(t) => { Backend.edit("hyprland.launcher", t); }
         }
         Field {
-            label: "Clavier (fr = AZERTY, us = QWERTY)";
+            label: "Clavier (auto = selon la langue du système, fr, us…)";
             text <=> Backend.form.hy-keyboard;
             edited(t) => { Backend.edit("hyprland.keyboard_layout", t); }
         }

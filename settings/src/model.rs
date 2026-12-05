@@ -298,6 +298,7 @@ impl Draft {
         put("bar.center", b.center.join(", "));
         put("bar.right", b.right.join(", "));
         put("hyprland.animations_enabled", s(h.animations.enabled));
+        put("hyprland.titlebars", s(h.titlebars));
         put("hyprland.animations_speed", s(h.animations.speed));
         put("hyprland.layout", h.layout.clone());
         put("hyprland.window_mode", h.window_mode.name().to_string());
@@ -505,6 +506,7 @@ impl Draft {
             layout: self.get("hyprland.layout").to_string(),
             keyboard_layout: self.get("hyprland.keyboard_layout").trim().to_string(),
             keyboard_variant: self.get("hyprland.keyboard_variant").trim().to_string(),
+            titlebars: parse_bool(self.get("hyprland.titlebars")),
             window_mode: protocols::config::WindowMode::from_name(self.get("hyprland.window_mode"))
                 .ok_or("window_mode: tiling ou floating")?,
         };

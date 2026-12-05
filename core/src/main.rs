@@ -12,6 +12,7 @@ mod paths;
 mod server;
 mod store;
 mod supervisor;
+mod system;
 
 use engine::Engine;
 use protocols::{Request, Response, WallpaperCmd};

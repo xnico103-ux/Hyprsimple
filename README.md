@@ -29,6 +29,11 @@ Le script n'active **pas** Plymouth au démarrage : il affiche les étapes manue
 reconstruction de l'initramfs). Le clavier est en AZERTY (`fr`) par défaut ; change-le dans les réglages ou avec
 `keyboard_layout` dans `hyprland.toml`. `foot` (terminal) et `fuzzel` (lanceur) sont installés par défaut.
 
+**Fenêtres flottantes** : Super + clic gauche déplace, Super + clic droit redimensionne, et le bord d'une fenêtre
+flottante se saisit pour la redimensionner. Pour une barre de titre (fermer, agrandir/restaurer, double-clic),
+lance `./install-titlebars.sh` depuis une session Hyprland : il installe le plugin facultatif hyprbars via `hyprpm`.
+Sans lui, tout le reste fonctionne.
+
 ## Installer Hyprsimple seul (depuis les sources)
 
     sudo apt install pkg-config libwayland-dev libegl-dev libgles-dev libfontconfig1-dev \
