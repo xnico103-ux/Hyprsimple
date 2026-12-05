@@ -101,6 +101,7 @@ fn form_from(d: &Draft) -> Form {
         hy_floating: d.get("hyprland.window_mode") == "floating",
         hy_terminal: g("hyprland.terminal"),
         hy_launcher: g("hyprland.launcher"),
+        hy_keyboard: g("hyprland.keyboard_layout"),
         co_backups: g("core.backups_kept"),
         co_widgets: g("core.widgets"),
     }

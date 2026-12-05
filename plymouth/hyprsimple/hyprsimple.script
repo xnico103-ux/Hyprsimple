@@ -1,0 +1,25 @@
+# Fond uni sombre + trois points qui pulsent. Aucune image : rien à charger, très léger.
+Window.SetBackgroundTopColor(0.07, 0.07, 0.11);
+Window.SetBackgroundBottomColor(0.07, 0.07, 0.11);
+
+cx = Window.GetWidth() / 2;
+cy = Window.GetHeight() / 2;
+
+fun dot(size) {
+    img = Image.Text("●", 0.54, 0.71, 0.98, 1, "Sans " + size);
+    return img;
+}
+for (i = 0; i < 3; i++) {
+    d[i] = Sprite(dot(14));
+    d[i].SetX(cx - 40 + i * 40);
+    d[i].SetY(cy);
+}
+t = 0;
+fun refresh() {
+    t++;
+    for (i = 0; i < 3; i++) {
+        phase = Math.Sin((t / 12) - i * 0.9);
+        d[i].SetOpacity(0.35 + 0.65 * (phase + 1) / 2);
+    }
+}
+Plymouth.SetRefreshFunction(refresh);

@@ -90,6 +90,12 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg) -> String {
     );
     let _ = writeln!(w, "    layout = {},", q(&h.layout));
     let _ = writeln!(w, "  }},");
+    let _ = writeln!(
+        w,
+        "  input = {{ kb_layout = {}, kb_variant = {} }},",
+        q(&h.keyboard_layout),
+        q(&h.keyboard_variant)
+    );
     let _ = writeln!(w, "  decoration = {{");
     let _ = writeln!(w, "    rounding = {},", theme.rounding);
     let _ = writeln!(w, "    active_opacity = 1.0,");
@@ -171,6 +177,7 @@ mod tests {
     fn default_output_has_expected_calls() {
         let s = generate(&ThemeCfg::default(), &HyprlandCfg::default());
         assert!(s.contains("[\"col.active_border\"] = \"rgba(89b4faff)\""));
+        assert!(s.contains("kb_layout = \"fr\""));
         assert!(s.contains("hl.bind(\"SUPER + Return\", hl.dsp.exec_cmd(terminal))"));
         assert!(
             s.contains("hl.bind(\"SUPER + SHIFT + 3\", hl.dsp.window.move({ workspace = \"3\" }))")

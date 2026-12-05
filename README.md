@@ -24,6 +24,11 @@ config Hyprland d'exemple si tu n'en as pas (jamais d'écrasement) et active `hy
 Sur Ubuntu/Debian stable, Hyprland >= 0.55 et Ironbar (GTK 4.20+) ne sont en général pas disponibles :
 le script le dit et installe quand même Hyprsimple.
 
+Options utiles : `--plymouth` installe en plus un écran de démarrage minimal (thème `plymouth/hyprsimple`).
+Le script n'active **pas** Plymouth au démarrage : il affiche les étapes manuelles (hook mkinitcpio, `quiet splash`,
+reconstruction de l'initramfs). Le clavier est en AZERTY (`fr`) par défaut ; change-le dans les réglages ou avec
+`keyboard_layout` dans `hyprland.toml`. `foot` (terminal) et `fuzzel` (lanceur) sont installés par défaut.
+
 ## Installer Hyprsimple seul (depuis les sources)
 
     sudo apt install pkg-config libwayland-dev libegl-dev libgles-dev libfontconfig1-dev \

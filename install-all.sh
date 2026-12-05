@@ -9,6 +9,7 @@
 #   ./install-all.sh --yes           ne demande aucune confirmation
 #   ./install-all.sh --no-system     saute Hyprland/Hyprlock/Hypridle/Ironbar (Hyprsimple seul)
 #   ./install-all.sh --no-ironbar    ne compile pas Ironbar si aucun paquet n'existe
+#   ./install-all.sh --plymouth      installe aussi l'écran de démarrage Plymouth (optionnel)
 #
 # Variables : HYPRSIMPLE_REPO (défaut xnico103-ux/Hyprsimple), HYPRSIMPLE_SRC (défaut
 # ~/.local/src/hyprsimple), HYPRSIMPLE_BRANCH (défaut main).
@@ -20,7 +21,7 @@ set -euo pipefail
 REPO="${HYPRSIMPLE_REPO:-xnico103-ux/Hyprsimple}"
 BRANCH="${HYPRSIMPLE_BRANCH:-main}"
 SRC="${HYPRSIMPLE_SRC:-$HOME/.local/src/hyprsimple}"
-DRY=0 YES=0 SYSTEM=1 IRONBAR=1 NOCONF=""
+DRY=0 YES=0 SYSTEM=1 IRONBAR=1 PLYMOUTH=0 NOCONF=""
 
 for a in "$@"; do
     case "$a" in
@@ -28,7 +29,8 @@ for a in "$@"; do
         --yes | -y) YES=1; NOCONF="--noconfirm" ;;
         --no-system) SYSTEM=0 ;;
         --no-ironbar) IRONBAR=0 ;;
-        -h | --help) sed -n '2,19p' "$0"; exit 0 ;;
+        --plymouth) PLYMOUTH=1 ;;
+        -h | --help) sed -n '2,20p' "$0"; exit 0 ;;
         *) echo "option inconnue : $a (voir --help)" >&2; exit 2 ;;
     esac
 done
@@ -125,7 +127,7 @@ install_arch() {
     say "Paquets (pacman) : Hyprland, Hyprlock, Hypridle + dépendances de compilation"
     # shellcheck disable=SC2086
     run $SUDO pacman -S --needed $NOCONF hyprland hyprlock hypridle \
-        xdg-desktop-portal-hyprland pipewire wireplumber libpulse libnotify $BUILD_ARCH
+        xdg-desktop-portal-hyprland pipewire wireplumber libpulse libnotify foot fuzzel $BUILD_ARCH
     if have ironbar; then
         say "Ironbar déjà présent."
     elif pacman -Si ironbar >/dev/null 2>&1; then
@@ -152,7 +154,7 @@ install_fedora() {
     fi
     # shellcheck disable=SC2086
     run $SUDO dnf $y install hyprland hyprlock hypridle xdg-desktop-portal-hyprland \
-        pipewire wireplumber pulseaudio-libs libnotify $BUILD_FEDORA
+        pipewire wireplumber pulseaudio-libs libnotify foot fuzzel $BUILD_FEDORA
     if ! have ironbar; then
         # shellcheck disable=SC2086
         run $SUDO dnf $y install $IRON_FEDORA
@@ -168,7 +170,7 @@ install_debian() {
     # shellcheck disable=SC2086
     run $SUDO apt-get install $y $BUILD_DEBIAN pipewire wireplumber libnotify-bin
     local missing=""
-    for p in hyprland hyprlock hypridle; do
+    for p in hyprland hyprlock hypridle foot fuzzel; do
         if apt-cache show "$p" >/dev/null 2>&1; then
             run $SUDO apt-get install $y "$p"
         else
@@ -230,6 +232,26 @@ if [ "$DRY" = 1 ]; then
     echo "   \$ (cd $SRC && ./install.sh --from-source)"
 else
     (cd "$SRC" && HYPRSIMPLE_FROM_ALL=1 ./install.sh --from-source)
+fi
+
+# ---------- Plymouth (optionnel) ----------
+if [ "$PLYMOUTH" = 1 ]; then
+    PY=""; [ "$YES" = 1 ] && PY="-y"
+    say "Plymouth : thème Hyprsimple (fond uni, aucun fichier image)"
+    case "$FAMILY" in
+        arch) run $SUDO pacman -S --needed $NOCONF plymouth ;;
+        fedora) run $SUDO dnf install $PY plymouth plymouth-scripts ;;
+        debian) run $SUDO apt-get install $PY plymouth plymouth-themes ;;
+        *) warn "Distribution non reconnue : installe Plymouth toi-même." ;;
+    esac
+    run $SUDO install -d /usr/share/plymouth/themes/hyprsimple
+    run $SUDO install -m644 "$SRC"/plymouth/hyprsimple/hyprsimple.plymouth "$SRC"/plymouth/hyprsimple/hyprsimple.script /usr/share/plymouth/themes/hyprsimple/
+    run $SUDO plymouth-set-default-theme hyprsimple
+    warn "Le thème est installé mais PAS activé au démarrage : je ne modifie ni ton chargeur de démarrage ni ton initramfs."
+    warn "Étapes manuelles (une erreur ici peut empêcher le démarrage : garde un live USB sous la main) :"
+    warn "  1. ajouter « plymouth » aux HOOKS de /etc/mkinitcpio.conf, après « base udev » (Arch) ;"
+    warn "  2. ajouter « quiet splash » à la ligne de commande du noyau (systemd-boot, GRUB, Limine…) ;"
+    warn "  3. reconstruire l'initramfs :  sudo mkinitcpio -P   (Fedora : sudo dracut -f ; Debian : sudo update-initramfs -u)."
 fi
 
 # ---------- configuration Hyprland ----------

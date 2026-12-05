@@ -529,6 +529,9 @@ pub struct HyprlandCfg {
     pub terminal: String,
     pub launcher: String,
     pub layout: String,
+    /// Disposition du clavier (`fr`, `us`, `fr` par défaut = AZERTY) et variante éventuelle.
+    pub keyboard_layout: String,
+    pub keyboard_variant: String,
     /// `tiling` (mosaïque) ou `floating` (toutes les fenêtres flottantes).
     pub window_mode: WindowMode,
 }
@@ -566,6 +569,8 @@ impl Default for HyprlandCfg {
             terminal: "foot".into(),
             launcher: "fuzzel".into(),
             layout: "dwindle".into(),
+            keyboard_layout: "fr".into(),
+            keyboard_variant: String::new(),
             window_mode: WindowMode::default(),
         }
     }
@@ -585,6 +590,18 @@ impl Component for HyprlandCfg {
             if s.is_empty() || !safe(s) {
                 return Err(format!("{n}: vide ou caractère interdit"));
             }
+        }
+        let kb_ok = |s: &str| {
+            s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ','))
+        };
+        if self.keyboard_layout.is_empty()
+            || !kb_ok(&self.keyboard_layout)
+            || !kb_ok(&self.keyboard_variant)
+        {
+            return Err(
+                "keyboard_layout/keyboard_variant : lettres, chiffres, _ - , uniquement".into(),
+            );
         }
         for m in &self.monitors {
             if !safe(&m.name) || !safe(&m.mode) || !safe(&m.position) {

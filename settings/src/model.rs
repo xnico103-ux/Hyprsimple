@@ -303,6 +303,8 @@ impl Draft {
         put("hyprland.window_mode", h.window_mode.name().to_string());
         put("hyprland.terminal", h.terminal.clone());
         put("hyprland.launcher", h.launcher.clone());
+        put("hyprland.keyboard_layout", h.keyboard_layout.clone());
+        put("hyprland.keyboard_variant", h.keyboard_variant.clone());
         put("core.backups_kept", s(c.backups_kept));
         put("core.widgets", c.widgets.join(", "));
         Draft {
@@ -501,6 +503,8 @@ impl Draft {
             terminal: self.get("hyprland.terminal").trim().to_string(),
             launcher: self.get("hyprland.launcher").trim().to_string(),
             layout: self.get("hyprland.layout").to_string(),
+            keyboard_layout: self.get("hyprland.keyboard_layout").trim().to_string(),
+            keyboard_variant: self.get("hyprland.keyboard_variant").trim().to_string(),
             window_mode: protocols::config::WindowMode::from_name(self.get("hyprland.window_mode"))
                 .ok_or("window_mode: tiling ou floating")?,
         };

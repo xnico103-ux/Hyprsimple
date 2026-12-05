@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Hyprsimple
+Description=Écran de démarrage minimal : fond uni et indicateur discret
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/hyprsimple
+ScriptFile=/usr/share/plymouth/themes/hyprsimple/hyprsimple.script

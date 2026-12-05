@@ -692,6 +692,11 @@ export component HyprlandPage inherits VerticalLayout {
             text <=> Backend.form.hy-launcher;
             edited(t) => { Backend.edit("hyprland.launcher", t); }
         }
+        Field {
+            label: "Clavier (fr = AZERTY, us = QWERTY)";
+            text <=> Backend.form.hy-keyboard;
+            edited(t) => { Backend.edit("hyprland.keyboard_layout", t); }
+        }
     }
 }
 
