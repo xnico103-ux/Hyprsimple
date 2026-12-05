@@ -28,6 +28,7 @@ fn skin(t: &ThemeCfg) -> Skin {
         line: color(&t.border_inactive),
         radius: t.rounding.min(16) as f32,
         font: SharedString::from(t.font.as_str()),
+        font_mono: SharedString::from(t.font_mono.as_str()),
         frame_width: t.border_size.clamp(1, 4) as f32,
     }
 }

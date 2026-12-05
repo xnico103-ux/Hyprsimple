@@ -2,54 +2,87 @@ import { ScrollView } from "std-widgets.slint";
 export struct Row { title: string, detail: string, value: float, known: bool }
 export struct Skin {
     bg: color, surface: color, text: color, muted: color, accent: color,
-    warn: color, danger: color, line: color, radius: length, font: string, frame-width: length,
+    warn: color, danger: color, line: color, radius: length, font: string, font-mono: string,
+    frame-width: length,
 }
 
+// Même langage visuel que les réglages : trait d'accent, chiffres en chasse fixe, graduations.
 component Meter inherits Rectangle {
     in property <Row> data;
     in property <Skin> skin;
-    background: skin.surface;
-    border-radius: skin.radius;
-    height: 72px;
+    height: 60px;
     property <color> fill: data.value >= 90 ? skin.danger : data.value >= 75 ? skin.warn : skin.accent;
     VerticalLayout {
-        padding: 10px;
-        spacing: 6px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        spacing: 7px;
         HorizontalLayout {
-            Text { text: data.title; color: skin.text; font-size: 14px; font-weight: 600; horizontal-stretch: 1; }
-            Text { text: data.known ? Math.round(data.value) + " %" : "n/d"; color: data.known ? skin.text : skin.muted; font-size: 14px; }
+            Text { text: data.title; color: skin.text; font-size: 14px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+            Text {
+                text: data.known ? Math.round(data.value) + "%" : "n/d";
+                color: data.known ? root.fill : skin.muted;
+                font-family: skin.font-mono;
+                font-size: 20px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
         }
         Rectangle {
-            height: 8px;
-            border-radius: 4px;
-            background: skin.line;
+            height: 6px;
+            border-radius: 3px;
+            background: skin.text.with-alpha(0.09);
             Rectangle {
                 x: 0;
-                width: data.known ? parent.width * Math.min(data.value, 100) / 100 : 0;
+                width: data.known ? max(parent.height, parent.width * Math.min(data.value, 100) / 100) : 0;
                 height: parent.height;
-                border-radius: 4px;
+                border-radius: 3px;
                 background: root.fill;
                 animate width { duration: 250ms; easing: ease-out; }
             }
+            for q in [1, 2, 3]: Rectangle {
+                x: parent.width * q / 4 - 0.5px;
+                width: 1px;
+                background: skin.surface;
+            }
         }
-        Text { text: data.detail; color: skin.muted; font-size: 12px; overflow: elide; }
+        Text { text: data.detail; color: skin.muted; font-family: skin.font-mono; font-size: 11px; overflow: elide; }
     }
 }
 
-component Section inherits VerticalLayout {
+component Panel inherits Rectangle {
     in property <string> title;
     in property <[Row]> rows;
     in property <Skin> skin;
-    spacing: 6px;
-    if rows.length > 0: Text { text: root.title; color: skin.muted; font-size: 12px; font-weight: 700; }
-    for r in rows: Meter { data: r; skin: root.skin; }
+    background: skin.surface;
+    border-radius: skin.radius == 0px ? 0px : skin.radius + 4px;
+    border-width: 1px;
+    border-color: skin.text.with-alpha(0.10);
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 14px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Rectangle { width: 3px; height: 11px; border-radius: 2px; background: skin.accent; }
+            Text {
+                text: root.title;
+                color: skin.muted;
+                font-family: skin.font-mono;
+                font-size: 11px;
+                font-weight: 700;
+                letter-spacing: 1.4px;
+            }
+        }
+        for r in rows: Meter { data: r; skin: root.skin; }
+    }
 }
 
 export component Monitor inherits Window {
     title: "Hyprsimple — Moniteur système";
     min-width: 360px;
     preferred-width: 440px;
-    preferred-height: 620px;
+    preferred-height: 640px;
     in property <Skin> skin;
     in property <[Row]> cpu;
     in property <[Row]> memory;
@@ -65,12 +98,12 @@ export component Monitor inherits Window {
         ScrollView {
             VerticalLayout {
                 padding: 16px;
-                spacing: 14px;
+                spacing: 12px;
                 alignment: start;
-                Section { title: "PROCESSEUR"; rows: root.cpu; skin: root.skin; }
-                Section { title: "MÉMOIRE"; rows: root.memory; skin: root.skin; }
-                Section { title: "CARTE GRAPHIQUE"; rows: root.gpus; skin: root.skin; }
-                Section { title: "STOCKAGE"; rows: root.disks; skin: root.skin; }
+                if root.cpu.length > 0: Panel { title: "PROCESSEUR"; rows: root.cpu; skin: root.skin; }
+                if root.memory.length > 0: Panel { title: "MÉMOIRE"; rows: root.memory; skin: root.skin; }
+                if root.gpus.length > 0: Panel { title: "CARTE GRAPHIQUE"; rows: root.gpus; skin: root.skin; }
+                if root.disks.length > 0: Panel { title: "STOCKAGE"; rows: root.disks; skin: root.skin; }
             }
         }
     }

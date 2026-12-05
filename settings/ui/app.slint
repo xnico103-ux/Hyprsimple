@@ -1,39 +1,57 @@
 import { ScrollView, Palette } from "std-widgets.slint";
-import { Backend, Pal, Btn } from "common.slint";
+import { Backend, Pal, Btn, Tick, Banner } from "common.slint";
 import { WallpaperPage, ThemePage, BarPage, BindsPage, MonitorsPage, HyprlandPage, ProfilesPage, StatePage, BootPage, MonitorPage } from "pages.slint";
 
 export { Backend, Palette }
 
 component NavItem inherits Rectangle {
     in property <string> label;
+    in property <string> index;
     in property <bool> active;
     in property <bool> dirty;
     callback clicked();
-    height: 40px;
-    border-radius: 8px;
-    background: root.active ? Pal.accent : (ta.has-hover ? Pal.line : transparent);
+    height: 36px;
+    border-radius: Pal.radius == 0px ? 0px : min(Pal.radius, 8px);
+    background: root.active ? Pal.accent.with-alpha(0.14) : (ta.has-hover ? Pal.text.with-alpha(0.06) : transparent);
+    animate background { duration: 120ms; }
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+    if root.active: Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: 3px;
+        height: 18px;
+        border-radius: 2px;
+        background: Pal.accent;
+    }
     HorizontalLayout {
         padding-left: 14px;
         padding-right: 12px;
-        spacing: 8px;
+        spacing: 10px;
+        Text {
+            text: root.index;
+            vertical-alignment: center;
+            font-family: Pal.mono;
+            font-size: 11px;
+            color: root.active ? Pal.accent : Pal.muted;
+            width: 18px;
+        }
         Text {
             text: root.label;
             vertical-alignment: center;
             font-size: 14px;
-            font-weight: root.active ? 700 : 400;
-            color: root.active ? Pal.on-accent : Pal.text;
+            font-weight: root.active ? 700 : 500;
+            color: root.active ? Pal.text : Pal.text.mix(Pal.muted, 0.35);
             horizontal-stretch: 1;
         }
         if root.dirty: Rectangle {
-            width: 8px;
-            height: 8px;
+            width: 7px;
+            height: 7px;
             y: (parent.height - self.height) / 2;
             border-radius: 4px;
-            background: root.active ? Pal.on-accent : Pal.accent;
+            background: Pal.accent;
         }
     }
 }
@@ -46,11 +64,15 @@ export component App inherits Window {
     preferred-height: 700px;
     background: Pal.bg;
     default-font-size: 14px;
+    default-font-family: Pal.font;
 
     in-out property <int> page: 0;
     property <[string]> names: ["Fond d'écran", "Thème", "Barre", "Raccourcis", "Écrans", "Hyprland", "Profils", "État", "Démarrage", "Moniteur"];
     // Fichier de configuration édité par chaque page (-1 = aucun).
     property <[int]> comps: [0, 1, 2, 3, 3, 3, 4, -1, -1, -1];
+    // Rubriques de la navigation (un titre avant la première page de chaque groupe).
+    property <[string]> heads: ["APPARENCE", "", "", "SYSTÈME", "", "", "MAINTENANCE", "", "", ""];
+    property <[string]> groups: ["APPARENCE", "APPARENCE", "APPARENCE", "SYSTÈME", "SYSTÈME", "SYSTÈME", "MAINTENANCE", "MAINTENANCE", "MAINTENANCE", "MAINTENANCE"];
     property <int> comp: root.comps[root.page];
     property <bool> dirty-any: false;
 
@@ -63,33 +85,70 @@ export component App inherits Window {
 
     HorizontalLayout {
         Rectangle {
-            width: 210px;
+            width: 224px;
             background: Pal.sidebar;
+            Rectangle {
+                x: parent.width - 1px;
+                width: 1px;
+                background: Pal.hair;
+            }
             VerticalLayout {
-                padding: 14px;
-                spacing: 4px;
+                padding: 16px;
+                padding-top: 22px;
+                spacing: 2px;
                 alignment: start;
-                Text {
-                    text: "Hyprsimple";
-                    font-size: 19px;
-                    font-weight: 800;
-                    color: Pal.text;
+                HorizontalLayout {
+                    spacing: 9px;
+                    alignment: start;
+                    Tick { h: 20px; }
+                    HorizontalLayout {
+                        spacing: 0px;
+                        Text {
+                            text: "Hypr";
+                            font-size: 20px;
+                            font-weight: 800;
+                            letter-spacing: -0.3px;
+                            color: Pal.text;
+                        }
+                        Text {
+                            text: "simple";
+                            font-size: 20px;
+                            font-weight: 300;
+                            letter-spacing: -0.3px;
+                            color: Pal.accent;
+                        }
+                    }
                 }
                 Text {
-                    text: "Réglages du bureau";
-                    font-size: 12px;
+                    text: "RÉGLAGES DU BUREAU";
+                    font-family: Pal.mono;
+                    font-size: 10px;
+                    letter-spacing: 1.4px;
                     color: Pal.muted;
                 }
-                Rectangle { height: 12px; }
-                for n[i] in root.names: NavItem {
-                    label: n;
-                    active: root.page == i;
-                    dirty: root.comps[i] >= 0 && Backend.states[root.comps[i]].dirty;
-                    clicked => {
-                        root.page = i;
-                        if i == 7 { Backend.refresh-status(); }
-                        if i == 8 { Backend.boot-refresh(); }
-                        if i == 9 { Backend.monitor-refresh(); }
+                Rectangle { height: 14px; }
+                for n[i] in root.names: VerticalLayout {
+                    spacing: 2px;
+                    if root.heads[i] != "": Rectangle { height: 12px; }
+                    if root.heads[i] != "": Text {
+                        text: root.heads[i];
+                        font-family: Pal.mono;
+                        font-size: 10px;
+                        letter-spacing: 1.4px;
+                        color: Pal.muted;
+                    }
+                    if root.heads[i] != "": Rectangle { height: 4px; }
+                    NavItem {
+                        label: n;
+                        index: i < 9 ? "0" + (i + 1) : "" + (i + 1);
+                        active: root.page == i;
+                        dirty: root.comps[i] >= 0 && Backend.states[root.comps[i]].dirty;
+                        clicked => {
+                            root.page = i;
+                            if i == 7 { Backend.refresh-status(); }
+                            if i == 8 { Backend.boot-refresh(); }
+                            if i == 9 { Backend.monitor-refresh(); }
+                        }
                     }
                 }
             }
@@ -99,69 +158,53 @@ export component App inherits Window {
             spacing: 14px;
             HorizontalLayout {
                 spacing: 10px;
-                Text {
-                    text: root.names[root.page];
-                    font-size: 24px;
-                    font-weight: 800;
-                    color: Pal.text;
-                    vertical-alignment: center;
+                VerticalLayout {
                     horizontal-stretch: 1;
+                    spacing: 2px;
+                    alignment: center;
+                    Text {
+                        text: root.groups[root.page];
+                        font-family: Pal.mono;
+                        font-size: 10px;
+                        letter-spacing: 1.4px;
+                        color: Pal.accent;
+                    }
+                    Text {
+                        text: root.names[root.page];
+                        font-size: 26px;
+                        font-weight: 800;
+                        letter-spacing: -0.4px;
+                        color: Pal.text;
+                    }
                 }
                 if root.comp >= 0 && Backend.states[root.comp].dirty: Text {
                     text: "● non appliqué";
+                    font-size: 12px;
                     color: Pal.accent;
                     vertical-alignment: center;
                 }
                 if root.comp >= 0: Btn {
+                    y: (parent.height - self.height) / 2;
                     text: "Annuler";
                     enabled: Backend.states[root.comp].dirty;
                     clicked => { Backend.revert(root.comp); }
                 }
                 if root.comp >= 0: Btn {
+                    y: (parent.height - self.height) / 2;
                     text: "Appliquer";
                     primary: true;
                     enabled: Backend.states[root.comp].can-apply;
                     clicked => { Backend.apply(root.comp); }
                 }
             }
-            if Backend.warning != "": Rectangle {
-                background: Pal.error.with-alpha(0.15);
-                border-radius: 8px;
-                height: warn.preferred-height + 20px;
-                warn := Text {
-                    x: 12px;
-                    width: parent.width - 24px;
-                    text: Backend.warning;
-                    color: Pal.error;
-                    wrap: word-wrap;
-                    vertical-alignment: center;
-                }
+            if Backend.warning != "": Banner { text: Backend.warning; tone: Pal.warn; }
+            if root.comp >= 0 && Backend.states[root.comp].error != "": Banner {
+                text: "⚠ " + Backend.states[root.comp].error;
+                tone: Pal.error;
             }
-            if root.comp >= 0 && Backend.states[root.comp].error != "": Rectangle {
-                background: Pal.error.with-alpha(0.15);
-                border-radius: 8px;
-                height: err.preferred-height + 20px;
-                err := Text {
-                    x: 12px;
-                    width: parent.width - 24px;
-                    text: "⚠ " + Backend.states[root.comp].error;
-                    color: Pal.error;
-                    wrap: word-wrap;
-                    vertical-alignment: center;
-                }
-            }
-            if Backend.toast != "": Rectangle {
-                background: (Backend.toast-ok ? Pal.ok : Pal.error).with-alpha(0.15);
-                border-radius: 8px;
-                height: tst.preferred-height + 20px;
-                tst := Text {
-                    x: 12px;
-                    width: parent.width - 24px;
-                    text: Backend.toast;
-                    color: Backend.toast-ok ? Pal.ok : Pal.error;
-                    wrap: word-wrap;
-                    vertical-alignment: center;
-                }
+            if Backend.toast != "": Banner {
+                text: Backend.toast;
+                tone: Backend.toast-ok ? Pal.ok : Pal.error;
             }
             ScrollView {
                 vertical-stretch: 1;

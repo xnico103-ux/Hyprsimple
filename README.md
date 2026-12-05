@@ -128,3 +128,13 @@ Hyprland (`hyprctl setcursor`), à Xwayland, à l'environnement systemd/D-Bus (`
 Le moniteur lit la charge du moteur de rendu par le compteur PMU i915 (la source de KDE), qui
 demande le droit perf : `sudo setcap cap_perfmon=+ep $(which hyprsimple-monitor)` ou
 `sysctl kernel.perf_event_paranoid=0`. Sans lui, seule la fréquence du GPU est affichée.
+
+## Direction artistique
+
+Un seul langage visuel pour les réglages, le moniteur et la barre :
+
+- **Le trait** : un petit repère vertical d'accent marque la page active, les titres de cartes, les alertes et l'espace de travail actif.
+- **Relief par teintes** : fond, surface et surface relevée (pas d'ombres) ; filets à 10 % d'opacité.
+- **Typographie** : police du thème pour le texte, chasse fixe du thème pour les chiffres, index et libellés de rubrique.
+- **Jauges** : piste fine à graduations 25/50/75 %, couleur d'accent, puis d'alerte (75 %) et de danger (90 %) tirées du thème.
+- Tout vient du thème actif (couleurs, polices, arrondi) : clair, sombre, angles droits ou arrondis.

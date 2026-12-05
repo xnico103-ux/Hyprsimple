@@ -239,6 +239,9 @@ fn skin_from(t: &protocols::config::ThemeCfg) -> Skin {
         } else {
             Color::from_rgb_u8(0x1f, 0x7a, 0x3a)
         },
+        warn: opaque(&t.warn),
+        font: t.font.as_str().into(),
+        font_mono: t.font_mono.as_str().into(),
         frame: opaque(&t.accent),
         frame_width: t.border_size.clamp(1, 4) as f32,
         radius: t.rounding.min(16) as f32,

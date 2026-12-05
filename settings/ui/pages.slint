@@ -894,31 +894,43 @@ export component BootPage inherits VerticalLayout {
 
 component Meter inherits Rectangle {
     in property <MeterRow> data;
-    height: 66px;
-    background: Pal.bg;
-    border-radius: Pal.radius;
-    property <color> fill: data.value >= 90 ? Pal.error : data.value >= 75 ? #f9a825 : Pal.accent;
+    height: 62px;
+    property <color> fill: data.value >= 90 ? Pal.error : data.value >= 75 ? Pal.warn : Pal.accent;
     VerticalLayout {
-        padding: 10px;
-        spacing: 6px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        spacing: 7px;
         HorizontalLayout {
-            Text { text: data.title; color: Pal.text; font-weight: 600; horizontal-stretch: 1; }
-            Text { text: data.known ? Math.round(data.value) + " %" : "n/d"; color: data.known ? Pal.text : Pal.muted; }
+            Text { text: data.title; color: Pal.text; font-size: 14px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+            Text {
+                text: data.known ? Math.round(data.value) + "%" : "n/d";
+                color: data.known ? root.fill : Pal.muted;
+                font-family: Pal.mono;
+                font-size: 20px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
         }
         Rectangle {
-            height: 8px;
-            border-radius: 4px;
-            background: Pal.line;
+            height: 6px;
+            border-radius: 3px;
+            background: Pal.text.with-alpha(0.09);
             Rectangle {
                 x: 0;
-                width: data.known ? parent.width * Math.min(data.value, 100) / 100 : 0;
+                width: data.known ? max(parent.height, parent.width * Math.min(data.value, 100) / 100) : 0;
                 height: parent.height;
-                border-radius: 4px;
+                border-radius: 3px;
                 background: root.fill;
                 animate width { duration: 250ms; easing: ease-out; }
             }
+            // Graduations 25 / 50 / 75 % : repères de lecture, comme sur un instrument.
+            for q in [1, 2, 3]: Rectangle {
+                x: parent.width * q / 4 - 0.5px;
+                width: 1px;
+                background: Pal.surface;
+            }
         }
-        Text { text: data.detail; color: Pal.muted; font-size: 12px; overflow: elide; }
+        Text { text: data.detail; color: Pal.muted; font-family: Pal.mono; font-size: 11px; overflow: elide; }
     }
 }
 

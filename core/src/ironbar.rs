@@ -72,16 +72,22 @@ pub fn css(t: &ThemeCfg) -> String {
         "/* Généré par Hyprsimple : ne pas modifier. */\n\
 * {{ font-family: \"{font}\"; border: none; box-shadow: none; }}\n\
 #bar {{ background-color: rgba({r}, {g}, {b}, {op:.2}); color: {fg}; border-radius: {rad}px; }}\n\
-#bar .label {{ font-family: \"{mono}\"; color: {fg}; }}\n\
+#bar .label {{ font-family: \"{mono}\"; font-size: 12px; letter-spacing: 0.3px; color: {fg}; }}\n\
+#bar .label.urgent {{ color: {danger}; }}\n\
+#bar .label.muted {{ color: {muted}; }}\n\
 .workspaces .item {{ color: {muted}; padding: 0 8px; border-radius: {rad}px; }}\n\
 .workspaces .item.focused {{ color: {accent}; }}\n",
         font = t.font,
         mono = t.font_mono,
         op = t.opacity,
+        danger = &t.danger[..7],
     );
     // Forme des widgets et de l'espace de travail actif.
     o.push_str(&match t.widget_style {
-        WidgetStyle::Plain => String::new(),
+        // Style par défaut : le même trait d'accent que les fenêtres, sous l'espace actif.
+        WidgetStyle::Plain => format!(
+            ".workspaces .item.focused {{ border-bottom: 2px solid {accent}; }}\n"
+        ),
         WidgetStyle::Pill => format!(
             "#bar .label {{ background-color: {surface}; border-radius: 999px; padding: 2px 12px; margin: 4px 3px; }}\n\
 .workspaces .item.focused {{ background-color: {accent}; color: {bg}; }}\n",
@@ -167,7 +173,7 @@ mod tests {
         let s = css(&t);
         let (a, b) = (
             s.find("#hs-clock { color: #ff7a1a; }"),
-            s.find("letter-spacing"),
+            s.find("#bar { letter-spacing: 1px; }"),
         );
         assert!(a.is_some() && b.is_some() && a < b);
         assert!(!css(&ThemeCfg::default()).contains("extra_css"));
