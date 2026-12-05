@@ -40,6 +40,7 @@ export struct Skin {
 export struct PageState { error: string, dirty: bool, can-apply: bool }
 export struct BootTheme { id: string, name: string, description: string, module: string, bg: color, has-preview: bool, preview: image, active: bool }
 export struct SessionRow { name: string, comment: string, exec: string, kind: string }
+export struct MeterRow { title: string, detail: string, value: float, known: bool }
 export struct StatusRow { label: string, value: string }
 
 /// Pont avec le Rust : l'interface ne contient aucune logique métier.
@@ -86,6 +87,11 @@ export global Backend {
     in property <[SessionRow]> sessions;
     in property <string> boot-note;
     callback boot-refresh();
+    in property <[MeterRow]> mon-cpu;
+    in property <[MeterRow]> mon-mem;
+    in property <[MeterRow]> mon-gpus;
+    in property <[MeterRow]> mon-disks;
+    callback monitor-refresh();
     callback boot-set(string);
 }
 

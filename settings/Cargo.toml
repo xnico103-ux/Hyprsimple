@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 protocols = { path = "../protocols" }
+hyprsimple-monitor = { path = "../widgets/monitor" }
 serde_json.workspace = true
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit-wayland", "renderer-software", "software-renderer-systemfonts"] }
 

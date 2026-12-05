@@ -335,6 +335,78 @@ fn push_all(b: &Backend, st: &State) {
     push_themes(b, st);
 }
 
+fn meter(title: &str, detail: String, value: f32, known: bool) -> MeterRow {
+    MeterRow {
+        title: ss(title),
+        detail: ss(&detail),
+        value,
+        known,
+    }
+}
+
+fn push_monitor(b: &Backend, prev: &mut Option<(u64, u64)>) {
+    use hyprsimple_monitor::probe as p;
+    let rows = |v: Vec<MeterRow>| ModelRc::new(VecModel::from(v));
+    let now = std::fs::read_to_string("/proc/stat")
+        .ok()
+        .and_then(|s| p::parse_cpu(&s));
+    let pct = (*prev).zip(now).map(|(a, c)| p::cpu_percent(a, c));
+    *prev = now;
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    b.set_mon_cpu(rows(vec![meter(
+        "Utilisation",
+        format!("{threads} threads"),
+        pct.unwrap_or(0) as f32,
+        pct.is_some(),
+    )]));
+    let mem = std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|s| p::parse_mem(&s));
+    b.set_mon_mem(rows(
+        mem.map(|(used, total)| {
+            meter(
+                "RAM",
+                format!("{} / {}", p::human(used * 1024), p::human(total * 1024)),
+                (used * 100 / total.max(1)) as f32,
+                true,
+            )
+        })
+        .into_iter()
+        .collect(),
+    ));
+    b.set_mon_gpus(rows(
+        p::gpus()
+            .into_iter()
+            .map(|g| {
+                let detail = match (g.vram, g.usage) {
+                    (Some((u, t)), _) => format!("VRAM {} / {}", p::human(u), p::human(t)),
+                    (None, None) => "charge non exposée par le pilote".into(),
+                    _ => String::new(),
+                };
+                meter(
+                    &g.name,
+                    detail,
+                    g.usage.unwrap_or(0) as f32,
+                    g.usage.is_some(),
+                )
+            })
+            .collect(),
+    ));
+    b.set_mon_disks(rows(
+        p::disks()
+            .into_iter()
+            .map(|d| {
+                meter(
+                    &d.mount,
+                    format!("{} / {}", p::human(d.used), p::human(d.total)),
+                    (d.used * 100 / d.total.max(1)) as f32,
+                    true,
+                )
+            })
+            .collect(),
+    ));
+}
+
 fn push_boot(b: &Backend) {
     use crate::boot;
     let conf = std::fs::read_to_string(boot::PLYMOUTH_CONF).unwrap_or_default();
@@ -360,13 +432,10 @@ fn push_boot(b: &Backend) {
         })
         .collect();
     b.set_boot_themes(ModelRc::new(VecModel::from(rows)));
-    let sessions: Vec<SessionRow> = boot::list_sessions(&[
-        (
-            std::path::Path::new("/usr/share/wayland-sessions"),
-            "Wayland",
-        ),
-        (std::path::Path::new("/usr/share/xsessions"), "X11"),
-    ])
+    let sessions: Vec<SessionRow> = boot::list_sessions(&[(
+        std::path::Path::new("/usr/share/wayland-sessions"),
+        "Wayland",
+    )])
     .into_iter()
     .map(|s| SessionRow {
         name: ss(&s.name),
@@ -475,7 +544,7 @@ pub fn parse_args(args: &[String]) -> Args {
             _ => {}
         }
     }
-    a.page = a.page.clamp(0, 8);
+    a.page = a.page.clamp(0, 9);
     a
 }
 
@@ -808,6 +877,13 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
         push_themes(&b, &st);
     });
 
+    let w = ui.as_weak();
+    let prev_cpu = Rc::new(RefCell::new(None));
+    b.on_monitor_refresh(move || {
+        if let Some(ui) = w.upgrade() {
+            push_monitor(&ui.global::<Backend>(), &mut prev_cpu.borrow_mut());
+        }
+    });
     let w = ui.as_weak();
     b.on_boot_refresh(move || {
         if let Some(ui) = w.upgrade() {

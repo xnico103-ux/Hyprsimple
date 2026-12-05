@@ -1,6 +1,6 @@
 //! Moniteur système de Hyprsimple : CPU, mémoire, GPU, stockage. Fenêtre Slint habillée par le
 //! thème ; elle ne mesure que lorsqu'elle est ouverte (une mesure par seconde).
-mod probe;
+use hyprsimple_monitor::probe;
 
 use protocols::config::{Component, ThemeCfg};
 use slint::{Color, ModelRc, SharedString, Timer, TimerMode, VecModel};

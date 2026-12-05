@@ -1680,6 +1680,7 @@ dependencies = [
 name = "hyprsimple-settings"
 version = "0.1.0"
 dependencies = [
+ "hyprsimple-monitor",
  "protocols",
  "serde_json",
  "slint",
