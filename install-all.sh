@@ -245,7 +245,7 @@ if [ "$PLYMOUTH" = 1 ]; then
         *) warn "Distribution non reconnue : installe Plymouth toi-même." ;;
     esac
     run $SUDO install -d /usr/share/plymouth/themes/hyprsimple
-    run $SUDO install -m644 "$SRC"/plymouth/hyprsimple/hyprsimple.plymouth "$SRC"/plymouth/hyprsimple/hyprsimple.script /usr/share/plymouth/themes/hyprsimple/
+    run $SUDO install -m644 "$SRC"/plymouth/hyprsimple/hyprsimple.plymouth "$SRC"/plymouth/hyprsimple/hyprsimple.script "$SRC"/plymouth/hyprsimple/preview.png /usr/share/plymouth/themes/hyprsimple/
     run $SUDO plymouth-set-default-theme hyprsimple
     warn "Le thème est installé mais PAS activé au démarrage : je ne modifie ni ton chargeur de démarrage ni ton initramfs."
     warn "Étapes manuelles (une erreur ici peut empêcher le démarrage : garde un live USB sous la main) :"

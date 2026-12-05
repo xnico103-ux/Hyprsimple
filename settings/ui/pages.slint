@@ -800,3 +800,59 @@ export component StatePage inherits VerticalLayout {
         }
     }
 }
+
+export component BootPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
+        title: "Écran de démarrage (Plymouth)";
+        if Backend.boot-themes.length == 0: Text {
+            text: "Plymouth n'est pas installé (ou aucun thème). Lance ./install-all.sh --plymouth.";
+            color: Pal.muted;
+            wrap: word-wrap;
+        }
+        for t in Backend.boot-themes: HorizontalLayout {
+            spacing: 12px;
+            Rectangle {
+                width: 120px;
+                height: 68px;
+                border-radius: Pal.radius;
+                background: t.bg;
+                border-width: 1px;
+                border-color: Pal.line;
+                clip: true;
+                if t.has-preview: Image { source: t.preview; width: parent.width; height: parent.height; image-fit: contain; }
+                if !t.has-preview: Text {
+                    text: t.name;
+                    color: Pal.muted;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text { text: t.name + (t.active ? "  ● actif" : ""); color: Pal.text; font-weight: 700; }
+                Text { text: t.description != "" ? t.description : "module " + t.module; color: Pal.muted; font-size: 12px; wrap: word-wrap; }
+            }
+            Btn {
+                text: t.active ? "Choisi" : "Choisir";
+                enabled: !t.active;
+                y: (parent.height - self.height) / 2;
+                clicked => { Backend.boot-set(t.id); }
+            }
+        }
+        Hint { text: "L'aperçu est le fond et le logo du thème. Pour le voir pour de vrai, passe sur un terminal texte (Ctrl + Alt + F3) puis : sudo plymouthd; sudo plymouth --show-splash; sleep 6; sudo plymouth quit"; }
+        if Backend.boot-note != "": Text { text: Backend.boot-note; color: Pal.text; wrap: word-wrap; }
+    }
+    Card {
+        title: "Sessions proposées à la connexion";
+        for s in Backend.sessions: VerticalLayout {
+            spacing: 2px;
+            Text { text: s.name + "   (" + s.kind + ")"; color: Pal.text; font-weight: 700; }
+            Text { text: s.comment != "" ? s.comment + " — " + s.exec : s.exec; color: Pal.muted; font-size: 12px; wrap: word-wrap; }
+        }
+        Hint { text: "Le gestionnaire de connexion (SDDM, GDM, greetd…) propose lui-même cette liste : choisis la session sur son écran. Pour en retirer une, désinstalle son paquet ou masque son fichier .desktop (NoDisplay=true) avec les droits administrateur."; }
+    }
+}

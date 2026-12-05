@@ -335,6 +335,49 @@ fn push_all(b: &Backend, st: &State) {
     push_themes(b, st);
 }
 
+fn push_boot(b: &Backend) {
+    use crate::boot;
+    let conf = std::fs::read_to_string(boot::PLYMOUTH_CONF).unwrap_or_default();
+    let current = boot::current_theme(&conf).unwrap_or_default();
+    let rows: Vec<BootTheme> = boot::list_plymouth(std::path::Path::new(boot::PLYMOUTH_DIR))
+        .into_iter()
+        .map(|t| {
+            let (r, g, bl) = t.background.unwrap_or((24, 24, 32));
+            let preview = t
+                .preview
+                .as_deref()
+                .and_then(|p| slint::Image::load_from_path(p).ok());
+            BootTheme {
+                active: t.id == current,
+                id: ss(&t.id),
+                name: ss(&t.name),
+                description: ss(&t.description),
+                module: ss(&t.module),
+                bg: Color::from_rgb_u8(r, g, bl),
+                has_preview: preview.is_some(),
+                preview: preview.unwrap_or_default(),
+            }
+        })
+        .collect();
+    b.set_boot_themes(ModelRc::new(VecModel::from(rows)));
+    let sessions: Vec<SessionRow> = boot::list_sessions(&[
+        (
+            std::path::Path::new("/usr/share/wayland-sessions"),
+            "Wayland",
+        ),
+        (std::path::Path::new("/usr/share/xsessions"), "X11"),
+    ])
+    .into_iter()
+    .map(|s| SessionRow {
+        name: ss(&s.name),
+        comment: ss(&s.comment),
+        exec: ss(&s.exec),
+        kind: ss(s.kind),
+    })
+    .collect();
+    b.set_sessions(ModelRc::new(VecModel::from(sessions)));
+}
+
 fn toast(b: &Backend, ok: bool, msg: &str) {
     b.set_toast_ok(ok);
     b.set_toast(ss(msg));
@@ -432,7 +475,7 @@ pub fn parse_args(args: &[String]) -> Args {
             _ => {}
         }
     }
-    a.page = a.page.clamp(0, 7);
+    a.page = a.page.clamp(0, 8);
     a
 }
 
@@ -463,6 +506,7 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
         b.set_warning(ss(&loaded.warnings.join("\n")));
         push_all(&b, &state.borrow());
         refresh_status(&b, &state.borrow());
+        push_boot(&b);
     }
     ui.set_page(args.page);
     match args.scheme.as_deref() {
@@ -762,6 +806,27 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
             Err(e) => toast(&b, false, &e),
         }
         push_themes(&b, &st);
+    });
+
+    let w = ui.as_weak();
+    b.on_boot_refresh(move || {
+        if let Some(ui) = w.upgrade() {
+            push_boot(&ui.global::<Backend>());
+        }
+    });
+    let w = ui.as_weak();
+    b.on_boot_set(move |id| {
+        let Some(ui) = w.upgrade() else { return };
+        let b = ui.global::<Backend>();
+        match crate::boot::set_plymouth(&id) {
+            Ok(()) => {
+                b.set_boot_note(ss(
+                    "Thème choisi. Pour qu'il serve au démarrage : « plymouth » dans les HOOKS de mkinitcpio, « quiet splash » dans la ligne du noyau, puis sudo mkinitcpio -P (Fedora : sudo dracut -f).",
+                ));
+                push_boot(&b);
+            }
+            Err(e) => toast(&b, false, &e),
+        }
     });
 
     let (w, s) = (ui.as_weak(), state);

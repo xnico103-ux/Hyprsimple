@@ -1,6 +1,6 @@
 import { ScrollView, Palette } from "std-widgets.slint";
 import { Backend, Pal, Btn } from "common.slint";
-import { WallpaperPage, ThemePage, BarPage, BindsPage, MonitorsPage, HyprlandPage, ProfilesPage, StatePage } from "pages.slint";
+import { WallpaperPage, ThemePage, BarPage, BindsPage, MonitorsPage, HyprlandPage, ProfilesPage, StatePage, BootPage } from "pages.slint";
 
 export { Backend, Palette }
 
@@ -48,9 +48,9 @@ export component App inherits Window {
     default-font-size: 14px;
 
     in-out property <int> page: 0;
-    property <[string]> names: ["Fond d'écran", "Thème", "Barre", "Raccourcis", "Écrans", "Hyprland", "Profils", "État"];
+    property <[string]> names: ["Fond d'écran", "Thème", "Barre", "Raccourcis", "Écrans", "Hyprland", "Profils", "État", "Démarrage"];
     // Fichier de configuration édité par chaque page (-1 = aucun).
-    property <[int]> comps: [0, 1, 2, 3, 3, 3, 4, -1];
+    property <[int]> comps: [0, 1, 2, 3, 3, 3, 4, -1, -1];
     property <int> comp: root.comps[root.page];
     property <bool> dirty-any: false;
 
@@ -81,6 +81,7 @@ export component App inherits Window {
                     clicked => {
                         root.page = i;
                         if i == 7 { Backend.refresh-status(); }
+                        if i == 8 { Backend.boot-refresh(); }
                     }
                 }
             }
@@ -168,6 +169,7 @@ export component App inherits Window {
                     if root.page == 5: HyprlandPage { }
                     if root.page == 6: ProfilesPage { }
                     if root.page == 7: StatePage { }
+                    if root.page == 8: BootPage { }
                 }
             }
         }

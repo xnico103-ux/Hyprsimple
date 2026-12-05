@@ -38,6 +38,8 @@ export struct Skin {
     frame: color, frame-width: length, radius: length,
 }
 export struct PageState { error: string, dirty: bool, can-apply: bool }
+export struct BootTheme { id: string, name: string, description: string, module: string, bg: color, has-preview: bool, preview: image, active: bool }
+export struct SessionRow { name: string, comment: string, exec: string, kind: string }
 export struct StatusRow { label: string, value: string }
 
 /// Pont avec le Rust : l'interface ne contient aucune logique métier.
@@ -80,6 +82,11 @@ export global Backend {
     callback profile-duplicate(string);
     callback profile-activate(string);
     callback refresh-status();
+    in property <[BootTheme]> boot-themes;
+    in property <[SessionRow]> sessions;
+    in property <string> boot-note;
+    callback boot-refresh();
+    callback boot-set(string);
 }
 
 /// Couleurs dérivées de la palette système : clair/sombre automatique.
