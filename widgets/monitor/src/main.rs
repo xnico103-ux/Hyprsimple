@@ -107,11 +107,7 @@ fn main() {
             probe::gpus()
                 .into_iter()
                 .map(|g| {
-                    let detail = match g.vram {
-                        Some((u, t)) => format!("VRAM {} / {}", probe::human(u), probe::human(t)),
-                        None if g.usage.is_none() => "charge non exposée par le pilote".into(),
-                        None => String::new(),
-                    };
+                    let detail = g.detail();
                     row(
                         &g.name,
                         detail,

@@ -1,5 +1,5 @@
 import { LineEdit, ComboBox, Slider, ListView } from "std-widgets.slint";
-import { Backend, Pal, Card, Field, Choice, Toggle, Btn, ThemeRow, MeterRow } from "common.slint";
+import { Backend, CursorRow, Pal, Card, Field, Choice, Toggle, Btn, ThemeRow, MeterRow } from "common.slint";
 
 component Hint inherits Text {
     color: Pal.muted;
@@ -669,6 +669,41 @@ export component HyprlandPage inherits VerticalLayout {
         }
     }
     Card {
+        title: "Curseur de la souris";
+        for t in Backend.cursor-themes: HorizontalLayout {
+            spacing: 12px;
+            Rectangle {
+                width: 48px;
+                height: 48px;
+                border-radius: Pal.radius;
+                background: Pal.surface;
+                border-width: 1px;
+                border-color: t.active ? Pal.accent : Pal.line;
+                if t.has-preview: Image { source: t.preview; width: parent.width - 8px; height: parent.height - 8px; x: 4px; y: 4px; image-fit: contain; }
+                if !t.has-preview: Text { text: "⌖"; color: Pal.muted; horizontal-alignment: center; vertical-alignment: center; }
+            }
+            Text {
+                text: t.name + (t.active ? "  ● actif" : "");
+                color: Pal.text;
+                font-weight: t.active ? 700 : 400;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Btn {
+                text: t.active ? "Choisi" : "Choisir";
+                enabled: !t.active;
+                y: (parent.height - self.height) / 2;
+                clicked => { Backend.edit("hyprland.cursor_theme", t.id); }
+            }
+        }
+        Field {
+            label: "Taille (8 à 128, 24 par défaut)";
+            text <=> Backend.form.hy-cursor-size;
+            edited(t) => { Backend.edit("hyprland.cursor_size", t); }
+        }
+        Hint { text: "Appliqué tout de suite à Hyprland, à Xwayland et aux applications GTK ; les programmes déjà ouverts peuvent garder l'ancien curseur jusqu'à leur redémarrage. Thèmes lus dans ~/.local/share/icons, ~/.icons et /usr/share/icons."; }
+    }
+    Card {
         title: "Fenêtres et programmes";
         Toggle {
             text: "Fenêtres flottantes (comme Windows), au lieu de la mosaïque";
@@ -676,11 +711,11 @@ export component HyprlandPage inherits VerticalLayout {
             flipped(c) => { Backend.edit("hyprland.window_mode", c ? "floating" : "tiling"); }
         }
         Toggle {
-            text: "Barre de titre sur les fenêtres flottantes (plugin hyprbars)";
+            text: "Barre de titre (plugin hyprbars) : fermer, agrandir, double-clic";
             checked <=> Backend.form.hy-titlebars;
             flipped(c) => { Backend.edit("hyprland.titlebars", c ? "true" : "false"); }
         }
-        Hint { text: "S'applique aussi aux fenêtres déjà ouvertes. Raccourci : Super + T bascule à tout moment. Avec la barre, le module « launcher » sert de barre des tâches."; }
+        Hint { text: "Ce réglage est le mode par défaut. Chaque fenêtre peut ensuite être basculée à la main sans conflit. " + Backend.form.hy-shortcuts + ". Les touches se changent dans la page Raccourcis."; }
         Choice {
             label: "Disposition";
             options: Backend.layouts;

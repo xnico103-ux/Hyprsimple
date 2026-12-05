@@ -206,7 +206,8 @@ impl Engine {
         let core = CoreCfg::load_from(&self.paths.root).unwrap_or_default();
         let dir = self.dir_for(c, &core.profile);
         let target = dir.join(format!("{}.toml", c.file()));
-        let before = self.load().hyprland.window_mode;
+        let before_cfg = self.load().hyprland;
+        let before = before_cfg.window_mode;
         store::apply(
             &target,
             text,
@@ -218,7 +219,14 @@ impl Engine {
         // Les règles de fenêtre ne concernent que les nouvelles fenêtres : on convertit aussi
         // celles qui sont déjà ouvertes quand le mode change.
         if c == Comp::Hyprland {
-            let after = self.load().hyprland.window_mode;
+            let now = self.load().hyprland;
+            // Le curseur se change à chaud : `hyprland.start` ne repasse pas au rechargement.
+            if (now.cursor_theme.as_str(), now.cursor_size)
+                != (before_cfg.cursor_theme.as_str(), before_cfg.cursor_size)
+            {
+                crate::cursor::apply_now(&now.cursor_theme, now.cursor_size);
+            }
+            let after = now.window_mode;
             if after != before {
                 if let Some(d) = &self.hypr_dir {
                     hypr::set_windows_floating(d, after == protocols::config::WindowMode::Floating);

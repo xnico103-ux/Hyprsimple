@@ -537,6 +537,9 @@ pub struct HyprlandCfg {
     /// Barre de titre (fermer / agrandir-restaurer) sur les fenêtres en mode flottant,
     /// via le plugin hyprbars s'il est installé (`install-all.sh --titlebars`).
     pub titlebars: bool,
+    /// Thème de curseur (nom du dossier d'icônes) ; vide = ne rien imposer, thème du système.
+    pub cursor_theme: String,
+    pub cursor_size: u32,
 }
 impl Default for HyprlandCfg {
     fn default() -> Self {
@@ -577,6 +580,8 @@ impl Default for HyprlandCfg {
             keyboard_variant: String::new(),
             window_mode: WindowMode::default(),
             titlebars: true,
+            cursor_theme: String::new(),
+            cursor_size: 24,
         }
     }
 }
@@ -607,6 +612,17 @@ impl Component for HyprlandCfg {
             return Err(
                 "keyboard_layout/keyboard_variant : lettres, chiffres, _ - , uniquement".into(),
             );
+        }
+        // Le nom finit dans une commande shell : uniquement des caractères de nom de dossier d'icônes.
+        if !self
+            .cursor_theme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        {
+            return Err("cursor_theme : lettres, chiffres, _ - . uniquement".into());
+        }
+        if !(8..=128).contains(&self.cursor_size) {
+            return Err("cursor_size doit être entre 8 et 128".into());
         }
         for m in &self.monitors {
             if !safe(&m.name) || !safe(&m.mode) || !safe(&m.position) {

@@ -11,7 +11,7 @@ export struct Form {
     th-lock-layout: string, th-lock-size: string, th-lock-date: bool,
     bar-enabled: bool, bar-position: string, bar-height: string,
     bar-left: string, bar-center: string, bar-right: string,
-    hy-anim: bool, hy-speed: string, hy-layout: string, hy-floating: bool, hy-titlebars: bool, hy-terminal: string, hy-launcher: string, hy-keyboard: string,
+    hy-anim: bool, hy-speed: string, hy-layout: string, hy-floating: bool, hy-titlebars: bool, hy-terminal: string, hy-launcher: string, hy-keyboard: string, hy-shortcuts: string, hy-cursor-size: string,
     co-backups: string, co-widgets: string,
 }
 export struct BindRow { mods: string, key: string, action: string, arg: string }
@@ -39,6 +39,7 @@ export struct Skin {
 }
 export struct PageState { error: string, dirty: bool, can-apply: bool }
 export struct BootTheme { id: string, name: string, description: string, module: string, bg: color, has-preview: bool, preview: image, active: bool }
+export struct CursorRow { id: string, name: string, has-preview: bool, preview: image, active: bool }
 export struct SessionRow { name: string, comment: string, exec: string, kind: string }
 export struct MeterRow { title: string, detail: string, value: float, known: bool }
 export struct StatusRow { label: string, value: string }
@@ -85,6 +86,7 @@ export global Backend {
     callback refresh-status();
     in property <[BootTheme]> boot-themes;
     in property <[SessionRow]> sessions;
+    in property <[CursorRow]> cursor-themes;
     in property <string> boot-note;
     callback boot-refresh();
     in property <[MeterRow]> mon-cpu;

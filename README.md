@@ -29,7 +29,7 @@ Le script n'active **pas** Plymouth au démarrage : il affiche les étapes manue
 reconstruction de l'initramfs). Le clavier est en AZERTY (`fr`) par défaut ; change-le dans les réglages ou avec
 `keyboard_layout` dans `hyprland.toml`. `foot` (terminal) et `fuzzel` (lanceur) sont installés par défaut.
 
-**Moniteur système** : page « Moniteur » des réglages, ou fenêtre seule avec Super + Échap (`hyprsimple-monitor`) ouvre CPU, mémoire, GPU (AMD via sysfs, NVIDIA via `nvidia-smi` ; Intel n'expose pas de charge) et stockage, avec le thème actif.
+**Moniteur système** : page « Moniteur » des réglages, ou fenêtre seule avec Super + Échap (`hyprsimple-monitor`) ouvre CPU, mémoire, GPU (AMD via sysfs, NVIDIA via `nvidia-smi`, Intel via le compteur PMU i915 et la fréquence) et stockage, avec le thème actif.
 
 **Fenêtres flottantes** : Super + clic gauche déplace, Super + clic droit redimensionne, et le bord d'une fenêtre
 flottante se saisit pour la redimensionner. Pour une barre de titre (fermer, agrandir/restaurer, double-clic),
@@ -115,3 +115,16 @@ l'image décodée est libérée après l'envoi à la texture), 0 % CPU image fix
 façon Windows ; le module Ironbar `launcher` fait office de barre des tâches). Réglable dans
 l'interface (Hyprland → Fenêtres et programmes), par `hyprsimple-core windows tiling|floating|toggle`,
 ou avec `Super + T`. Les fenêtres déjà ouvertes sont converties aussi (au mieux).
+
+## Curseur de la souris
+
+Page « Hyprland » des réglages : liste des thèmes de curseur installés (`~/.local/share/icons`,
+`~/.icons`, `/usr/share/icons`) avec aperçu, et taille. Le choix est appliqué tout de suite à
+Hyprland (`hyprctl setcursor`), à Xwayland, à l'environnement systemd/D-Bus (`XCURSOR_*`) et à GTK
+(gsettings), et rejoué à chaque connexion. « Thème du système » ne change rien.
+
+## GPU Intel
+
+Le moniteur lit la charge du moteur de rendu par le compteur PMU i915 (la source de KDE), qui
+demande le droit perf : `sudo setcap cap_perfmon=+ep $(which hyprsimple-monitor)` ou
+`sysctl kernel.perf_event_paranoid=0`. Sans lui, seule la fréquence du GPU est affichée.

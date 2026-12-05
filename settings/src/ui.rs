@@ -103,9 +103,44 @@ fn form_from(d: &Draft) -> Form {
         hy_terminal: g("hyprland.terminal"),
         hy_launcher: g("hyprland.launcher"),
         hy_keyboard: g("hyprland.keyboard_layout"),
+        hy_shortcuts: window_shortcuts(d).into(),
+        hy_cursor_size: g("hyprland.cursor_size"),
         co_backups: g("core.backups_kept"),
         co_widgets: g("core.widgets"),
     }
+}
+
+/// Les raccourcis qui pilotent mosaïque / flottant, lus dans la liste réelle (page Raccourcis).
+fn window_shortcuts(d: &Draft) -> String {
+    let keys = |r: &[String; 4]| {
+        let mods: Vec<String> = r[0]
+            .split_whitespace()
+            .map(|m| {
+                let mut c = m.chars();
+                c.next().map_or(String::new(), |f| {
+                    f.to_uppercase().collect::<String>() + &c.as_str().to_lowercase()
+                })
+            })
+            .collect();
+        let mut v = mods;
+        v.push(r[1].clone());
+        v.join(" + ")
+    };
+    let one = d.binds.iter().find(|r| r[2] == "float").map(keys);
+    let all = d
+        .binds
+        .iter()
+        .find(|r| r[2] == "exec" && r[3].contains("windows toggle"))
+        .map(keys);
+    let part = |k: Option<String>, what: &str| match k {
+        Some(k) => format!("{k} : {what}"),
+        None => format!("aucun raccourci pour {what} (à ajouter dans Raccourcis)"),
+    };
+    format!(
+        "{}  ·  {}",
+        part(one, "flottant/mosaïque pour la fenêtre active"),
+        part(all, "bascule pour toutes les fenêtres")
+    )
 }
 
 fn preview_from(d: &Draft) -> Preview {
@@ -378,11 +413,7 @@ fn push_monitor(b: &Backend, prev: &mut Option<(u64, u64)>) {
         p::gpus()
             .into_iter()
             .map(|g| {
-                let detail = match (g.vram, g.usage) {
-                    (Some((u, t)), _) => format!("VRAM {} / {}", p::human(u), p::human(t)),
-                    (None, None) => "charge non exposée par le pilote".into(),
-                    _ => String::new(),
-                };
+                let detail = g.detail();
                 meter(
                     &g.name,
                     detail,
@@ -405,6 +436,38 @@ fn push_monitor(b: &Backend, prev: &mut Option<(u64, u64)>) {
             })
             .collect(),
     ));
+}
+
+fn push_cursors(b: &Backend, d: &Draft) {
+    let current = d.get("hyprland.cursor_theme").to_string();
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_default();
+    let mut rows = vec![CursorRow {
+        active: current.is_empty(),
+        id: ss(""),
+        name: ss("Thème du système (ne rien imposer)"),
+        has_preview: false,
+        preview: Default::default(),
+    }];
+    for t in crate::cursor::list(&crate::cursor::default_dirs(&home)) {
+        let image = std::fs::read(&t.pointer)
+            .ok()
+            .and_then(|bytes| crate::cursor::parse_xcursor(&bytes, 32))
+            .map(|p| {
+                let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(p.width, p.height);
+                buf.make_mut_bytes().copy_from_slice(&p.rgba);
+                slint::Image::from_rgba8_premultiplied(buf)
+            });
+        rows.push(CursorRow {
+            active: t.id == current,
+            id: ss(&t.id),
+            name: ss(&t.name),
+            has_preview: image.is_some(),
+            preview: image.unwrap_or_default(),
+        });
+    }
+    b.set_cursor_themes(ModelRc::new(VecModel::from(rows)));
 }
 
 fn push_boot(b: &Backend) {
@@ -576,6 +639,7 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
         push_all(&b, &state.borrow());
         refresh_status(&b, &state.borrow());
         push_boot(&b);
+        push_cursors(&b, &state.borrow().session.draft);
     }
     ui.set_page(args.page);
     match args.scheme.as_deref() {
@@ -597,6 +661,9 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
         if st.session.draft.set(&key, &value) {
             ui.global::<Backend>().set_toast(ss(""));
             push_flags(&ui.global::<Backend>(), &st);
+            if key == "hyprland.cursor_theme" {
+                push_cursors(&ui.global::<Backend>(), &st.session.draft);
+            }
         }
     });
 

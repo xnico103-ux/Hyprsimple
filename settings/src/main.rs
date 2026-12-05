@@ -1,6 +1,7 @@
 //! Interface de personnalisation de Hyprsimple (Slint). Ne tourne que lorsqu'elle est ouverte.
 mod boot;
 mod client;
+mod cursor;
 mod model;
 mod picker;
 mod service;

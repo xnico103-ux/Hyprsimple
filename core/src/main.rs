@@ -3,6 +3,7 @@
 //! Usage : `hyprsimple-core [run]` (démon), puis des sous-commandes de contrôle.
 //! Le cœur n'est indispensable à rien : le fond d'écran, la barre et les widgets sont des
 //! services indépendants qui continuent de tourner s'il s'arrête.
+mod cursor;
 mod engine;
 mod hypr;
 mod hyprlock;

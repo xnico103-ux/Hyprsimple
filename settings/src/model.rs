@@ -306,6 +306,8 @@ impl Draft {
         put("hyprland.launcher", h.launcher.clone());
         put("hyprland.keyboard_layout", h.keyboard_layout.clone());
         put("hyprland.keyboard_variant", h.keyboard_variant.clone());
+        put("hyprland.cursor_theme", h.cursor_theme.clone());
+        put("hyprland.cursor_size", s(h.cursor_size));
         put("core.backups_kept", s(c.backups_kept));
         put("core.widgets", c.widgets.join(", "));
         Draft {
@@ -507,6 +509,8 @@ impl Draft {
             keyboard_layout: self.get("hyprland.keyboard_layout").trim().to_string(),
             keyboard_variant: self.get("hyprland.keyboard_variant").trim().to_string(),
             titlebars: parse_bool(self.get("hyprland.titlebars")),
+            cursor_theme: self.get("hyprland.cursor_theme").trim().to_string(),
+            cursor_size: self.num("hyprland.cursor_size")?,
             window_mode: protocols::config::WindowMode::from_name(self.get("hyprland.window_mode"))
                 .ok_or("window_mode: tiling ou floating")?,
         };
@@ -704,6 +708,19 @@ mod tests {
         assert!(se.error(Comp::Theme).unwrap().contains("gaps_in"));
         se.draft.set("theme.gaps_in", "4");
         assert!(se.error(Comp::Theme).is_none());
+    }
+
+    #[test]
+    fn cursor_is_editable_and_validated() {
+        let mut se = session();
+        se.draft.set("hyprland.cursor_theme", "Bibata-Modern-Ice");
+        se.draft.set("hyprland.cursor_size", "32");
+        assert!(se.dirty(Comp::Hyprland) && se.error(Comp::Hyprland).is_none());
+        se.draft.set("hyprland.cursor_theme", "x'; rm -rf ~; '");
+        assert!(se.error(Comp::Hyprland).is_some());
+        se.draft.set("hyprland.cursor_theme", "ok");
+        se.draft.set("hyprland.cursor_size", "500");
+        assert!(se.error(Comp::Hyprland).is_some());
     }
 
     #[test]

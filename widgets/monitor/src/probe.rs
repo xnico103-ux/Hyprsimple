@@ -100,6 +100,128 @@ pub struct Gpu {
     pub usage: Option<u32>,
     /// (utilisée, totale) en octets si la VRAM est exposée.
     pub vram: Option<(u64, u64)>,
+    /// (actuelle, maximale) en MHz si le pilote l'expose (Intel).
+    pub freq: Option<(u64, u64)>,
+}
+
+impl Gpu {
+    /// Texte secondaire commun à la fenêtre Moniteur et à la page des réglages.
+    pub fn detail(&self) -> String {
+        let mut parts = Vec::new();
+        if let Some((u, t)) = self.vram {
+            parts.push(format!("VRAM {} / {}", human(u), human(t)));
+        }
+        if let Some((a, m)) = self.freq {
+            parts.push(format!("{a} / {m} MHz"));
+        }
+        if parts.is_empty() && self.usage.is_none() {
+            return "charge non exposée par le pilote".into();
+        }
+        parts.join(" · ")
+    }
+}
+
+/// Config d'un évènement PMU : le fichier `events/rcs0-busy` contient `config=0x…`.
+pub fn parse_event_config(s: &str) -> Option<u64> {
+    let v = s
+        .trim()
+        .split(',')
+        .find_map(|p| p.trim().strip_prefix("config="))?;
+    match v.strip_prefix("0x") {
+        Some(h) => u64::from_str_radix(h, 16).ok(),
+        None => v.parse().ok(),
+    }
+}
+
+/// Compteur « moteur de rendu occupé » du PMU i915 (même source que KDE et intel_gpu_top).
+/// Le descripteur reste ouvert d'un appel à l'autre : la charge est le delta du compteur (ns
+/// d'occupation) rapporté au temps écoulé. Sans droit perf (CAP_PERFMON ou paranoid ≤ 0), on
+/// n'a pas de charge, seulement la fréquence.
+struct Pmu {
+    card: String,
+    fd: i32,
+    last: Option<(u64, std::time::Instant)>,
+}
+
+static PMUS: std::sync::Mutex<Vec<Pmu>> = std::sync::Mutex::new(Vec::new());
+
+fn open_pmu(d: &str) -> Option<i32> {
+    let drv = fs::read_link(format!("{d}/driver")).ok()?;
+    let drv = drv.file_name()?.to_string_lossy().into_owned();
+    if drv != "i915" {
+        return None; // xe : pas de compteur équivalent stable, fréquence seulement
+    }
+    let pci = fs::read_link(d)
+        .ok()?
+        .file_name()?
+        .to_string_lossy()
+        .replace(':', "_");
+    let base = ["i915_".to_string() + &pci, "i915".to_string()]
+        .into_iter()
+        .map(|n| format!("/sys/bus/event_source/devices/{n}"))
+        .find(|p| fs::metadata(p).is_ok())?;
+    let ty: u32 = fs::read_to_string(format!("{base}/type"))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    let cfg = parse_event_config(&fs::read_to_string(format!("{base}/events/rcs0-busy")).ok()?)?;
+    let cpu: i32 = fs::read_to_string(format!("{base}/cpumask"))
+        .ok()
+        .and_then(|s| s.trim().split(['-', ',']).next()?.parse().ok())
+        .unwrap_or(0);
+    let mut attr = [0u8; 64]; // perf_event_attr (taille VER0) : type, size, config
+    attr[0..4].copy_from_slice(&ty.to_ne_bytes());
+    attr[4..8].copy_from_slice(&64u32.to_ne_bytes());
+    attr[8..16].copy_from_slice(&cfg.to_ne_bytes());
+    // SAFETY: appel système avec un tampon valide de la taille annoncée.
+    let fd = unsafe {
+        libc::syscall(
+            libc::SYS_perf_event_open,
+            attr.as_ptr(),
+            -1i32,
+            cpu,
+            -1i32,
+            0u64,
+        )
+    };
+    (fd >= 0).then_some(fd as i32)
+}
+
+fn intel_usage(card: &str, d: &str) -> Option<u32> {
+    let mut all = PMUS.lock().ok()?;
+    if !all.iter().any(|p| p.card == card) {
+        let fd = open_pmu(d)?;
+        all.push(Pmu {
+            card: card.into(),
+            fd,
+            last: None,
+        });
+    }
+    let pmu = all.iter_mut().find(|p| p.card == card)?;
+    let mut buf = [0u8; 8];
+    // SAFETY: lecture de 8 octets depuis un descripteur perf que nous possédons.
+    let n = unsafe { libc::read(pmu.fd, buf.as_mut_ptr().cast(), 8) };
+    if n != 8 {
+        return None;
+    }
+    let (v, t) = (u64::from_ne_bytes(buf), std::time::Instant::now());
+    let prev = pmu.last.replace((v, t));
+    let (pv, pt) = prev?;
+    let dt = t.duration_since(pt).as_nanos() as u64;
+    (v.saturating_sub(pv) * 100)
+        .checked_div(dt)
+        .map(|x| x.min(100) as u32)
+}
+
+/// Fréquence (actuelle, max) en MHz : i915 (`gt_act_freq_mhz`) ou xe (`tile0/gt0/freq0`).
+fn intel_freq(c: &str, d: &str) -> Option<(u64, u64)> {
+    let i915 = num(&format!("/sys/class/drm/{c}/gt_act_freq_mhz"))
+        .zip(num(&format!("/sys/class/drm/{c}/gt_RP0_freq_mhz")));
+    i915.or_else(|| {
+        num(&format!("{d}/tile0/gt0/freq0/act_freq"))
+            .zip(num(&format!("{d}/tile0/gt0/freq0/max_freq")))
+    })
 }
 
 fn num(path: &str) -> Option<u64> {
@@ -129,6 +251,7 @@ pub fn parse_nvidia(out: &str) -> Vec<Gpu> {
                 name: f[0].to_string(),
                 usage: f[1].parse().ok(),
                 vram: mib(f[2]).zip(mib(f[3])),
+                freq: None,
             })
         })
         .collect()
@@ -149,13 +272,20 @@ pub fn gpus() -> Vec<Gpu> {
             if vendor.trim().eq_ignore_ascii_case("0x10de") {
                 continue; // NVIDIA : nvidia-smi ci-dessous (pas d'usage dans sysfs)
             }
-            let usage = num(&format!("{d}/gpu_busy_percent")).map(|v| v.min(100) as u32);
+            let intel = vendor.trim().eq_ignore_ascii_case("0x8086");
+            let usage = if intel {
+                intel_usage(&c, &d)
+            } else {
+                num(&format!("{d}/gpu_busy_percent")).map(|v| v.min(100) as u32)
+            };
+            let freq = if intel { intel_freq(&c, &d) } else { None };
             let vram = num(&format!("{d}/mem_info_vram_used"))
                 .zip(num(&format!("{d}/mem_info_vram_total")));
             out.push(Gpu {
                 name: format!("{} {c}", vendor_name(&vendor)),
                 usage,
                 vram,
+                freq,
             });
         }
     }
@@ -186,6 +316,27 @@ pub fn human(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pmu_event_and_detail() {
+        assert_eq!(
+            super::parse_event_config("config=0x100000"),
+            Some(0x10_0000)
+        );
+        assert_eq!(super::parse_event_config("x=1,config=12"), Some(12));
+        assert_eq!(super::parse_event_config("nope"), None);
+        let g = super::Gpu {
+            name: "Intel".into(),
+            usage: None,
+            vram: None,
+            freq: Some((350, 1100)),
+        };
+        assert_eq!(g.detail(), "350 / 1100 MHz");
+        assert_eq!(
+            super::Gpu::default().detail(),
+            "charge non exposée par le pilote"
+        );
+    }
+
     use super::*;
 
     #[test]

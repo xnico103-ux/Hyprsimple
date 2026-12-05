@@ -176,16 +176,26 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg) -> String {
         w,
         "  hl.exec_cmd(\"dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE\")"
     );
+    let cur = crate::cursor::commands(&h.cursor_theme, h.cursor_size).join("; ");
+    if !cur.is_empty() {
+        let _ = writeln!(
+            w,
+            "  hl.exec_cmd(\"sh -c \\\"{}\\\"\")",
+            cur.replace('"', "\\\"")
+        );
+    }
     let _ = writeln!(
         w,
         "  hl.exec_cmd(\"systemctl --user start hyprsimple.target\")"
     );
-    if h.titlebars && h.window_mode == WindowMode::Floating {
-        // hyprbars est un plugin optionnel : tout est protégé par pcall, son absence ne casse rien.
-        // Le plugin n'existe qu'après `hyprpm reload` : réglages et boutons passent par hyprctl.
+    if h.titlebars {
+        // hyprbars est un plugin optionnel. Ses clés (`plugin:hyprbars:*`) n'existent qu'une fois le
+        // plugin chargé : les écrire dans la config Lua donne « unknown config key ». On les envoie donc
+        // par hyprctl, après le chargement (asynchrone) par `hyprpm reload`. Sans plugin, rien ne se passe.
         let ctl = |k: &str, v: &str| format!("hyprctl keyword plugin:hyprbars:{k} '{v}'");
         let cmds = [
             "hyprpm reload -n".to_string(),
+            "sleep 2".to_string(),
             ctl("bar_height", "26"),
             ctl("bar_color", &color(&theme.surface)),
             ctl("col.text", &color(&theme.foreground)),
@@ -212,32 +222,6 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg) -> String {
         let _ = writeln!(w, "  hl.exec_cmd(\"sh -c \\\"{script}\\\"\")");
     }
     let _ = writeln!(w, "end)");
-    if h.titlebars && h.window_mode == WindowMode::Floating {
-        let _ = writeln!(
-            w,
-            "\n-- Barre de titre des fenêtres flottantes (plugin hyprbars, facultatif)."
-        );
-        let _ = writeln!(w, "pcall(function()");
-        let _ = writeln!(
-            w,
-            "  hl.config({{ plugin = {{ hyprbars = {{ bar_height = 26, bar_color = {}, col_text = {}, bar_title_enabled = true, bar_precedence_over_border = true, on_double_click = \"hyprctl dispatch fullscreen 1\" }} }} }})",
-            q(&color(&theme.surface)),
-            q(&color(&theme.foreground))
-        );
-        let _ = writeln!(
-            w,
-            "  hl.plugin.hyprbars.add_button({{ bg_color = {}, fg_color = {}, size = 14, icon = \"✕\", action = \"hyprctl dispatch killactive\" }})",
-            q(&color(&theme.danger)),
-            q(&color(&theme.background))
-        );
-        let _ = writeln!(
-            w,
-            "  hl.plugin.hyprbars.add_button({{ bg_color = {}, fg_color = {}, size = 14, icon = \"▢\", action = \"hyprctl dispatch fullscreen 1\" }})",
-            q(&color(&theme.accent)),
-            q(&color(&theme.background))
-        );
-        let _ = writeln!(w, "end)");
-    }
     o
 }
 
@@ -304,22 +288,31 @@ mod tests {
     }
 
     #[test]
-    fn titlebars_only_in_floating_mode() {
+    fn titlebars_use_hyprctl_never_lua_config_keys() {
         let t = ThemeCfg::default();
-        let tiled = generate(&t, &HyprlandCfg::default());
-        assert!(!tiled.contains("hyprbars"));
-        assert!(tiled.contains("mouse:272") && tiled.contains("resize_on_border"));
-        let h = HyprlandCfg {
-            window_mode: WindowMode::Floating,
-            ..HyprlandCfg::default()
-        };
-        let f = generate(&t, &h);
-        assert!(f.contains("hyprpm reload -n") && f.contains("hl.plugin.hyprbars.add_button"));
+        let on = generate(&t, &HyprlandCfg::default());
+        // Les clés du plugin ne doivent jamais apparaître dans hl.config (sinon « unknown config key »).
+        assert!(!on.contains("hl.config({ plugin"));
+        assert!(!on.contains("hl.plugin.hyprbars"));
+        assert!(on.contains("hyprpm reload -n") && on.contains("plugin:hyprbars:bar_height"));
+        assert!(on.contains("mouse:272") && on.contains("resize_on_border"));
         let off = HyprlandCfg {
             titlebars: false,
-            ..h
+            ..HyprlandCfg::default()
         };
         assert!(!generate(&t, &off).contains("hyprbars"));
+    }
+
+    #[test]
+    fn cursor_only_when_chosen() {
+        let t = ThemeCfg::default();
+        assert!(!generate(&t, &HyprlandCfg::default()).contains("setcursor"));
+        let h = HyprlandCfg {
+            cursor_theme: "Adwaita".into(),
+            cursor_size: 28,
+            ..HyprlandCfg::default()
+        };
+        assert!(generate(&t, &h).contains("hyprctl setcursor Adwaita 28"));
     }
 
     #[test]
@@ -347,7 +340,11 @@ mod tests {
         let Ok(luac) = which("luac5.4").or_else(|()| which("luac")) else {
             return;
         };
-        let s = generate(&ThemeCfg::default(), &HyprlandCfg::default());
+        let h = HyprlandCfg {
+            cursor_theme: "Bibata-Modern-Ice".into(),
+            ..HyprlandCfg::default()
+        };
+        let s = generate(&ThemeCfg::default(), &h);
         let f = std::env::temp_dir().join(format!("hs-gen-{}.lua", std::process::id()));
         std::fs::write(&f, s).unwrap();
         let out = std::process::Command::new(luac)
