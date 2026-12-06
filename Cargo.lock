@@ -1681,6 +1681,7 @@ dependencies = [
 name = "hyprsimple-panel"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "protocols",
  "slint",
  "slint-build",

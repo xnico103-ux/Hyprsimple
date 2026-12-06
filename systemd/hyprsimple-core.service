@@ -1,6 +1,9 @@
 [Unit]
 Description=Hyprsimple : gestionnaire central
 PartOf=hyprsimple.target
+# Pas de redémarrage en boucle si le compositeur a disparu.
+StartLimitIntervalSec=60
+StartLimitBurst=5
 After=graphical-session.target
 
 [Service]

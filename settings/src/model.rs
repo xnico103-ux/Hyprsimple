@@ -56,6 +56,7 @@ pub const KINDS: [&str; 4] = ["auto", "image", "video", "shader"];
 pub const FITS: [&str; 3] = ["fill", "contain", "stretch"];
 pub const POSITIONS: [&str; 2] = ["top", "bottom"];
 pub const LAYOUTS: [&str; 2] = ["dwindle", "master"];
+pub use protocols::config::LID_ACTIONS;
 pub const ACTIONS: [&str; 7] = [
     "exec",
     "close",
@@ -366,6 +367,11 @@ impl Draft {
         put("hyprland.cursor_size", s(h.cursor_size));
         put("core.backups_kept", s(c.backups_kept));
         put("core.widgets", c.widgets.join(", "));
+        put("core.lock_after", s(c.lock_after));
+        put("core.screen_off_after", s(c.screen_off_after));
+        put("core.suspend_after", s(c.suspend_after));
+        put("core.lid_action", c.lid_action.clone());
+        put("core.lid_keep_awake_external", s(c.lid_keep_awake_external));
         Draft {
             fields: f,
             binds: h
@@ -579,6 +585,11 @@ impl Draft {
             profile: profile.to_string(),
             backups_kept: self.num("core.backups_kept")? as usize,
             widgets: list(self.get("core.widgets")),
+            lock_after: self.num("core.lock_after")?,
+            screen_off_after: self.num("core.screen_off_after")?,
+            suspend_after: self.num("core.suspend_after")?,
+            lid_action: self.get("core.lid_action").to_string(),
+            lid_keep_awake_external: parse_bool(self.get("core.lid_keep_awake_external")),
         };
         cfg.validate()?;
         Ok(cfg)

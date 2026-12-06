@@ -5,12 +5,17 @@
 //! services indépendants qui continuent de tourner s'il s'arrête.
 mod cursor;
 mod engine;
+mod fuzzel;
 mod hypr;
 mod hyprlock;
+mod idle;
 mod ironbar;
+mod lid;
+mod memory;
 mod lua;
 mod paths;
 mod server;
+mod session;
 mod store;
 mod supervisor;
 mod system;
@@ -38,6 +43,8 @@ const USAGE: &str = "usage: hyprsimple-core [run]
        hyprsimple-core wallpaper pause|resume|reload [écran]   (écran : pause/reprise d'un seul écran)
        hyprsimple-core windows tiling|floating|toggle   mosaïque ou fenêtres flottantes
        hyprsimple-core dispatch close|fullscreen|exit   action de fenêtre ou de session
+       hyprsimple-core memory                   mémoire utilisée par chaque processus du bureau (Hyprsimple, barre…)
+       hyprsimple-core session-end              arrête les services Hyprsimple et nettoie l'environnement systemd
        hyprsimple-core bar-enabled              code 0 si la barre est activée (unité systemd)
        hyprsimple-core watch <widget>           une ligne par mise à jour (pour Ironbar)
 composants : core wallpaper theme hyprland bar";
@@ -176,6 +183,14 @@ fn watch_hyprland(engine: Arc<Engine>, st: server::Shared) {
             }
             recompute(&fullscreen, &off, global_fs);
         });
+        // Hyprland a quitté (déconnexion) : ses sockets ont disparu. On arrête alors tous les
+        // services de la session au lieu de les laisser tourner pour le bureau suivant (KDE…).
+        std::thread::sleep(Duration::from_secs(1));
+        if session::hyprland_gone(&dir) {
+            eprintln!("Hyprland a quitté : arrêt des services Hyprsimple");
+            session::end();
+            return;
+        }
         // Hyprland injoignable : on espace les tentatives (2 s → 30 s) au lieu de boucler.
         wait = if r.is_err() { (wait * 2).min(30) } else { 2 };
         if let Err(e) = r {
@@ -203,6 +218,10 @@ fn run() -> std::io::Result<()> {
     {
         let (e, s) = (engine.clone(), st.clone());
         std::thread::spawn(move || watch_hyprland(e, s));
+    }
+    {
+        let e = engine.clone();
+        std::thread::spawn(move || lid::watch(e));
     }
     eprintln!(
         "hyprsimple-core: écoute sur {}",
@@ -535,6 +554,15 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        // Fin de session (appelé par le menu de session et à la sortie de Hyprland).
+        ["session-end"] => {
+            session::end();
+            ExitCode::SUCCESS
+        }
+        ["memory"] => {
+            print!("{}", memory::report());
+            ExitCode::SUCCESS
+        }
         ["watch", w] => watch(w),
         _ => {
             eprintln!("{USAGE}");

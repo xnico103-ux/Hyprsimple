@@ -13,6 +13,7 @@ export struct Form {
     bar-left: string, bar-center: string, bar-right: string,
     hy-anim: bool, hy-speed: string, hy-layout: string, hy-floating: bool, hy-titlebars: bool, hy-terminal: string, hy-launcher: string, hy-keyboard: string, hy-shortcuts: string, hy-cursor-size: string,
     co-backups: string, co-widgets: string,
+    co-lock: string, co-screen-off: string, co-suspend: string, co-lid: string, co-lid-external: bool,
 }
 export struct CatalogRow { id: string, title: string, desc: string, zone: string }
 export struct BindRow { mods: string, key: string, action: string, arg: string }
@@ -65,6 +66,7 @@ export global Backend {
     in property <[string]> fits;
     in property <[string]> positions;
     in property <[string]> layouts;
+    in property <[string]> lid-actions;
     in property <[string]> actions;
     in property <[string]> widget-styles;
     in property <[string]> widget-labels;

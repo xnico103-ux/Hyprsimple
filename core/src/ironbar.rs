@@ -48,11 +48,25 @@ pub fn config(bar: &BarCfg, t: &ThemeCfg) -> String {
             "margin.{far} = {m}\nmargin.left = {m}\nmargin.right = {m}\n"
         );
     }
-    o.push_str(&list("start", &bar.left));
+    // Une seule horloge : si le widget Hyprsimple `clock` est présent, le module Ironbar natif
+    // du même nom est ignoré (sinon l'heure s'afficherait deux fois).
+    let has_widget_clock = bar
+        .left
+        .iter()
+        .chain(&bar.center)
+        .chain(&bar.right)
+        .any(|m| m == "widget:clock");
+    let keep = |v: &[String]| -> Vec<String> {
+        v.iter()
+            .filter(|m| !(has_widget_clock && m.as_str() == "clock"))
+            .cloned()
+            .collect()
+    };
+    o.push_str(&list("start", &keep(&bar.left)));
     o.push('\n');
-    o.push_str(&list("center", &bar.center));
+    o.push_str(&list("center", &keep(&bar.center)));
     o.push('\n');
-    o.push_str(&list("end", &bar.right));
+    o.push_str(&list("end", &keep(&bar.right)));
     o
 }
 
@@ -139,6 +153,18 @@ mod tests {
         let v: toml::Value = toml::from_str(&s).expect("TOML valide");
         assert_eq!(v["end"].as_array().unwrap().len(), 2);
         assert_eq!(v["height"].as_integer(), Some(32));
+    }
+
+    #[test]
+    fn only_one_clock_is_shown() {
+        let mut b = BarCfg::default(); // horloge native au centre
+        b.right.push("widget:clock".into());
+        let s = config(&b, &ThemeCfg::default());
+        assert!(!s.contains("type = \"clock\""), "{s}");
+        assert!(s.contains("watch:hyprsimple-core watch clock"));
+        // Sans le widget, l'horloge native reste.
+        let s = config(&BarCfg::default(), &ThemeCfg::default());
+        assert!(s.contains("type = \"clock\""));
     }
 
     #[test]

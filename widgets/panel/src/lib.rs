@@ -63,6 +63,92 @@ pub fn parse_brightness(out: &str) -> Option<u32> {
     f.get(3)?.trim_end_matches('%').parse().ok()
 }
 
+/// Raccourcis vers les autres applications Hyprsimple : (identifiant, titre, programme).
+pub const LAUNCH: [(&str, &str, &str); 2] = [
+    ("settings", "Réglages", "hyprsimple-settings"),
+    ("monitor", "Moniteur", "hyprsimple-monitor"),
+];
+
+/// Lance un raccourci d'application sans l'attendre (il doit survivre à la fermeture du panneau).
+pub fn launch(id: &str) -> Result<(), String> {
+    let (_, _, prog) = LAUNCH
+        .iter()
+        .find(|l| l.0 == id)
+        .ok_or_else(|| format!("raccourci inconnu : {id}"))?;
+    Command::new(prog)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("{prog} : {e}"))
+}
+
+/// Luminosité en pourcentage lue directement dans sysfs (aucun processus) : sert au suivi en
+/// direct pendant que le panneau est ouvert. `None` sans rétroéclairage matériel.
+pub fn backlight_percent() -> Option<u32> {
+    let mut dirs: Vec<_> = std::fs::read_dir("/sys/class/backlight")
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    dirs.sort();
+    let rd = |p: &std::path::Path, f: &str| -> Option<u64> {
+        std::fs::read_to_string(p.join(f)).ok()?.trim().parse().ok()
+    };
+    dirs.iter().find_map(|d| {
+        let (cur, max) = (rd(d, "brightness")?, rd(d, "max_brightness")?);
+        (max > 0).then(|| ((cur * 100 + max / 2) / max).min(100) as u32)
+    })
+}
+
+/// Suit les changements de volume : lance `pactl subscribe` (arrêté par le noyau si le panneau
+/// disparaît) et appelle `on_event` pour chaque changement de sortie audio, regroupés sur 80 ms.
+/// Ne fait rien si `pactl` est absent. Le fil se termine avec le panneau.
+pub fn watch_sink(on_event: impl Fn() + Send + 'static) {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+    use std::sync::mpsc::channel;
+    let mut cmd = Command::new("pactl");
+    cmd.arg("subscribe")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    // SAFETY: `prctl` est async-signal-safe et ne touche à aucune mémoire de Rust.
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let Ok(mut child) = cmd.spawn() else { return };
+    let Some(out) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return;
+    };
+    let (tx, rx) = channel::<()>();
+    std::thread::spawn(move || {
+        for l in BufReader::new(out).lines().map_while(Result::ok) {
+            if (l.contains(" on sink #") || l.contains(" on server")) && tx.send(()).is_err() {
+                break;
+            }
+        }
+    });
+    std::thread::spawn(move || {
+        while rx.recv().is_ok() {
+            std::thread::sleep(Duration::from_millis(80));
+            while rx.try_recv().is_ok() {} // un geste de curseur envoie des dizaines d'événements
+            on_event();
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    });
+}
+
 /// Actions de session. Les trois dernières coupent ou relancent la session : l'interface demande
 /// une confirmation avant de les exécuter.
 pub const SESSION: [(&str, &str, bool); 5] = [

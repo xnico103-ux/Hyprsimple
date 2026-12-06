@@ -3,7 +3,7 @@
 //!
 //! Les valeurs ont déjà été validées par `protocols::config` (pas de guillemet, d'antislash
 //! ni de saut de ligne) ; `q()` échappe malgré tout, par défense en profondeur.
-use protocols::config::{BindAction, HyprlandCfg, ThemeCfg, WindowMode};
+use protocols::config::{BarCfg, BarPosition, BindAction, HyprlandCfg, ThemeCfg, WindowMode};
 use std::fmt::Write;
 
 fn q(s: &str) -> String {
@@ -42,13 +42,36 @@ fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
+/// Où s'ouvre le panneau rapide : juste sous (ou au-dessus) de la barre, du côté où se trouve son
+/// bouton « ≡ ». Expressions de position de Hyprland (`monitor_w`, `window_w`…).
+fn panel_position(bar: &BarCfg, theme: &ThemeCfg) -> String {
+    let m = theme.bar_margin as i64;
+    let gap = 8;
+    let side = 10 + m;
+    let x = if bar.left.iter().any(|b| b == "panel") {
+        side.to_string()
+    } else if bar.center.iter().any(|b| b == "panel") {
+        "monitor_w/2-200".to_string() // le panneau fait 400 px de large
+    } else {
+        format!("monitor_w-window_w-{side}")
+    };
+    let off = m + i64::from(bar.height) + gap;
+    let y = match bar.position {
+        BarPosition::Top => off.to_string(),
+        BarPosition::Bottom => format!("monitor_h-window_h-{off}"),
+    };
+    format!("{x} {y}")
+}
+
 /// `fuzzel` seul ne propose que les applications ayant un fichier .desktop : on lui ajoute la liste des
 /// exécutables du PATH (applications en ligne de commande, hyprsimple-settings…) et le terminal pour
 /// celles qui en demandent un. Une commande personnalisée est laissée telle quelle.
+/// Il suit aussi le thème : `generated/fuzzel.ini` (voir `fuzzel.rs`).
 fn launcher_command(launcher: &str, terminal: &str) -> String {
     if launcher.trim() == "fuzzel" {
         format!(
-            "fuzzel --list-executables-in-path --terminal {}",
+            "fuzzel --config \"${{XDG_CONFIG_HOME:-$HOME/.config}}/hyprsimple/generated/fuzzel.ini\" \
+             --list-executables-in-path --terminal {}",
             shell_quote(&format!("{terminal} -e"))
         )
     } else {
@@ -56,7 +79,7 @@ fn launcher_command(launcher: &str, terminal: &str) -> String {
     }
 }
 
-pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg) -> String {
+pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, bar: &BarCfg) -> String {
     let mut o = String::new();
     let w = &mut o;
     let _ = writeln!(
@@ -181,7 +204,8 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg) -> String {
     // Le panneau rapide est une petite fenêtre : toujours flottante, même en mode mosaïque.
     let _ = writeln!(
         w,
-        "hl.window_rule({{ name = \"hyprsimple-panel\", match = {{ class = \"hyprsimple-panel\" }}, float = true }})"
+        "hl.window_rule({{ name = \"hyprsimple-panel\", match = {{ class = \"hyprsimple-panel\" }}, float = true, move = {} }})",
+        q(&panel_position(bar, theme))
     );
     // Les sélecteurs de fichiers (zenity, kdialog) s'ouvrent sans fenêtre parente : flottants.
     let _ = writeln!(
@@ -281,9 +305,14 @@ mod tests {
 
     #[test]
     fn launcher_lists_executables_and_path_gets_local_bin() {
-        let s = generate(&ThemeCfg::default(), &HyprlandCfg::default());
+        let s = generate(
+            &ThemeCfg::default(),
+            &HyprlandCfg::default(),
+            &BarCfg::default(),
+        );
         assert!(
-            s.contains("fuzzel --list-executables-in-path --terminal"),
+            s.contains("--list-executables-in-path --terminal")
+                && s.contains("generated/fuzzel.ini"),
             "{s}"
         );
         assert!(s.contains("/.local/bin"));
@@ -292,13 +321,17 @@ mod tests {
             launcher: "wofi --show run".into(),
             ..Default::default()
         };
-        assert!(generate(&ThemeCfg::default(), &custom)
+        assert!(generate(&ThemeCfg::default(), &custom, &BarCfg::default())
             .contains("local launcher = \"wofi --show run\""));
     }
 
     #[test]
     fn default_output_has_expected_calls() {
-        let s = generate(&ThemeCfg::default(), &HyprlandCfg::default());
+        let s = generate(
+            &ThemeCfg::default(),
+            &HyprlandCfg::default(),
+            &BarCfg::default(),
+        );
         assert!(s.contains("[\"col.active_border\"] = \"rgba(89b4faff)\""));
         assert!(s.contains("kb_layout = \""));
         assert!(s.contains("hl.bind(\"SUPER + Return\", hl.dsp.exec_cmd(terminal))"));
@@ -311,14 +344,30 @@ mod tests {
     }
 
     #[test]
+    fn panel_opens_under_its_button() {
+        let mut bar = BarCfg::default();
+        // Par défaut (bouton à droite, barre en haut) : coin haut-droit sous la barre.
+        let s = generate(&ThemeCfg::default(), &HyprlandCfg::default(), &bar);
+        assert!(s.contains("move = \"monitor_w-window_w-10 40\""), "{s}");
+        bar.left.push("panel".into());
+        bar.position = BarPosition::Bottom;
+        let s = generate(&ThemeCfg::default(), &HyprlandCfg::default(), &bar);
+        assert!(s.contains("move = \"10 monitor_h-window_h-40\""), "{s}");
+    }
+
+    #[test]
     fn floating_mode_adds_a_float_rule_only_when_asked() {
-        let tiled = generate(&ThemeCfg::default(), &HyprlandCfg::default());
+        let tiled = generate(
+            &ThemeCfg::default(),
+            &HyprlandCfg::default(),
+            &BarCfg::default(),
+        );
         assert!(!tiled.contains("hyprsimple-floating"));
         let h = HyprlandCfg {
             window_mode: WindowMode::Floating,
             ..HyprlandCfg::default()
         };
-        let s = generate(&ThemeCfg::default(), &h);
+        let s = generate(&ThemeCfg::default(), &h, &BarCfg::default());
         assert!(s.contains(
             "hl.window_rule({ name = \"hyprsimple-floating\", match = { class = \".*\" }, float = true })"
         ));
@@ -344,7 +393,7 @@ mod tests {
                 disabled: true,
             },
         ];
-        let s = generate(&ThemeCfg::default(), &h);
+        let s = generate(&ThemeCfg::default(), &h, &BarCfg::default());
         assert!(s.contains(
             "output = \"DP-1\", mode = \"1920x1080@144\", position = \"0x0\", scale = \"1.5\""
         ));
@@ -356,7 +405,7 @@ mod tests {
     #[test]
     fn titlebars_use_hyprctl_never_lua_config_keys() {
         let t = ThemeCfg::default();
-        let on = generate(&t, &HyprlandCfg::default());
+        let on = generate(&t, &HyprlandCfg::default(), &BarCfg::default());
         // Les clés du plugin ne doivent jamais apparaître dans hl.config (sinon « unknown config key »).
         assert!(!on.contains("hl.config({ plugin"));
         assert!(!on.contains("hl.plugin.hyprbars"));
@@ -366,19 +415,19 @@ mod tests {
             titlebars: false,
             ..HyprlandCfg::default()
         };
-        assert!(!generate(&t, &off).contains("hyprbars"));
+        assert!(!generate(&t, &off, &BarCfg::default()).contains("hyprbars"));
     }
 
     #[test]
     fn cursor_only_when_chosen() {
         let t = ThemeCfg::default();
-        assert!(!generate(&t, &HyprlandCfg::default()).contains("setcursor"));
+        assert!(!generate(&t, &HyprlandCfg::default(), &BarCfg::default()).contains("setcursor"));
         let h = HyprlandCfg {
             cursor_theme: "Adwaita".into(),
             cursor_size: 28,
             ..HyprlandCfg::default()
         };
-        assert!(generate(&t, &h).contains("hyprctl setcursor Adwaita 28"));
+        assert!(generate(&t, &h, &BarCfg::default()).contains("hyprctl setcursor Adwaita 28"));
     }
 
     #[test]
@@ -393,7 +442,7 @@ mod tests {
             }],
             ..HyprlandCfg::default()
         };
-        let s = generate(&ThemeCfg::default(), &h);
+        let s = generate(&ThemeCfg::default(), &h, &BarCfg::default());
         assert!(
             s.contains("hl.exec_cmd(\"a\\\"); os.execute(\\\"x\")")
                 || s.contains("hl.dsp.exec_cmd(\"a\\\"); os.execute(\\\"x\")")
@@ -410,7 +459,7 @@ mod tests {
             cursor_theme: "Bibata-Modern-Ice".into(),
             ..HyprlandCfg::default()
         };
-        let s = generate(&ThemeCfg::default(), &h);
+        let s = generate(&ThemeCfg::default(), &h, &BarCfg::default());
         let f = std::env::temp_dir().join(format!("hs-gen-{}.lua", std::process::id()));
         std::fs::write(&f, s).unwrap();
         let out = std::process::Command::new(luac)

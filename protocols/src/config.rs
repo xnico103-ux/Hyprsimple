@@ -79,13 +79,33 @@ pub struct CoreCfg {
     pub backups_kept: usize,
     /// Widgets lancés automatiquement (nom du binaire sans préfixe `hyprsimple-widget-`).
     pub widgets: Vec<String>,
+    /// Veille : minutes d'inactivité avant le verrouillage (0 = jamais).
+    pub lock_after: u32,
+    /// Minutes d'inactivité avant l'extinction des écrans (0 = jamais).
+    pub screen_off_after: u32,
+    /// Minutes d'inactivité avant la mise en veille du PC (0 = jamais).
+    pub suspend_after: u32,
+    /// Fermeture du capot : `suspend`, `screen-off` (PC allumé, écran éteint), `lock` ou `nothing`.
+    pub lid_action: String,
+    /// Avec un écran externe branché, la fermeture du capot ne met jamais le PC en veille :
+    /// seul l'écran du portable s'éteint.
+    pub lid_keep_awake_external: bool,
 }
+
+/// Actions possibles à la fermeture du capot.
+pub const LID_ACTIONS: [&str; 4] = ["suspend", "screen-off", "lock", "nothing"];
+
 impl Default for CoreCfg {
     fn default() -> Self {
         Self {
             profile: String::new(),
             backups_kept: 10,
             widgets: vec![],
+            lock_after: 5,
+            screen_off_after: 6,
+            suspend_after: 0,
+            lid_action: "suspend".into(),
+            lid_keep_awake_external: true,
         }
     }
 }
@@ -102,6 +122,21 @@ impl Component for CoreCfg {
             if !is_name(w) {
                 return Err(format!("widgets: nom invalide « {w} »"));
             }
+        }
+        for (n, v) in [
+            ("lock_after", self.lock_after),
+            ("screen_off_after", self.screen_off_after),
+            ("suspend_after", self.suspend_after),
+        ] {
+            if v > 1440 {
+                return Err(format!("{n} doit être entre 0 et 1440 minutes"));
+            }
+        }
+        if !LID_ACTIONS.contains(&self.lid_action.as_str()) {
+            return Err(format!(
+                "lid_action doit être l'un de : {}",
+                LID_ACTIONS.join(", ")
+            ));
         }
         Ok(())
     }

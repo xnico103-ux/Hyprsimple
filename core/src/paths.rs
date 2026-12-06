@@ -55,6 +55,12 @@ impl Paths {
     pub fn hyprlock_config(&self) -> PathBuf {
         self.root.join("generated/hyprlock.conf")
     }
+    pub fn hypridle_config(&self) -> PathBuf {
+        self.root.join("generated/hypridle.conf")
+    }
+    pub fn fuzzel_config(&self) -> PathBuf {
+        self.root.join("generated/fuzzel.ini")
+    }
     pub fn ironbar_css(&self) -> PathBuf {
         self.root.join("generated/ironbar.css")
     }

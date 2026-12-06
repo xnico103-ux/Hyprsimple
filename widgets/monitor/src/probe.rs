@@ -240,6 +240,62 @@ pub fn vendor_name(id: &str) -> &'static str {
     }
 }
 
+/// Nom commercial d'un composant PCI d'après le texte de `pci.ids` (paquet `hwdata`) : le nom du
+/// fabricant s'ajoute au nom du modèle, et pour les noms « code [Nom commercial] » seul le nom
+/// entre crochets est gardé (« Navi 23 [Radeon RX 6600] » → « Radeon RX 6600 »).
+pub fn pci_name(ids: &str, vendor: &str, device: &str) -> Option<String> {
+    let (vendor, device) = (
+        vendor.trim().trim_start_matches("0x").to_ascii_lowercase(),
+        device.trim().trim_start_matches("0x").to_ascii_lowercase(),
+    );
+    let mut in_vendor = false;
+    for l in ids.lines() {
+        if l.starts_with('#') || l.trim().is_empty() {
+            continue;
+        }
+        if !l.starts_with('\t') {
+            in_vendor = l.starts_with(vendor.as_str()) && l[vendor.len()..].starts_with("  ");
+            continue;
+        }
+        if in_vendor && !l.starts_with("\t\t") {
+            let l = &l[1..];
+            if l.starts_with(device.as_str()) && l[device.len()..].starts_with("  ") {
+                let raw = l[device.len()..].trim();
+                let name = match (raw.rfind('['), raw.rfind(']')) {
+                    (Some(a), Some(b)) if a < b => raw[a + 1..b].trim(),
+                    _ => raw,
+                };
+                let v = vendor_name(&format!("0x{vendor}"));
+                return Some(if name.starts_with(v) || v == "GPU" {
+                    name.to_string()
+                } else {
+                    format!("{v} {name}")
+                });
+            }
+        }
+    }
+    None
+}
+
+/// Nom du GPU `card` : lu dans `pci.ids` s'il est installé, sinon « Fabricant cardN ».
+fn gpu_name(dev: &str, vendor: &str, card: &str) -> String {
+    static IDS: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let ids = IDS.get_or_init(|| {
+        [
+            "/usr/share/hwdata/pci.ids",
+            "/usr/share/misc/pci.ids",
+            "/usr/share/pci.ids",
+            "/usr/share/hwdata/pci.ids.d/pci.ids",
+        ]
+        .iter()
+        .find_map(|p| fs::read_to_string(p).ok())
+    });
+    let device = fs::read_to_string(format!("{dev}/device")).unwrap_or_default();
+    ids.as_deref()
+        .and_then(|t| pci_name(t, vendor, &device))
+        .unwrap_or_else(|| format!("{} {card}", vendor_name(vendor)))
+}
+
 /// Sortie de `nvidia-smi --query-gpu=name,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits`.
 pub fn parse_nvidia(out: &str) -> Vec<Gpu> {
     out.lines()
@@ -288,7 +344,7 @@ pub fn gpus() -> Vec<Gpu> {
             let vram = num(&format!("{d}/mem_info_vram_used"))
                 .zip(num(&format!("{d}/mem_info_vram_total")));
             out.push(Gpu {
-                name: format!("{} {c}", vendor_name(&vendor)),
+                name: gpu_name(&d, &vendor, &c),
                 usage,
                 vram,
                 freq,
@@ -374,6 +430,22 @@ mod tests {
         assert_eq!(g[0].usage, Some(37));
         assert_eq!(g[0].vram, Some((1200 << 20, 12288 << 20)));
         assert!(parse_nvidia("erreur").is_empty());
+    }
+
+    #[test]
+    fn pci_names_are_commercial_names() {
+        let ids = "# commentaire\n8086  Intel Corporation\n\t5916  HD Graphics 620\n\t5917  UHD Graphics 620\n\t\t1028 0801  sous-système\n\
+                   1002  Advanced Micro Devices, Inc. [AMD/ATI]\n\t73ff  Navi 23 [Radeon RX 6600/6600 XT/6600M]\n";
+        assert_eq!(
+            pci_name(ids, "0x8086", "0x5917").unwrap(),
+            "Intel UHD Graphics 620"
+        );
+        assert_eq!(
+            pci_name(ids, "0x1002", "0x73FF").unwrap(),
+            "AMD Radeon RX 6600/6600 XT/6600M"
+        );
+        assert!(pci_name(ids, "0x8086", "0x9999").is_none());
+        assert!(pci_name(ids, "0x10de", "0x5917").is_none());
     }
 
     #[test]

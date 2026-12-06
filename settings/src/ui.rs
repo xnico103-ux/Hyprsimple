@@ -1,7 +1,7 @@
 //! Colle entre l'interface Slint et le modèle. Aucune logique métier ici.
 use crate::model::{
-    Comp, Draft, Session, ACTIONS, FITS, KINDS, LAYOUTS, LOCK_LAYOUTS, POSITIONS, WIDGET_LABELS,
-    WIDGET_STYLES,
+    Comp, Draft, Session, ACTIONS, FITS, KINDS, LAYOUTS, LID_ACTIONS, LOCK_LAYOUTS, POSITIONS,
+    WIDGET_LABELS, WIDGET_STYLES,
 };
 use crate::service::Env;
 use crate::store;
@@ -107,6 +107,11 @@ fn form_from(d: &Draft) -> Form {
         hy_cursor_size: g("hyprland.cursor_size"),
         co_backups: g("core.backups_kept"),
         co_widgets: g("core.widgets"),
+        co_lock: g("core.lock_after"),
+        co_screen_off: g("core.screen_off_after"),
+        co_suspend: g("core.suspend_after"),
+        co_lid: g("core.lid_action"),
+        co_lid_external: b("core.lid_keep_awake_external"),
     }
 }
 
@@ -666,6 +671,7 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
         b.set_fits(strs(&FITS));
         b.set_positions(strs(&POSITIONS));
         b.set_layouts(strs(&LAYOUTS));
+        b.set_lid_actions(strs(&LID_ACTIONS));
         b.set_actions(strs(&ACTIONS));
         b.set_widget_styles(strs(&WIDGET_STYLES));
         b.set_widget_labels(strs(&WIDGET_LABELS));

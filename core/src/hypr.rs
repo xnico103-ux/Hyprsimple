@@ -190,6 +190,8 @@ pub fn simple_dispatch(dir: &Path, action: &str) -> Result<(), String> {
         "close" => ("hl.dsp.window.close()", "killactive"),
         "fullscreen" => ("hl.dsp.window.fullscreen()", "fullscreen 1"),
         "exit" => ("hl.dsp.exit()", "exit"),
+        "dpms-off" => ("hl.dsp.dpms({ action = \"off\" })", "dpms off"),
+        "dpms-on" => ("hl.dsp.dpms({ action = \"on\" })", "dpms on"),
         _ => return Err(format!("action inconnue : {action}")),
     };
     for c in [format!("dispatch {lua}"), format!("dispatch {legacy}")] {
@@ -246,6 +248,54 @@ pub fn events_with_tick(
     }
 }
 
+/// Allume ou éteint (DPMS) un écran, ou tous si `monitor` est `None`. Lua d'abord, puis l'ancien
+/// dispatcher. Le nom d'écran est contrôlé : il finit dans une commande.
+pub fn dpms(dir: &Path, on: bool, monitor: Option<&str>) -> Result<(), String> {
+    let act = if on { "on" } else { "off" };
+    let (lua, legacy) = match monitor {
+        Some(m) if valid_output(m) => (
+            format!("hl.dsp.dpms({{ action = \"{act}\", monitor = \"{m}\" }})"),
+            format!("dpms {act} {m}"),
+        ),
+        Some(m) => return Err(format!("nom d'écran invalide : {m}")),
+        None => (
+            format!("hl.dsp.dpms({{ action = \"{act}\" }})"),
+            format!("dpms {act}"),
+        ),
+    };
+    for c in [format!("dispatch {lua}"), format!("dispatch {legacy}")] {
+        if matches!(request_at(dir, &c), Ok(r) if matches!(r.trim(), "" | "ok")) {
+            return Ok(());
+        }
+    }
+    Err("Hyprland a refusé la commande".into())
+}
+
+fn valid_output(n: &str) -> bool {
+    !n.is_empty()
+        && n.len() <= 32
+        && n.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Noms des écrans (internes d'un portable, externes) d'après `j/monitors`. Un écran interne
+/// s'appelle `eDP-*`, `LVDS-*` ou `DSI-*`.
+pub fn outputs_split(monitors_json: &str) -> Option<(Vec<String>, Vec<String>)> {
+    let v: serde_json::Value = serde_json::from_str(monitors_json).ok()?;
+    let (mut internal, mut external) = (Vec::new(), Vec::new());
+    for m in v.as_array()? {
+        let Some(n) = m.get("name").and_then(|n| n.as_str()) else {
+            continue;
+        };
+        if ["eDP", "LVDS", "DSI"].iter().any(|p| n.starts_with(p)) {
+            internal.push(n.to_string());
+        } else {
+            external.push(n.to_string());
+        }
+    }
+    Some((internal, external))
+}
+
 /// Écrans éteints (DPMS) : une seule requête, pour le filet de sécurité périodique.
 pub fn dpms_off(dir: &Path) -> Option<Vec<String>> {
     let m = request_at(dir, "j/monitors").ok()?;
@@ -256,6 +306,15 @@ pub fn dpms_off(dir: &Path) -> Option<Vec<String>> {
 mod tests {
     use super::*;
     use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn splits_internal_and_external_outputs() {
+        let j = r#"[{"name":"eDP-1"},{"name":"HDMI-A-1"},{"name":"DP-2"}]"#;
+        let (i, e) = outputs_split(j).unwrap();
+        assert_eq!(i, ["eDP-1"]);
+        assert_eq!(e, ["HDMI-A-1", "DP-2"]);
+        assert!(valid_output("eDP-1") && !valid_output("a b") && !valid_output("x\"y"));
+    }
 
     #[test]
     fn parses_events() {

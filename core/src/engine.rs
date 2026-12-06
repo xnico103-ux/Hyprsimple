@@ -3,7 +3,7 @@
 //! Règle : un composant cassé n'arrête jamais les autres. Au chargement on retombe sur les
 //! valeurs par défaut du seul composant fautif (avec un avertissement) ; à l'application,
 //! tout changement est validé, sauvegardé, activé, puis annulé si l'activation échoue.
-use crate::{hypr, hyprlock, ironbar, lua, paths::Paths, store};
+use crate::{fuzzel, hypr, hyprlock, idle, ironbar, lua, paths::Paths, store};
 use protocols::config::{BarCfg, Component, CoreCfg, HyprlandCfg, ThemeCfg, WallpaperCfg};
 use protocols::WallpaperCmd;
 use std::io::Write;
@@ -157,6 +157,8 @@ impl Engine {
             self.paths.ironbar_config(),
             self.paths.ironbar_css(),
             self.paths.hyprlock_config(),
+            self.paths.fuzzel_config(),
+            self.paths.hypridle_config(),
         ]
     }
 
@@ -172,7 +174,7 @@ impl Engine {
         let l = self.load();
         store::write_atomic(
             &self.paths.hypr_generated,
-            &lua::generate(&l.theme, &l.hyprland),
+            &lua::generate(&l.theme, &l.hyprland, &l.bar),
         )
         .map_err(|e| format!("generated.lua: {e}"))?;
         store::write_atomic(
@@ -184,6 +186,10 @@ impl Engine {
             .map_err(|e| format!("ironbar.css: {e}"))?;
         store::write_atomic(&self.paths.hyprlock_config(), &hyprlock::config(&l.theme))
             .map_err(|e| format!("hyprlock.conf: {e}"))?;
+        store::write_atomic(&self.paths.fuzzel_config(), &fuzzel::config(&l.theme))
+            .map_err(|e| format!("fuzzel.ini: {e}"))?;
+        store::write_atomic(&self.paths.hypridle_config(), &idle::config(&l.core))
+            .map_err(|e| format!("hypridle.conf: {e}"))?;
         Ok(l)
     }
 
@@ -195,18 +201,23 @@ impl Engine {
     }
 
     fn restart_bar(&self) {
+        self.restart_unit("hyprsimple-ironbar.service");
+    }
+
+    /// Hypridle relit `generated/hypridle.conf` (délais de veille modifiés).
+    fn restart_idle(&self) {
+        self.restart_unit("hyprsimple-idle.service");
+    }
+
+    fn restart_unit(&self, unit: &str) {
         if self.restart_bar {
             match protocols::proc::status(
-                std::process::Command::new("systemctl").args([
-                    "--user",
-                    "restart",
-                    "hyprsimple-ironbar.service",
-                ]),
+                std::process::Command::new("systemctl").args(["--user", "restart", unit]),
                 Duration::from_secs(15),
             ) {
                 Ok(s) if s.success() => {}
-                Ok(s) => eprintln!("restart_bar: systemctl a échoué ({s})"),
-                Err(e) => eprintln!("restart_bar: systemctl introuvable: {e}"),
+                Ok(s) => eprintln!("{unit}: systemctl a échoué ({s})"),
+                Err(e) => eprintln!("{unit}: systemctl introuvable: {e}"),
             }
         }
     }
@@ -258,6 +269,7 @@ impl Engine {
                 self.generate_locked()?;
                 self.reload_hypr()?;
                 self.restart_bar();
+                self.restart_idle();
                 let _ = self.wallpaper(&WallpaperCmd::Reload);
                 Ok(())
             }
@@ -376,6 +388,7 @@ impl Engine {
             return Err(report(e, restore(true)));
         }
         self.restart_bar();
+        self.restart_idle();
         let _ = self.wallpaper(&WallpaperCmd::Reload);
         Ok(l)
     }

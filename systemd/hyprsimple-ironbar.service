@@ -1,12 +1,18 @@
 [Unit]
 Description=Hyprsimple : barre Ironbar
 PartOf=hyprsimple.target
+# Pas de redémarrage en boucle si le compositeur a disparu.
+StartLimitIntervalSec=60
+StartLimitBurst=5
 After=graphical-session.target
 
 [Service]
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
 # Moins de zones mémoire glibc : GTK et le décodage vidéo gardent moins de RAM inutilisée.
 Environment=MALLOC_ARENA_MAX=2
+# Rendu GTK logiciel : une barre de texte n'a pas besoin du moteur GPU (Vulkan/GL), qui garde
+# plusieurs dizaines de Mo de pilote en mémoire.
+Environment=GSK_RENDERER=cairo
 # %E = $XDG_CONFIG_HOME du gestionnaire utilisateur (sinon ~/.config).
 Environment=IRONBAR_CONFIG=%E/hyprsimple/generated/ironbar.toml
 Environment=IRONBAR_CSS=%E/hyprsimple/generated/ironbar.css

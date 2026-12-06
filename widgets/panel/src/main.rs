@@ -7,6 +7,25 @@ use protocols::config::{Component, ThemeCfg, WidgetStyle};
 use slint::{Color, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+/// Instant (en ms depuis le lancement) du dernier réglage fait par l'utilisateur dans le panneau :
+/// pendant ce court délai, les relevés externes n'écrasent pas le curseur qu'il est en train de tenir.
+static LAST_SET: AtomicU64 = AtomicU64::new(0);
+static START: OnceLock<Instant> = OnceLock::new();
+
+fn now_ms() -> u64 {
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
+}
+fn touched() {
+    LAST_SET.store(now_ms(), Ordering::Relaxed);
+}
+fn recently_touched() -> bool {
+    let t = LAST_SET.load(Ordering::Relaxed);
+    t != 0 && now_ms().saturating_sub(t) < 600
+}
 
 slint::include_modules!();
 
@@ -135,16 +154,21 @@ fn main() {
         std::process::exit(1);
     });
     ui.set_skin(skin(&ThemeCfg::load().unwrap_or_default()));
-    ui.set_acts(ModelRc::new(VecModel::from(
-        SESSION
-            .iter()
-            .map(|(id, title, danger)| Act {
-                id: (*id).into(),
-                title: (*title).into(),
-                danger: *danger,
-            })
-            .collect::<Vec<_>>(),
-    )));
+    // Raccourcis d'applications d'abord, puis actions de session (les destructrices en dernier).
+    let acts = LAUNCH
+        .iter()
+        .map(|(id, title, _)| Act {
+            id: (*id).into(),
+            title: (*title).into(),
+            danger: false,
+        })
+        .chain(SESSION.iter().map(|(id, title, danger)| Act {
+            id: (*id).into(),
+            title: (*title).into(),
+            danger: *danger,
+        }))
+        .collect::<Vec<_>>();
+    ui.set_acts(ModelRc::new(VecModel::from(acts)));
     refresh(&ui);
 
     let w = ui.as_weak();
@@ -155,6 +179,7 @@ fn main() {
         refresh(&ui);
     });
     ui.on_set_volume(|v| {
+        touched();
         run(
             "pactl",
             &[
@@ -165,6 +190,7 @@ fn main() {
         );
     });
     ui.on_set_brightness(|v| {
+        touched();
         run(
             "brightnessctl",
             &["set", &format!("{}%", (v.round() as u32).max(1))],
@@ -175,6 +201,16 @@ fn main() {
     let w = ui.as_weak();
     ui.on_act(move |id| {
         let Some(ui) = w.upgrade() else { return };
+        if LAUNCH.iter().any(|l| l.0 == id.as_str()) {
+            armed.borrow_mut().clear();
+            match launch(&id) {
+                Ok(()) => {
+                    let _ = slint::quit_event_loop();
+                }
+                Err(e) => ui.set_message(e.into()),
+            }
+            return;
+        }
         let danger = SESSION.iter().any(|s| s.0 == id.as_str() && s.2);
         let mut a = armed.borrow_mut();
         if danger && *a != id.as_str() {
@@ -190,6 +226,49 @@ fn main() {
             }
             Err(e) => ui.set_message(e.into()),
         }
+    });
+    // Suivi en direct (seulement tant que le panneau est ouvert) : la luminosité est relue dans
+    // sysfs chaque seconde, sans processus ; le volume suit les événements de l'audio.
+    let timer = slint::Timer::default();
+    if backlight_percent().is_some() {
+        let w = ui.as_weak();
+        timer.start(
+            slint::TimerMode::Repeated,
+            Duration::from_secs(1),
+            move || {
+                let (Some(ui), Some(b)) = (w.upgrade(), backlight_percent()) else {
+                    return;
+                };
+                if !recently_touched() && (ui.get_brightness() - b as f32).abs() >= 1.0 {
+                    ui.set_brightness(b as f32);
+                }
+            },
+        );
+    }
+    let w = ui.as_weak();
+    watch_sink(move || {
+        let vol =
+            out("pactl", &["get-sink-volume", "@DEFAULT_SINK@"]).and_then(|o| parse_volume(&o));
+        let mute = out("pactl", &["get-sink-mute", "@DEFAULT_SINK@"]).and_then(|o| parse_mute(&o));
+        let w = w.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = w.upgrade() else { return };
+            if let Some(v) = vol {
+                if !recently_touched() {
+                    ui.set_volume(v.min(100) as f32);
+                }
+            }
+            if let Some(m) = mute {
+                let tiles = ui.get_tiles();
+                for i in 0..tiles.row_count() {
+                    if let Some(mut t) = tiles.row_data(i).filter(|t| t.id == "mute") {
+                        t.on = m;
+                        t.sub = (if m { "Oui" } else { "Non" }).into();
+                        tiles.set_row_data(i, t);
+                    }
+                }
+            }
+        });
     });
     ui.on_dismiss(|| {
         let _ = slint::quit_event_loop();

@@ -1,3 +1,3 @@
 [Unit]
 Description=Bureau Hyprsimple
-Wants=hyprsimple-core.service hyprsimple-wallpaper.service hyprsimple-ironbar.service
+Wants=hyprsimple-core.service hyprsimple-wallpaper.service hyprsimple-ironbar.service hyprsimple-idle.service

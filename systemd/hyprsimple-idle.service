@@ -1,0 +1,17 @@
+[Unit]
+Description=Hyprsimple : veille (verrouillage, extinction des écrans, mise en veille)
+PartOf=hyprsimple.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+After=graphical-session.target
+
+[Service]
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
+# La config est générée depuis core.toml (page « Veille et capot » des Réglages).
+ExecStartPre=-/usr/bin/env hyprsimple-core generate
+ExecStart=/usr/bin/env hypridle -c %E/hyprsimple/generated/hypridle.conf
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=hyprsimple.target
