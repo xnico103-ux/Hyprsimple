@@ -52,7 +52,7 @@ pub fn report() -> String {
             }
         }
     }
-    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    rows.sort_by_key(|r| std::cmp::Reverse(r.0));
     let mut o = String::from("Mémoire par processus (Mo, PSS) :\n");
     let mut total = 0;
     for (m, c, p) in &rows {
