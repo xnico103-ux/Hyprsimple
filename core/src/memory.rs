@@ -15,8 +15,14 @@ fn tracked(comm: &str) -> bool {
 
 /// Valeur en ko d'une ligne `Pss:   1234 kB` / `VmRSS:  1234 kB`.
 pub fn kb(text: &str, key: &str) -> Option<u64> {
-    text.lines()
-        .find_map(|l| l.strip_prefix(key)?.trim().strip_suffix("kB")?.trim().parse().ok())
+    text.lines().find_map(|l| {
+        l.strip_prefix(key)?
+            .trim()
+            .strip_suffix("kB")?
+            .trim()
+            .parse()
+            .ok()
+    })
 }
 
 pub fn report() -> String {
