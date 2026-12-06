@@ -29,7 +29,7 @@ fn parse_pactl(vol: &str, mute: &str) -> Option<(u32, bool)> {
 }
 
 fn run(cmd: &str, args: &[&str]) -> Option<String> {
-    let o = Command::new(cmd).args(args).output().ok()?;
+    let o = protocols::proc::output(Command::new(cmd).args(args), Duration::from_secs(2)).ok()?;
     o.status
         .success()
         .then(|| String::from_utf8_lossy(&o.stdout).into_owned())

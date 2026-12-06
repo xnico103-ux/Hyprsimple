@@ -22,11 +22,10 @@ pub fn commands(theme: &str, size: u32) -> Vec<String> {
 /// est indépendante, l'absence de gsettings ou de systemd ne bloque rien.
 pub fn apply_now(theme: &str, size: u32) {
     for c in commands(theme, size) {
-        let _ = std::process::Command::new("sh")
-            .args(["-c", &c])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
+        let _ = protocols::proc::status(
+            std::process::Command::new("sh").args(["-c", &c]),
+            std::time::Duration::from_secs(3),
+        );
     }
 }
 

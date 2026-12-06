@@ -57,6 +57,7 @@ Puis suivre les deux étapes affichées (ligne `require` dans `hyprland.lua`, ac
     hyprsimple-core status                    # état
     hyprsimple-core apply theme theme.toml    # valide → sauvegarde → applique → rollback si échec
     hyprsimple-core rollback theme
+    hyprsimple-core reload                    # régénère tout ; si Hyprland refuse, l'ancien generated.lua est remis
     hyprsimple-core profile jeu               # changer de profil (« - » = racine)
     hyprsimple-core wallpaper pause|resume [écran]   # pour Hypridle ; écran = un seul moniteur (plein écran : automatique)
     hyprsimple-core theme list | <nom>       # thèmes installés (appliquer = un nom)

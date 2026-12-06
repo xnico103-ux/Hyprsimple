@@ -6,11 +6,37 @@ use protocols::{Message, Request, Response, Status, WidgetInfo, API_VERSION, MAX
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const MAX_WIDGETS: usize = 64;
+/// Connexions simultanées au plus (widgets, réglages, abonnements) : au-delà, on refuse.
+const MAX_CONNECTIONS: usize = 128;
+/// Un client qui n'est pas un widget et se tait plus longtemps est déconnecté.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+
+static CONNECTIONS: AtomicUsize = AtomicUsize::new(0);
+
+/// Compte une connexion tant qu'elle est ouverte (décrémenté à la fermeture, même en cas de panique).
+struct Slot;
+impl Slot {
+    fn take() -> Option<Slot> {
+        let n = CONNECTIONS.fetch_add(1, Ordering::AcqRel);
+        if n >= MAX_CONNECTIONS {
+            CONNECTIONS.fetch_sub(1, Ordering::AcqRel);
+            None
+        } else {
+            Some(Slot)
+        }
+    }
+}
+impl Drop for Slot {
+    fn drop(&mut self) {
+        CONNECTIONS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 #[derive(Default)]
 pub struct State {
@@ -137,9 +163,20 @@ fn handle_conn(mut stream: UnixStream, engine: Arc<Engine>, st: Shared) {
     let mut reader = BufReader::new(read_half);
     let mut mine: Vec<String> = Vec::new();
     loop {
+        // Les widgets peuvent se taire longtemps (rien à afficher) ; les autres clients non.
+        let _ = stream.set_read_timeout(mine.is_empty().then_some(IDLE_TIMEOUT));
         let line = match read_line(&mut reader) {
             Ok(Some(l)) => l,
             Ok(None) => break,
+            // Client muet : on libère le thread.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                break
+            }
             Err(e) => {
                 eprintln!("connexion fermée: {e}");
                 break;
@@ -244,8 +281,15 @@ pub fn serve(path: &std::path::Path, engine: Arc<Engine>, st: Shared) -> std::io
     let _ = std::fs::remove_file(path);
     let listener = UnixListener::bind(path)?;
     for stream in listener.incoming().flatten() {
+        let Some(slot) = Slot::take() else {
+            eprintln!("trop de connexions ({MAX_CONNECTIONS}), refusée");
+            continue; // `stream` est fermé ici
+        };
         let (e, s) = (engine.clone(), st.clone());
-        std::thread::spawn(move || handle_conn(stream, e, s));
+        std::thread::spawn(move || {
+            let _slot = slot;
+            handle_conn(stream, e, s);
+        });
     }
     Ok(())
 }
@@ -362,5 +406,18 @@ mod tests {
             ask(&path, r#"{"type":"apply","component":"theme","toml":"rounding = 500"}"#),
             Response::Error { message } if message.starts_with("invalide")
         ));
+    }
+
+    #[test]
+    fn connection_slots_are_capped_and_released() {
+        let before = CONNECTIONS.load(Ordering::Acquire);
+        let mut held = Vec::new();
+        while let Some(s) = Slot::take() {
+            held.push(s);
+        }
+        assert_eq!(CONNECTIONS.load(Ordering::Acquire), before + held.len());
+        assert!(Slot::take().is_none());
+        drop(held);
+        assert_eq!(CONNECTIONS.load(Ordering::Acquire), before);
     }
 }

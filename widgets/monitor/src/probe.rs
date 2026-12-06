@@ -295,13 +295,13 @@ pub fn gpus() -> Vec<Gpu> {
             });
         }
     }
-    if let Ok(o) = std::process::Command::new("nvidia-smi")
-        .args([
+    if let Ok(o) = protocols::proc::output(
+        std::process::Command::new("nvidia-smi").args([
             "--query-gpu=name,utilization.gpu,memory.used,memory.total",
             "--format=csv,noheader,nounits",
-        ])
-        .output()
-    {
+        ]),
+        std::time::Duration::from_secs(3),
+    ) {
         if o.status.success() {
             out.extend(parse_nvidia(&String::from_utf8_lossy(&o.stdout)));
         }

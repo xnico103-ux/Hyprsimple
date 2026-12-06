@@ -178,10 +178,14 @@ impl Engine {
 
     fn restart_bar(&self) {
         if self.restart_bar {
-            match std::process::Command::new("systemctl")
-                .args(["--user", "restart", "hyprsimple-ironbar.service"])
-                .status()
-            {
+            match protocols::proc::status(
+                std::process::Command::new("systemctl").args([
+                    "--user",
+                    "restart",
+                    "hyprsimple-ironbar.service",
+                ]),
+                Duration::from_secs(15),
+            ) {
                 Ok(s) if s.success() => {}
                 Ok(s) => eprintln!("restart_bar: systemctl a échoué ({s})"),
                 Err(e) => eprintln!("restart_bar: systemctl introuvable: {e}"),
@@ -243,6 +247,12 @@ impl Engine {
     /// Valide, sauvegarde, écrit, active ; restaure l'ancien état en cas d'échec.
     pub fn apply(&self, name: &str, text: &str) -> Result<(), String> {
         let _guard = APPLY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        self.apply_locked(name, text)
+    }
+
+    /// Comme `apply`, pour un appelant qui tient déjà `APPLY_LOCK` (lecture-modification-écriture
+    /// complète sous le même verrou : rollback, changement de profil).
+    fn apply_locked(&self, name: &str, text: &str) -> Result<(), String> {
         let c = Comp::from_name(name).ok_or_else(|| format!("composant inconnu « {name} »"))?;
         let core = CoreCfg::load_from(&self.paths.root).unwrap_or_default();
         let dir = self.dir_for(c, &core.profile);
@@ -279,6 +289,7 @@ impl Engine {
 
     /// Restaure la sauvegarde la plus récente d'un composant.
     pub fn rollback(&self, name: &str) -> Result<(), String> {
+        let _guard = APPLY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let c = Comp::from_name(name).ok_or_else(|| format!("composant inconnu « {name} »"))?;
         let core = CoreCfg::load_from(&self.paths.root).unwrap_or_default();
         let dir = self.dir_for(c, &core.profile);
@@ -287,23 +298,37 @@ impl Engine {
         let bak = store::latest_backup(&backups, &target)
             .ok_or_else(|| "aucune sauvegarde".to_string())?;
         let text = std::fs::read_to_string(bak).map_err(|e| e.to_string())?;
-        self.apply(name, &text)
+        self.apply_locked(name, &text)
     }
 
     pub fn set_profile(&self, name: &str) -> Result<(), String> {
+        let _guard = APPLY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         if !self.paths.profile_exists(name) {
             return Err(format!("profil « {name} » inexistant"));
         }
         let mut core = CoreCfg::load_from(&self.paths.root).unwrap_or_default();
         core.profile = name.to_string();
-        self.apply("core", &core.render()?)
+        self.apply_locked("core", &core.render()?)
     }
 
     pub fn reload_all(&self) -> Result<Loaded, String> {
+        // Ce que Hyprland lit : si lui seul refuse le rechargement, on remet l'ancien fichier.
+        let old_lua = std::fs::read_to_string(&self.paths.hypr_generated).ok();
         let l = self.generate_locked()?;
         self.restart_bar();
         let _ = self.wallpaper(&WallpaperCmd::Reload);
-        self.reload_hypr()?;
+        if let Err(e) = self.reload_hypr() {
+            let back = match old_lua {
+                Some(old) => store::write_atomic(&self.paths.hypr_generated, &old)
+                    .map_err(|e| format!("restauration: {e}"))
+                    .and_then(|()| self.reload_hypr()),
+                None => Err("aucune ancienne version".to_string()),
+            };
+            return Err(match back {
+                Ok(()) => format!("annulé: {e}"),
+                Err(r) => format!("annulé: {e} ; ATTENTION, retour arrière incomplet ({r})"),
+            });
+        }
         Ok(l)
     }
 }

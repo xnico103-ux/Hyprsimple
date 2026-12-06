@@ -126,7 +126,9 @@ fn watch_hyprland(engine: Arc<Engine>, st: server::Shared) {
             global_fs = false;
             recompute(&fullscreen, &off, global_fs);
         }
-        let r = hypr::events_at(&dir, |event| {
+        // Filet de sécurité : Hyprland ne signale pas toujours l'extinction d'un écran (DPMS).
+        // Tout autre événement le relit déjà ; ce délai ne joue que lorsque rien ne se passe.
+        let r = hypr::events_with_tick(&dir, Some(Duration::from_secs(15)), |event| {
             let refresh = match event {
                 hypr::Event::Fullscreen(on) => {
                     st.lock().unwrap_or_else(|e| e.into_inner()).fullscreen = on;
@@ -134,13 +136,23 @@ fn watch_hyprland(engine: Arc<Engine>, st: server::Shared) {
                     global_fs = on;
                     true
                 }
-                // Espace, écran actif ou écran branché : tout est relu.
-                hypr::Event::Workspace | hypr::Event::FocusedMon | hypr::Event::MonitorAdded(_) => {
-                    true
-                }
+                // Espace, écran actif, écran branché ou débranché, rechargement : tout est relu
+                // (ce dernier recalcule aussi les pauses avec les réglages éventuellement changés).
+                hypr::Event::Workspace
+                | hypr::Event::FocusedMon
+                | hypr::Event::MonitorAdded(_)
+                | hypr::Event::ConfigReloaded => true,
                 hypr::Event::MonitorRemoved(output) => {
                     fullscreen.remove(&output);
                     off.remove(&output);
+                    true
+                }
+                hypr::Event::Tick => {
+                    if engine.load().wallpaper.pause_when_screen_off {
+                        if let Some(v) = hypr::dpms_off(&dir) {
+                            off = v.into_iter().collect();
+                        }
+                    }
                     false
                 }
                 hypr::Event::Dpms(output, on) => {
@@ -151,8 +163,6 @@ fn watch_hyprland(engine: Arc<Engine>, st: server::Shared) {
                     }
                     false
                 }
-                // Les réglages (pause_on_fullscreen…) peuvent avoir changé : on recalcule.
-                hypr::Event::ConfigReloaded => false,
                 hypr::Event::Other => return,
             };
             if refresh {

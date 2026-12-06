@@ -16,6 +16,8 @@ pub enum Event {
     /// Changement d'écran actif : l'état plein écran par écran est à relire.
     FocusedMon,
     ConfigReloaded,
+    /// Rien reçu depuis un moment : filet de sécurité pour ce que Hyprland ne signale pas.
+    Tick,
     Other,
 }
 
@@ -203,13 +205,51 @@ fn valid_address(a: &str) -> bool {
         .is_some_and(|h| !h.is_empty() && h.len() <= 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-/// Lit les événements jusqu'à la fin de la connexion.
-pub fn events_at(dir: &Path, mut handler: impl FnMut(Event)) -> io::Result<()> {
+/// Écoute les événements d'Hyprland (socket2), un par ligne ; envoie `Event::Tick` après `tick`
+/// sans événement (si fourni). Le délai est celui d'une lecture bloquante du socket : aucun
+/// thread ni minuteur supplémentaire.
+pub fn events_with_tick(
+    dir: &Path,
+    tick: Option<Duration>,
+    mut handler: impl FnMut(Event),
+) -> io::Result<()> {
     let stream = UnixStream::connect(dir.join(".socket2.sock"))?;
-    for line in BufReader::new(stream).lines() {
-        handler(parse_event(&line?));
+    stream.set_read_timeout(tick)?;
+    let mut reader = BufReader::new(stream);
+    let mut buf = Vec::new();
+    loop {
+        match reader.read_until(b'\n', &mut buf) {
+            Ok(0) => return Ok(()),
+            Ok(_) if buf.ends_with(b"\n") => {
+                let line = String::from_utf8_lossy(&buf).trim_end().to_string();
+                buf.clear();
+                handler(parse_event(&line));
+            }
+            Ok(_) => {} // fin de flux au milieu d'une ligne : le prochain tour renvoie Ok(0)
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                // La ligne en cours (déjà lue en partie) reste dans `buf`.
+                handler(Event::Tick);
+            }
+            Err(e) => return Err(e),
+        }
+        if buf.len() > 64 * 1024 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "ligne trop longue",
+            ));
+        }
     }
-    Ok(())
+}
+
+/// Écrans éteints (DPMS) : une seule requête, pour le filet de sécurité périodique.
+pub fn dpms_off(dir: &Path) -> Option<Vec<String>> {
+    let m = request_at(dir, "j/monitors").ok()?;
+    Some(snapshot_from("[]", &m)?.off)
 }
 
 #[cfg(test)]
@@ -346,6 +386,23 @@ mod tests {
     }
 
     #[test]
+    fn silence_produces_ticks_and_keeps_partial_lines() {
+        let dir = temp_dir("tick");
+        let l = UnixListener::bind(dir.join(".socket2.sock")).unwrap();
+        let t = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            s.write_all(b"fullscr").unwrap(); // ligne coupée en deux par un silence
+            std::thread::sleep(Duration::from_millis(250));
+            s.write_all(b"een>>1\n").unwrap();
+        });
+        let mut got = Vec::new();
+        events_with_tick(&dir, Some(Duration::from_millis(80)), |e| got.push(e)).unwrap();
+        t.join().unwrap();
+        assert!(got.contains(&Event::Tick));
+        assert_eq!(got.last(), Some(&Event::Fullscreen(true)));
+    }
+
+    #[test]
     fn event_stream() {
         let dir = temp_dir("ev");
         let l = UnixListener::bind(dir.join(".socket2.sock")).unwrap();
@@ -354,7 +411,7 @@ mod tests {
             s.write_all(b"fullscreen>>1\nworkspace>>2\n").unwrap();
         });
         let mut got = Vec::new();
-        events_at(&dir, |e| got.push(e)).unwrap();
+        events_with_tick(&dir, None, |e| got.push(e)).unwrap();
         t.join().unwrap();
         assert_eq!(got, vec![Event::Fullscreen(true), Event::Other]);
     }

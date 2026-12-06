@@ -2,6 +2,7 @@
 //! Ce module ne contient que ce qui se teste sans machine : lecture de la sortie des outils
 //! (`nmcli`, `rfkill`, `pactl`, `brightnessctl`) et table des actions de session.
 use std::process::Command;
+use std::time::Duration;
 
 /// `nmcli radio wifi` → `enabled` / `disabled`.
 pub fn parse_wifi(out: &str) -> Option<bool> {
@@ -122,7 +123,7 @@ fn logout() -> Result<(), String> {
 
 /// Sortie standard d'une commande, ou `None` si elle est absente ou échoue.
 pub fn out(prog: &str, args: &[&str]) -> Option<String> {
-    let o = Command::new(prog).args(args).output().ok()?;
+    let o = protocols::proc::output(Command::new(prog).args(args), Duration::from_secs(5)).ok()?;
     o.status
         .success()
         .then(|| String::from_utf8_lossy(&o.stdout).into_owned())
@@ -130,9 +131,7 @@ pub fn out(prog: &str, args: &[&str]) -> Option<String> {
 
 /// Lance une commande et attend sa fin ; `true` si elle a réussi.
 pub fn run(prog: &str, args: &[&str]) -> bool {
-    Command::new(prog)
-        .args(args)
-        .status()
+    protocols::proc::status(Command::new(prog).args(args), Duration::from_secs(10))
         .is_ok_and(|s| s.success())
 }
 

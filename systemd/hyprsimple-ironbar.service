@@ -12,6 +12,9 @@ Environment=IRONBAR_CONFIG=%E/hyprsimple/generated/ironbar.toml
 Environment=IRONBAR_CSS=%E/hyprsimple/generated/ironbar.css
 # bar.enabled = false : l'unité est ignorée (sans erreur) au démarrage de la session.
 ExecCondition=/usr/bin/env hyprsimple-core bar-enabled
+# La barre ne dépend pas du démarrage du cœur : elle génère elle-même sa config si besoin
+# (idempotent, écriture atomique). Sans `hyprsimple-core`, Ironbar démarre avec ses réglages.
+ExecStartPre=-/usr/bin/env hyprsimple-core generate
 # Une barre lancée à la main (sans notre config ni notre CSS) bloquerait celle-ci : on la remplace.
 ExecStartPre=-/usr/bin/env pkill -x ironbar
 # `env` cherche ironbar dans le PATH ci-dessus (donc aussi dans ~/.local/bin).
