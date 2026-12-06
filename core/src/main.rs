@@ -37,6 +37,7 @@ const USAGE: &str = "usage: hyprsimple-core [run]
        hyprsimple-core theme from-color #RRGGBB [dark|light]   palette dérivée d'une couleur
        hyprsimple-core wallpaper pause|resume|reload [écran]   (écran : pause/reprise d'un seul écran)
        hyprsimple-core windows tiling|floating|toggle   mosaïque ou fenêtres flottantes
+       hyprsimple-core dispatch close|fullscreen|exit   action de fenêtre ou de session
        hyprsimple-core watch <widget>           une ligne par mise à jour (pour Ironbar)
 composants : core wallpaper theme hyprland bar";
 
@@ -437,6 +438,16 @@ fn main() -> ExitCode {
             }
         }
         ["theme", rest @ ..] => theme_cmd(rest),
+        ["dispatch", a] => match hypr::socket_dir()
+            .ok_or("Hyprland ne tourne pas".to_string())
+            .and_then(|d| hypr::simple_dispatch(&d, a))
+        {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("hyprsimple-core: {e}");
+                ExitCode::FAILURE
+            }
+        },
         ["watch", w] => watch(w),
         _ => {
             eprintln!("{USAGE}");

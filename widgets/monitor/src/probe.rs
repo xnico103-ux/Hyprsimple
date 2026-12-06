@@ -274,7 +274,11 @@ pub fn gpus() -> Vec<Gpu> {
             }
             let intel = vendor.trim().eq_ignore_ascii_case("0x8086");
             let usage = if intel {
-                intel_usage(&c, &d)
+                // PMU (exact, mais demande CAP_PERFMON) sinon fdinfo DRM, lisible sans privilège.
+                intel_usage(&c, &d).or_else(|| {
+                    let pdev = fs::read_link(&d).ok()?;
+                    crate::fdinfo::usage(pdev.file_name()?.to_str()?)
+                })
             } else {
                 num(&format!("{d}/gpu_busy_percent")).map(|v| v.min(100) as u32)
             };

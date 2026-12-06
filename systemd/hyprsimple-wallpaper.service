@@ -5,6 +5,8 @@ After=graphical-session.target
 
 [Service]
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
+# Moins de zones mémoire glibc : GTK et le décodage vidéo gardent moins de RAM inutilisée.
+Environment=MALLOC_ARENA_MAX=2
 ExecStart=%h/.local/bin/hyprsimple-wallpaper
 Restart=on-failure
 RestartSec=2

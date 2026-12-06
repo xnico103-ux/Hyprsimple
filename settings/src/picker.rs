@@ -7,14 +7,19 @@ fn candidates() -> [(&'static str, Vec<&'static str>); 3] {
     [
         (
             "zenity",
-            vec!["--file-selection", "--title=Choisir un fond d'écran"],
+            vec![
+                "--file-selection",
+                "--title=Choisir un fond d'écran",
+                "--file-filter=Images, vidéos et shaders | *.png *.jpg *.jpeg *.webp *.gif *.mp4 *.webm *.mkv *.mov *.glsl *.frag",
+                "--file-filter=Tous les fichiers | *",
+            ],
         ),
         (
             "kdialog",
             vec![
                 "--getopenfilename",
                 ".",
-                "Fichiers multimédia (*.png *.jpg *.jpeg *.webp *.mp4 *.webm *.mkv *.glsl *.frag)",
+                "*.png *.jpg *.jpeg *.webp *.gif *.mp4 *.webm *.mkv *.mov *.glsl *.frag|Images, vidéos et shaders\n*|Tous les fichiers",
             ],
         ),
         ("yad", vec!["--file", "--title=Choisir un fond d'écran"]),

@@ -5,9 +5,14 @@ After=graphical-session.target
 
 [Service]
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
+# Moins de zones mémoire glibc : GTK et le décodage vidéo gardent moins de RAM inutilisée.
+Environment=MALLOC_ARENA_MAX=2
 Environment=IRONBAR_CONFIG=%h/.config/hyprsimple/generated/ironbar.toml
 Environment=IRONBAR_CSS=%h/.config/hyprsimple/generated/ironbar.css
-ExecStart=ironbar
+# Une barre lancée à la main (sans notre config ni notre CSS) bloquerait celle-ci : on la remplace.
+ExecStartPre=-/usr/bin/env pkill -x ironbar
+# `env` cherche ironbar dans le PATH ci-dessus (donc aussi dans ~/.local/bin).
+ExecStart=/usr/bin/env ironbar
 Restart=on-failure
 RestartSec=2
 

@@ -111,6 +111,23 @@ pub fn set_windows_floating(dir: &Path, floating: bool) -> usize {
     n
 }
 
+/// Action Hyprland à une seule commande (`close`, `fullscreen`, `exit`), écrite en Lua puis, pour
+/// une version plus ancienne, avec l'ancien dispatcher. Sert aux boutons des barres de titre.
+pub fn simple_dispatch(dir: &Path, action: &str) -> Result<(), String> {
+    let (lua, legacy) = match action {
+        "close" => ("hl.dsp.window.close()", "killactive"),
+        "fullscreen" => ("hl.dsp.window.fullscreen()", "fullscreen 1"),
+        "exit" => ("hl.dsp.exit()", "exit"),
+        _ => return Err(format!("action inconnue : {action}")),
+    };
+    for c in [format!("dispatch {lua}"), format!("dispatch {legacy}")] {
+        if matches!(request_at(dir, &c), Ok(r) if matches!(r.trim(), "" | "ok")) {
+            return Ok(());
+        }
+    }
+    Err("Hyprland a refusé la commande".into())
+}
+
 fn valid_address(a: &str) -> bool {
     a.strip_prefix("0x")
         .is_some_and(|h| !h.is_empty() && h.len() <= 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))

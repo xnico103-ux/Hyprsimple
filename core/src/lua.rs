@@ -175,6 +175,11 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg) -> String {
         w,
         "hl.window_rule({{ name = \"hyprsimple-panel\", match = {{ class = \"hyprsimple-panel\" }}, float = true }})"
     );
+    // Les sélecteurs de fichiers (zenity, kdialog) s'ouvrent sans fenêtre parente : flottants.
+    let _ = writeln!(
+        w,
+        "hl.window_rule({{ name = \"hyprsimple-dialogs\", match = {{ class = \"^(zenity|yad|kdialog)$\" }}, float = true }})"
+    );
     let _ = writeln!(w);
     for b in &h.binds {
         let keys = q(&bind_keys(&b.mods, &b.key));
@@ -230,11 +235,11 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg) -> String {
             ctl("bar_color", &color(&theme.surface)),
             ctl("col.text", &color(&theme.foreground)),
             ctl("bar_precedence_over_border", "true"),
-            ctl("on_double_click", "hyprctl dispatch fullscreen 1"),
+            ctl("on_double_click", "hyprsimple-core dispatch fullscreen"),
             ctl(
                 "hyprbars-button",
                 &format!(
-                    "{},14,✕,hyprctl dispatch killactive,{}",
+                    "{},14,✕,hyprsimple-core dispatch close,{}",
                     color(&theme.danger),
                     color(&theme.background)
                 ),
@@ -242,7 +247,7 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg) -> String {
             ctl(
                 "hyprbars-button",
                 &format!(
-                    "{},14,▢,hyprctl dispatch fullscreen 1,{}",
+                    "{},14,▢,hyprsimple-core dispatch fullscreen,{}",
                     color(&theme.accent),
                     color(&theme.background)
                 ),

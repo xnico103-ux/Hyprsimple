@@ -67,7 +67,7 @@ pub fn parse_brightness(out: &str) -> Option<u32> {
 pub const SESSION: [(&str, &str, bool); 5] = [
     ("lock", "Verrouiller", false),
     ("suspend", "Veille", false),
-    ("logout", "Quitter la session", true),
+    ("logout", "Déconnexion", true),
     ("reboot", "Redémarrer", true),
     ("poweroff", "Éteindre", true),
 ];
@@ -76,7 +76,8 @@ pub const SESSION: [(&str, &str, bool); 5] = [
 pub fn session_command(action: &str) -> Option<(&'static str, Vec<&'static str>)> {
     Some(match action {
         "lock" => ("hyprlock", vec![]),
-        "logout" => ("hyprctl", vec!["dispatch", "exit"]),
+        // Hyprland ≥ 0.55 (config Lua) n'accepte plus `dispatch exit` : voir `logout`.
+        "logout" => ("hyprctl", vec!["dispatch", "hl.dsp.exit()"]),
         "suspend" => ("systemctl", vec!["suspend"]),
         "reboot" => ("systemctl", vec!["reboot"]),
         "poweroff" => ("systemctl", vec!["poweroff"]),
@@ -88,11 +89,30 @@ pub fn session_command(action: &str) -> Option<(&'static str, Vec<&'static str>)
 pub fn run_session(action: &str) -> Result<(), String> {
     let (prog, args) =
         session_command(action).ok_or_else(|| format!("action inconnue : {action}"))?;
+    if action == "logout" {
+        return logout();
+    }
     Command::new(prog)
         .args(args)
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("{prog} : {e}"))
+}
+
+/// Quitte Hyprland : dispatcher Lua, puis ancien dispatcher, puis arrêt de la session logind.
+fn logout() -> Result<(), String> {
+    for arg in ["hl.dsp.exit()", "exit"] {
+        if out("hyprctl", &["dispatch", arg]).is_some_and(|o| matches!(o.trim(), "" | "ok")) {
+            return Ok(());
+        }
+    }
+    let id =
+        std::env::var("XDG_SESSION_ID").map_err(|_| "la session n'a pas pu quitter".to_string())?;
+    if run("loginctl", &["terminate-session", &id]) {
+        Ok(())
+    } else {
+        Err("la session n'a pas pu quitter".into())
+    }
 }
 
 /// Sortie standard d'une commande, ou `None` si elle est absente ou échoue.

@@ -7,6 +7,31 @@ export struct Skin {
 export struct Tile { id: string, title: string, sub: string, on: bool }
 export struct Act { id: string, title: string, danger: bool }
 
+// Icônes tracées en vectoriel : aucune police d'icônes à installer.
+component Ico inherits Path {
+    in property <string> kind;
+    in property <color> tint;
+    width: 22px;
+    height: 22px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: transparent;
+    stroke: tint;
+    stroke-width: 1.8px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    commands:
+        kind == "wifi" ? "M2 9 A15 15 0 0 1 22 9 M5.5 12.5 A10 10 0 0 1 18.5 12.5 M9 16 A5 5 0 0 1 15 16 M12 19.5 L12 19.6" :
+        kind == "bluetooth" ? "M7 7 L17 17 L12 22 L12 2 L17 7 L7 17" :
+        kind == "airplane" ? "M21 16 L13 11.5 L13 5 A1.5 1.5 0 0 0 10 5 L10 11.5 L2 16 L2 18 L10 15.5 L10 19 L8 20.5 L8 22 L11.5 21 L15 22 L15 20.5 L13 19 L13 15.5 L21 18 Z" :
+        kind == "mute" ? "M4 9 L8 9 L13 5 L13 19 L8 15 L4 15 Z M17 9 A4 4 0 0 1 17 15" :
+        kind == "lock" ? "M6 11 L18 11 L18 20 L6 20 Z M8.5 11 L8.5 7.5 A3.5 3.5 0 0 1 15.5 7.5 L15.5 11" :
+        kind == "suspend" ? "M20 14.5 A8 8 0 1 1 9.5 4 A6.5 6.5 0 0 0 20 14.5 Z" :
+        kind == "logout" ? "M10 4 L4 4 L4 20 L10 20 M9 12 L20 12 M16 8 L20 12 L16 16" :
+        kind == "reboot" ? "M20 12 A8 8 0 1 1 17.7 6.3 M20 4 L20 9 L15 9" :
+        "M12 3 L12 12 M6.3 6.3 A8 8 0 1 0 17.7 6.3";
+}
+
 // Tuile : la forme suit le style du thème, l'état « actif » reste lisible dans les trois.
 component TileButton inherits Rectangle {
     in property <Tile> t;
@@ -25,6 +50,7 @@ component TileButton inherits Rectangle {
         padding-left: 18px;
         padding-right: 14px;
         spacing: 12px;
+        if skin.style != 1: Ico { kind: t.id; tint: root.fg; y: (parent.height - self.height) / 2; }
         if skin.style == 1: Text {
             width: 14px;
             text: t.on ? "●" : "○";
@@ -124,15 +150,23 @@ component ActButton inherits Rectangle {
     border-width: skin.style == 0 ? 0px : 1px;
     border-color: armed ? skin.danger : skin.line;
     animate background { duration: 120ms; }
+    property <color> fg: armed ? skin.bg : (a.danger && ta.has-hover ? skin.danger : skin.text);
     ta := TouchArea { clicked => { root.tapped(); } }
-    Text {
-        text: armed ? "Confirmer ?" : a.title;
-        color: armed ? skin.bg : (a.danger && ta.has-hover ? skin.danger : skin.text);
-        font-family: skin.style == 1 ? skin.font-mono : skin.font;
-        font-size: skin.style == 1 ? 11px : 13px;
-        font-weight: 600;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        padding-left: 8px;
+        padding-right: 8px;
+        Ico { kind: a.id; tint: fg; y: (parent.height - self.height) / 2; }
+        Text {
+            text: armed ? "Confirmer ?" : a.title;
+            color: fg;
+            font-family: skin.style == 1 ? skin.font-mono : skin.font;
+            font-size: skin.style == 1 ? 11px : 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
 }
 
@@ -184,8 +218,8 @@ export component Panel inherits Window {
             GridLayout {
                 spacing: 8px;
                 for a[i] in acts: ActButton {
-                    row: floor(i / 3);
-                    col: mod(i, 3);
+                    row: floor(i / 2);
+                    col: mod(i, 2);
                     a: a;
                     skin: root.skin;
                     armed: root.armed == a.id;

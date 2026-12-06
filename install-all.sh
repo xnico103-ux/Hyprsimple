@@ -127,7 +127,8 @@ install_arch() {
     say "Paquets (pacman) : Hyprland, Hyprlock, Hypridle + dépendances de compilation"
     # shellcheck disable=SC2086
     run $SUDO pacman -S --needed $NOCONF hyprland hyprlock hypridle \
-        xdg-desktop-portal-hyprland pipewire wireplumber libpulse libnotify foot fuzzel $BUILD_ARCH
+        xdg-desktop-portal-hyprland pipewire wireplumber libpulse libnotify foot fuzzel zenity brightnessctl \
+        gst-plugins-good gst-plugins-bad gst-libav gst-plugin-va $BUILD_ARCH
     if have ironbar; then
         say "Ironbar déjà présent."
     elif pacman -Si ironbar >/dev/null 2>&1; then
@@ -154,7 +155,8 @@ install_fedora() {
     fi
     # shellcheck disable=SC2086
     run $SUDO dnf $y install hyprland hyprlock hypridle xdg-desktop-portal-hyprland \
-        pipewire wireplumber pulseaudio-libs libnotify foot fuzzel $BUILD_FEDORA
+        pipewire wireplumber pulseaudio-libs libnotify foot fuzzel zenity brightnessctl \
+        gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav $BUILD_FEDORA
     if ! have ironbar; then
         # shellcheck disable=SC2086
         run $SUDO dnf $y install $IRON_FEDORA

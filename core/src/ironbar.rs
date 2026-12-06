@@ -74,9 +74,10 @@ pub fn css(t: &ThemeCfg) -> String {
     let rad = t.rounding;
     let mut o = format!(
         "/* Généré par Hyprsimple : ne pas modifier. */\n\
-* {{ font-family: \"{font}\"; border: none; box-shadow: none; }}\n\
+* {{ font-family: \"{font}\"; border: none; box-shadow: none; background-image: none; text-shadow: none; }}\n\
+button {{ background-color: transparent; color: {fg}; min-height: 0; min-width: 0; }}\n\
 #bar {{ background-color: rgba({r}, {g}, {b}, {op:.2}); color: {fg}; border-radius: {rad}px; }}\n\
-#bar .label {{ font-family: \"{mono}\"; font-size: 12px; letter-spacing: 0.3px; color: {fg}; }}\n\
+#bar .label, #bar .clock {{ font-family: \"{mono}\"; font-size: 12px; letter-spacing: 0.3px; color: {fg}; }}\n\
 #bar .label.urgent {{ color: {danger}; }}\n\
 #bar .label.muted {{ color: {muted}; }}\n\
 .workspaces .item {{ color: {muted}; padding: 0 8px; border-radius: {rad}px; }}\n\
@@ -94,21 +95,22 @@ pub fn css(t: &ThemeCfg) -> String {
             ".workspaces .item.focused {{ border-bottom: 2px solid {accent}; }}\n"
         ),
         WidgetStyle::Pill => format!(
-            "#bar .label {{ background-color: {surface}; border-radius: 999px; padding: 2px 12px; margin: 4px 3px; }}\n\
+            "#bar .label, #bar .clock {{ background-color: {surface}; border-radius: 999px; padding: 2px 12px; margin: 4px 3px; }}\n\
 #hs-panel button {{ background-color: {accent}; color: {bg}; border-radius: 999px; margin: 4px 3px; }}\n\
 .workspaces .item.focused {{ background-color: {accent}; color: {bg}; }}\n",
             bg = &t.background[..7]
         ),
         WidgetStyle::Outline => format!(
-            "#bar .label {{ border: 1px solid {muted}; border-radius: {rad}px; padding: 1px 10px; margin: 4px 3px; }}\n\
+            "#bar .label, #bar .clock {{ border: 1px solid {muted}; border-radius: {rad}px; padding: 1px 10px; margin: 4px 3px; }}\n\
 #hs-panel button {{ border: 1px solid {accent}; color: {accent}; border-radius: {rad}px; margin: 4px 3px; }}\n\
 .workspaces .item.focused {{ border: 1px solid {accent}; }}\n"
         ),
         WidgetStyle::Underline => format!(
-            "#bar .label {{ border-bottom: 2px solid {muted}; padding: 0 8px; margin: 0 3px; }}\n\
+            "#bar .label, #bar .clock {{ border-bottom: 2px solid {muted}; padding: 0 8px; margin: 0 3px; }}\n\
 .workspaces .item.focused {{ border-bottom: 2px solid {accent}; }}\n"
         ),
     });
+    o.push_str("#bar .clock .label { background: none; border: none; padding: 0; margin: 0; }\n");
     // Couleur propre à chaque widget (`#hs-<nom>` : voir `module`).
     for (w, c) in &t.widget_colors {
         let _ = writeln!(o, "#hs-{w} {{ color: {}; }}", &c[..7]);
