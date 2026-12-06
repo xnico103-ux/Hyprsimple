@@ -17,8 +17,9 @@ fn parse_cpu(stat: &str) -> Option<(u64, u64)> {
     if v.len() < 5 {
         return None;
     }
+    // guest et guest_nice sont déjà inclus dans user et nice : on ne somme que 8 champs.
     // idle + iowait comptent comme inactifs.
-    Some((v.iter().sum(), v[3] + v[4]))
+    Some((v.iter().take(8).sum(), v[3] + v[4]))
 }
 
 /// Pourcentage de CPU utilisé entre deux relevés.
@@ -117,6 +118,12 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn guest_time_is_not_counted_twice() {
+        let l = "cpu  100 0 100 800 0 0 0 0 500 500\n";
+        assert_eq!(parse_cpu(l), Some((1000, 800)));
+    }
 
     #[test]
     fn cpu_percent_from_two_samples() {

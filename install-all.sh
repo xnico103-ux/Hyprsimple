@@ -273,15 +273,14 @@ if [ "$DRY" = 0 ]; then
     fi
     export PATH="$HOME/.local/bin:$PATH"
     if have systemctl && systemctl --user daemon-reload 2>/dev/null; then
-        systemctl --user enable hyprsimple.target 2>/dev/null \
-            && say "hyprsimple.target activé (démarrage à la prochaine session Hyprland)"
+        say "hyprsimple.target sera lancé par la config Hyprland (hl.exec_cmd) à chaque session"
     else
-        warn "systemd utilisateur indisponible : active plus tard avec  systemctl --user enable hyprsimple.target"
+        warn "systemd utilisateur indisponible : lance-le à la main avec  systemctl --user start hyprsimple.target"
     fi
     case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "Ajoute ~/.local/bin à ton PATH." ;; esac
 else
     echo "   \$ copie de la config d'exemple si hypr/hyprland.lua est absent (dans $XDG_CONFIG_HOME ou ~/.config)"
-    echo "   \$ systemctl --user daemon-reload && systemctl --user enable hyprsimple.target"
+    echo "   \$ systemctl --user daemon-reload  (le target est lancé par hyprland.lua)"
 fi
 
 say "Terminé. Ferme ta session, relance-la sous Hyprland, puis ouvre : hyprsimple-settings"

@@ -20,7 +20,10 @@ const HEIGHT: i32 = 0x3056;
 const LINUX_DRM_FOURCC_EXT: i32 = 0x3271;
 const YUV_COLOR_SPACE_HINT: i32 = 0x327B;
 const SAMPLE_RANGE_HINT: i32 = 0x327C;
+const ITU_REC601: i32 = 0x327F;
 const ITU_REC709: i32 = 0x3280;
+const ITU_REC2020: i32 = 0x3281;
+const YUV_FULL_RANGE: i32 = 0x3282;
 const YUV_NARROW_RANGE: i32 = 0x3283;
 const PLANE_FD: [i32; 4] = [0x3272, 0x3275, 0x3278, 0x3440];
 const PLANE_OFFSET: [i32; 4] = [0x3273, 0x3276, 0x3279, 0x3441];
@@ -29,6 +32,59 @@ const PLANE_MOD_LO: [i32; 4] = [0x3443, 0x3445, 0x3447, 0x3449];
 const PLANE_MOD_HI: [i32; 4] = [0x3444, 0x3446, 0x3448, 0x344A];
 pub const TEXTURE_EXTERNAL_OES: u32 = 0x8D65;
 
+/// Matrice et plage YUV d'un flux vidéo (valeurs `EGL_ITU_REC*` et `EGL_YUV_*_RANGE`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Color {
+    space: i32,
+    full_range: bool,
+}
+
+impl Default for Color {
+    /// BT.709 « limited » : le cas des décodeurs VA quand le flux ne précise rien.
+    fn default() -> Self {
+        Color {
+            space: ITU_REC709,
+            full_range: false,
+        }
+    }
+}
+
+impl Color {
+    /// Lit le champ `colorimetry` des caps GStreamer : nom (`bt709`, `bt601`, `bt2020`, `srgb`…)
+    /// ou forme canonique `plage:matrice:transfert:primaires`.
+    pub fn from_gst(s: &str) -> Color {
+        let d = Color::default();
+        match s {
+            "bt709" => d,
+            "bt601" => Color {
+                space: ITU_REC601,
+                ..d
+            },
+            "bt2020" | "bt2100-pq" => Color {
+                space: ITU_REC2020,
+                ..d
+            },
+            "srgb" => Color {
+                full_range: true,
+                ..d
+            },
+            _ => {
+                let mut f = s.split(':').map(|x| x.parse::<u32>().ok());
+                let range = f.next().flatten();
+                let matrix = f.next().flatten();
+                Color {
+                    space: match matrix {
+                        Some(4) => ITU_REC601,
+                        Some(6) => ITU_REC2020,
+                        _ => ITU_REC709,
+                    },
+                    full_range: range == Some(1),
+                }
+            }
+        }
+    }
+}
+
 /// Liste d'attributs `eglCreateImageKHR` pour un tampon DMA-BUF (fonction pure, testée).
 pub fn dmabuf_attribs(
     fourcc: u32,
@@ -36,6 +92,7 @@ pub fn dmabuf_attribs(
     planes: &[Plane],
     modifier: u64,
     with_modifier: bool,
+    color: Color,
 ) -> Vec<i32> {
     let mut a = vec![
         WIDTH,
@@ -63,12 +120,16 @@ pub fn dmabuf_attribs(
             ]);
         }
     }
-    // Les décodeurs VA produisent du BT.709 « limited » ; le pilote fait la conversion YUV→RGB.
+    // Le pilote fait la conversion YUV→RGB avec la matrice et la plage annoncées par le flux.
     a.extend([
         YUV_COLOR_SPACE_HINT,
-        ITU_REC709,
+        color.space,
         SAMPLE_RANGE_HINT,
-        YUV_NARROW_RANGE,
+        if color.full_range {
+            YUV_FULL_RANGE
+        } else {
+            YUV_NARROW_RANGE
+        },
         egl::NONE,
     ]);
     a
@@ -100,8 +161,9 @@ impl DmabufImporter {
         size: (u32, u32),
         planes: &[Plane],
         modifier: u64,
+        color: Color,
     ) -> Result<(), String> {
-        let attribs = dmabuf_attribs(fourcc, size, planes, modifier, self.with_modifier);
+        let attribs = dmabuf_attribs(fourcc, size, planes, modifier, self.with_modifier, color);
         // SAFETY: pointeurs de fonctions EGL valides (extensions vérifiées) ; `attribs` est
         // terminé par EGL_NONE ; les fd sont ceux du tampon vivant.
         unsafe {
@@ -127,7 +189,8 @@ pub struct Egl {
     display: egl::Display,
     config: egl::Config,
     ctx: egl::Context,
-    swap_interval_set: bool,
+    /// Surfaces dont l'intervalle de swap est déjà à 0 (réglage propre à la surface courante).
+    swap_interval_set: Vec<egl::Surface>,
 }
 
 impl Egl {
@@ -174,7 +237,7 @@ impl Egl {
             display,
             config,
             ctx,
-            swap_interval_set: false,
+            swap_interval_set: Vec::new(),
         })
     }
 
@@ -191,10 +254,11 @@ impl Egl {
         self.inst
             .make_current(self.display, Some(s), Some(s), Some(self.ctx))
             .map_err(|e| format!("eglMakeCurrent: {e}"))?;
-        if !self.swap_interval_set {
+        if !self.swap_interval_set.contains(&s) {
             // Pas de blocage dans eglSwapBuffers : la cadence vient des frame callbacks.
+            // eglSwapInterval agit sur la surface courante : à refaire pour chaque écran.
             let _ = self.inst.swap_interval(self.display, 0);
-            self.swap_interval_set = true;
+            self.swap_interval_set.push(s);
         }
         Ok(())
     }
@@ -205,9 +269,10 @@ impl Egl {
             .map_err(|e| format!("eglSwapBuffers: {e}"))
     }
 
-    pub fn destroy_surface(&self, s: egl::Surface) {
+    pub fn destroy_surface(&mut self, s: egl::Surface) {
         let _ = self.inst.make_current(self.display, None, None, None);
         let _ = self.inst.destroy_surface(self.display, s);
+        self.swap_interval_set.retain(|x| *x != s);
     }
 
     /// Construit l'importeur DMA-BUF si le pilote expose les extensions requises.
@@ -274,6 +339,7 @@ mod tests {
             &planes,
             0x0100_0000_0000_0001,
             true,
+            Color::default(),
         );
         assert_eq!(
             &a[..6],
@@ -288,13 +354,28 @@ mod tests {
     }
 
     #[test]
+    fn colorimetry_parsing() {
+        assert_eq!(Color::from_gst("bt709"), Color::default());
+        assert_eq!(Color::from_gst("bt601").space, ITU_REC601);
+        assert_eq!(Color::from_gst("bt2020").space, ITU_REC2020);
+        assert!(Color::from_gst("1:1:7:1").full_range);
+        assert_eq!(Color::from_gst("2:4:2:4").space, ITU_REC601);
+        assert_eq!(Color::from_gst("n'importe quoi"), Color::default());
+    }
+
+    #[test]
     fn modifier_omitted_when_invalid_or_unsupported() {
         let p = [Plane {
             fd: 3,
             offset: 0,
             pitch: 64,
         }];
-        assert!(!dmabuf_attribs(1, (8, 8), &p, MOD_INVALID, true).contains(&PLANE_MOD_LO[0]));
-        assert!(!dmabuf_attribs(1, (8, 8), &p, 5, false).contains(&PLANE_MOD_LO[0]));
+        assert!(
+            !dmabuf_attribs(1, (8, 8), &p, MOD_INVALID, true, Color::default())
+                .contains(&PLANE_MOD_LO[0])
+        );
+        assert!(
+            !dmabuf_attribs(1, (8, 8), &p, 5, false, Color::default()).contains(&PLANE_MOD_LO[0])
+        );
     }
 }

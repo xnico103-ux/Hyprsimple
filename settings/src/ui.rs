@@ -397,14 +397,33 @@ fn meter(title: &str, detail: String, value: f32, known: bool) -> MeterRow {
     }
 }
 
-fn push_monitor(b: &Backend, prev: &mut Option<(u64, u64)>) {
+/// Mesures brutes, relevées hors du fil de l'interface (les sondes lisent /sys et /proc).
+struct MonData {
+    cpu: Option<(u64, u64)>,
+    mem: Option<(u64, u64)>,
+    gpus: Vec<hyprsimple_monitor::probe::Gpu>,
+    disks: Vec<hyprsimple_monitor::probe::Disk>,
+}
+
+fn sample_monitor() -> MonData {
+    use hyprsimple_monitor::probe as p;
+    MonData {
+        cpu: std::fs::read_to_string("/proc/stat")
+            .ok()
+            .and_then(|s| p::parse_cpu(&s)),
+        mem: std::fs::read_to_string("/proc/meminfo")
+            .ok()
+            .and_then(|s| p::parse_mem(&s)),
+        gpus: p::gpus(),
+        disks: p::disks(),
+    }
+}
+
+fn push_monitor(b: &Backend, prev: &mut Option<(u64, u64)>, d: MonData) {
     use hyprsimple_monitor::probe as p;
     let rows = |v: Vec<MeterRow>| ModelRc::new(VecModel::from(v));
-    let now = std::fs::read_to_string("/proc/stat")
-        .ok()
-        .and_then(|s| p::parse_cpu(&s));
-    let pct = (*prev).zip(now).map(|(a, c)| p::cpu_percent(a, c));
-    *prev = now;
+    let pct = (*prev).zip(d.cpu).map(|(a, c)| p::cpu_percent(a, c));
+    *prev = d.cpu;
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     b.set_mon_cpu(rows(vec![meter(
         "Utilisation",
@@ -412,23 +431,21 @@ fn push_monitor(b: &Backend, prev: &mut Option<(u64, u64)>) {
         pct.unwrap_or(0) as f32,
         pct.is_some(),
     )]));
-    let mem = std::fs::read_to_string("/proc/meminfo")
-        .ok()
-        .and_then(|s| p::parse_mem(&s));
     b.set_mon_mem(rows(
-        mem.map(|(used, total)| {
-            meter(
-                "RAM",
-                format!("{} / {}", p::human(used * 1024), p::human(total * 1024)),
-                (used * 100 / total.max(1)) as f32,
-                true,
-            )
-        })
-        .into_iter()
-        .collect(),
+        d.mem
+            .map(|(used, total)| {
+                meter(
+                    "RAM",
+                    format!("{} / {}", p::human(used * 1024), p::human(total * 1024)),
+                    (used * 100 / total.max(1)) as f32,
+                    true,
+                )
+            })
+            .into_iter()
+            .collect(),
     ));
     b.set_mon_gpus(rows(
-        p::gpus()
+        d.gpus
             .into_iter()
             .map(|g| {
                 let detail = g.detail();
@@ -442,7 +459,7 @@ fn push_monitor(b: &Backend, prev: &mut Option<(u64, u64)>) {
             .collect(),
     ));
     b.set_mon_disks(rows(
-        p::disks()
+        d.disks
             .into_iter()
             .map(|d| {
                 meter(
@@ -978,11 +995,26 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
     });
 
     let w = ui.as_weak();
-    let prev_cpu = Rc::new(RefCell::new(None));
+    let prev_cpu = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let busy = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     b.on_monitor_refresh(move || {
-        if let Some(ui) = w.upgrade() {
-            push_monitor(&ui.global::<Backend>(), &mut prev_cpu.borrow_mut());
+        use std::sync::atomic::Ordering::AcqRel;
+        // Pas de relevé en double : on saute si le précédent n'est pas fini.
+        if busy
+            .compare_exchange(false, true, AcqRel, std::sync::atomic::Ordering::Acquire)
+            .is_err()
+        {
+            return;
         }
+        let (w, prev, busy) = (w.clone(), prev_cpu.clone(), busy.clone());
+        std::thread::spawn(move || {
+            let data = sample_monitor();
+            let _ = w.upgrade_in_event_loop(move |ui| {
+                let mut p = prev.lock().unwrap_or_else(|e| e.into_inner());
+                push_monitor(&ui.global::<Backend>(), &mut p, data);
+            });
+            busy.store(false, std::sync::atomic::Ordering::Release);
+        });
     });
     let w = ui.as_weak();
     b.on_boot_refresh(move || {

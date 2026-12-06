@@ -92,11 +92,16 @@ pub fn run_session(action: &str) -> Result<(), String> {
     if action == "logout" {
         return logout();
     }
-    Command::new(prog)
-        .args(args)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("{prog} : {e}"))
+    let mut cmd = Command::new(prog);
+    cmd.args(args);
+    if action == "lock" {
+        // L'écran de verrouillage suit le thème : on utilise la config générée si elle existe.
+        let conf = protocols::config::config_dir().join("generated/hyprlock.conf");
+        if conf.is_file() {
+            cmd.arg("-c").arg(conf);
+        }
+    }
+    cmd.spawn().map(|_| ()).map_err(|e| format!("{prog} : {e}"))
 }
 
 /// Quitte Hyprland : dispatcher Lua, puis ancien dispatcher, puis arrêt de la session logind.

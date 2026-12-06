@@ -83,6 +83,9 @@ impl Comp {
     }
 }
 
+/// Une seule écriture/activation de réglages à la fois (les connexions sont traitées en parallèle).
+static APPLY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub struct Engine {
     pub paths: Paths,
     /// Dossier des sockets de Hyprland, `None` hors session Hyprland.
@@ -168,9 +171,14 @@ impl Engine {
 
     fn restart_bar(&self) {
         if self.restart_bar {
-            let _ = std::process::Command::new("systemctl")
+            match std::process::Command::new("systemctl")
                 .args(["--user", "restart", "hyprsimple-ironbar.service"])
-                .status();
+                .status()
+            {
+                Ok(s) if s.success() => {}
+                Ok(s) => eprintln!("restart_bar: systemctl a échoué ({s})"),
+                Err(e) => eprintln!("restart_bar: systemctl introuvable: {e}"),
+            }
         }
     }
 
@@ -227,6 +235,7 @@ impl Engine {
 
     /// Valide, sauvegarde, écrit, active ; restaure l'ancien état en cas d'échec.
     pub fn apply(&self, name: &str, text: &str) -> Result<(), String> {
+        let _guard = APPLY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let c = Comp::from_name(name).ok_or_else(|| format!("composant inconnu « {name} »"))?;
         let core = CoreCfg::load_from(&self.paths.root).unwrap_or_default();
         let dir = self.dir_for(c, &core.profile);

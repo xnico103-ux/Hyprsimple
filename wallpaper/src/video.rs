@@ -298,7 +298,12 @@ impl VideoContent {
         }
         let size = (info.width(), info.height());
         unsafe { gl.bind_texture(TEXTURE_EXTERNAL_OES, Some(tex)) };
-        imp.bind_to_bound_texture(info.fourcc(), size, &planes, info.modifier())?;
+        let color = caps
+            .structure(0)
+            .and_then(|s| s.get::<&str>("colorimetry").ok())
+            .map(crate::egl::Color::from_gst)
+            .unwrap_or_default();
+        imp.bind_to_bound_texture(info.fourcc(), size, &planes, info.modifier(), color)?;
         self.size = size;
         self.held = Some(sample);
         self.has_frame = true;
