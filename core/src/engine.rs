@@ -102,6 +102,14 @@ fn or_default<T: Component>(dir: &Path, warnings: &mut Vec<String>) -> T {
     })
 }
 
+/// Le fichier n'existe pas (ou ne peut pas exister : un parent n'est pas un dossier).
+fn absent(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+    )
+}
+
 impl Engine {
     pub fn from_env() -> Self {
         Self {
@@ -327,19 +335,23 @@ impl Engine {
         let _guard = APPLY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // Tous les fichiers générés sont sauvegardés : si Hyprland refuse, on les remet tous.
         let files = self.generated_files();
-        let old: Vec<Option<String>> = files
-            .iter()
-            .map(|f| std::fs::read_to_string(f).ok())
-            .collect();
+        // Seule l'absence d'un fichier signifie « à supprimer au retour arrière » : toute autre
+        // erreur de lecture (droits, UTF-8…) interrompt avant de toucher à quoi que ce soit.
+        let mut old: Vec<Option<String>> = Vec::new();
+        for f in &files {
+            match std::fs::read_to_string(f) {
+                Ok(t) => old.push(Some(t)),
+                Err(e) if absent(&e) => old.push(None),
+                Err(e) => return Err(format!("lecture de {f:?} avant rechargement: {e}")),
+            }
+        }
         // Remet tous les fichiers générés dans leur état d'origine (puis recharge Hyprland).
         let restore = |reload: bool| -> Result<(), String> {
             for (f, o) in files.iter().zip(&old) {
                 match o {
                     Some(t) => store::write_atomic(f, t).map_err(|e| format!("{f:?}: {e}"))?,
                     None => match std::fs::remove_file(f) {
-                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                            return Err(format!("{f:?}: {e}"))
-                        }
+                        Err(e) if !absent(&e) => return Err(format!("{f:?}: {e}")),
                         _ => {}
                     },
                 }
@@ -528,14 +540,27 @@ mod tests {
         let e = engine("reload-gen");
         e.apply("theme", "rounding = 20").unwrap();
         let lua = fs::read_to_string(&e.paths.hypr_generated).unwrap();
-        // Le thème change, mais l'écriture d'ironbar.css échouera (c'est un dossier) : generated.lua
-        // aura déjà été réécrit à ce moment-là.
+        // Le thème change ; `generated` est un fichier : generated.lua est réécrit, puis
+        // l'écriture suivante échoue (le dossier ne peut pas être créé).
         fs::write(e.paths.root.join("theme.toml"), "rounding = 30").unwrap();
-        let css = e.paths.ironbar_css();
-        fs::remove_file(&css).unwrap();
-        fs::create_dir_all(&css).unwrap();
+        let dir = e.paths.root.join("generated");
+        fs::remove_dir_all(&dir).unwrap();
+        fs::write(&dir, "x").unwrap();
         let err = e.reload_all().unwrap_err();
         assert!(err.starts_with("annulé"), "{err}");
+        assert_eq!(fs::read_to_string(&e.paths.hypr_generated).unwrap(), lua);
+    }
+
+    #[test]
+    fn reload_all_refuses_when_a_generated_file_is_unreadable() {
+        let e = engine("reload-unreadable");
+        e.apply("theme", "rounding = 20").unwrap();
+        let css = e.paths.ironbar_css();
+        fs::remove_file(&css).unwrap();
+        fs::create_dir_all(&css).unwrap(); // lecture impossible, mais le fichier « existe »
+        let lua = fs::read_to_string(&e.paths.hypr_generated).unwrap();
+        let err = e.reload_all().unwrap_err();
+        assert!(err.contains("lecture"), "{err}");
         assert_eq!(fs::read_to_string(&e.paths.hypr_generated).unwrap(), lua);
     }
 

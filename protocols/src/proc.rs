@@ -54,27 +54,34 @@ struct Pipe {
 }
 
 impl Pipe {
-    fn new(fd: OwnedFd) -> Self {
-        // SAFETY: fcntl sur un descripteur valide que nous possédons.
+    fn new(fd: OwnedFd) -> io::Result<Self> {
+        // SAFETY: fcntl sur un descripteur valide que nous possédons. Si le mode non bloquant
+        // n'est pas acquis, une lecture pourrait bloquer indéfiniment : on refuse de continuer.
         unsafe {
             let fl = libc::fcntl(fd.as_raw_fd(), libc::F_GETFL);
-            libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, fl | libc::O_NONBLOCK);
+            if fl < 0 || libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, fl | libc::O_NONBLOCK) < 0 {
+                return Err(io::Error::last_os_error());
+            }
         }
-        Pipe {
+        Ok(Pipe {
             fd: Some(fd),
             buf: Vec::new(),
-        }
+        })
     }
 
-    /// Lit tout ce qui est disponible ; ferme le descripteur à la fin du flux.
+    /// Lit ce qui est disponible, au plus `PUMP_MAX` octets par appel : un flux continu ne peut
+    /// pas monopoliser la boucle, qui revérifie l'échéance entre deux appels. Ferme le
+    /// descripteur à la fin du flux.
     fn pump(&mut self) {
         let Some(fd) = &self.fd else { return };
         let mut chunk = [0u8; 4096];
-        loop {
+        let mut taken = 0;
+        while taken < PUMP_MAX {
             // SAFETY: lecture dans un tampon local de la taille indiquée.
             let n = unsafe { libc::read(fd.as_raw_fd(), chunk.as_mut_ptr().cast(), chunk.len()) };
             if n > 0 {
                 self.buf.extend_from_slice(&chunk[..n as usize]);
+                taken += n as usize;
                 continue;
             }
             if n < 0 {
@@ -90,6 +97,11 @@ impl Pipe {
         }
     }
 }
+
+/// Octets lus par tube et par tour de boucle avant de revérifier l'échéance.
+const PUMP_MAX: usize = 64 * 1024;
+/// Sortie capturée maximale par tube : au-delà, le flux est coupé (commande bavarde).
+const OUT_MAX: usize = 16 * 1024 * 1024;
 
 /// Attend qu'une des sorties soit lisible (au plus `ms` millisecondes).
 fn wait_readable(pipes: &[&Pipe], ms: i32) {
@@ -119,13 +131,29 @@ pub fn output(cmd: &mut Command, timeout: Duration) -> io::Result<Output> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    let mut out = Pipe::new(OwnedFd::from(child.stdout.take().expect("stdout")));
-    let mut err = Pipe::new(OwnedFd::from(child.stderr.take().expect("stderr")));
+    let pipes = Pipe::new(OwnedFd::from(child.stdout.take().expect("stdout"))).and_then(|o| {
+        Pipe::new(OwnedFd::from(child.stderr.take().expect("stderr"))).map(|e| (o, e))
+    });
+    let (mut out, mut err) = match pipes {
+        Ok(p) => p,
+        Err(e) => {
+            kill_group(&mut child);
+            let _ = child.wait();
+            return Err(e);
+        }
+    };
     let deadline = Instant::now() + timeout;
     let mut exited: Option<(ExitStatus, Instant)> = None;
     loop {
         out.pump();
         err.pump();
+        if out.buf.len() > OUT_MAX || err.buf.len() > OUT_MAX {
+            kill_group(&mut child);
+            let _ = child.wait();
+            return Err(io::Error::other(
+                "sortie trop volumineuse, commande interrompue",
+            ));
+        }
         if exited.is_none() {
             if let Some(s) = child.try_wait()? {
                 exited = Some((s, Instant::now()));
@@ -246,6 +274,17 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "a");
         assert_eq!(String::from_utf8_lossy(&o.stderr).trim(), "b");
         let _ = Command::new("pkill").args(["-f", "sleep 31339"]).status();
+    }
+
+    #[test]
+    fn endless_output_cannot_bypass_the_timeout() {
+        let t = Instant::now();
+        let r = output(
+            Command::new("sh").args(["-c", "yes"]),
+            Duration::from_millis(300),
+        );
+        assert!(r.is_err());
+        assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
     }
 
     #[test]
