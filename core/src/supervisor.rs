@@ -54,9 +54,18 @@ pub fn spawn(name: String, make: impl Fn() -> Command + Send + 'static) -> Servi
                         Ok(Ev::Exit(Ok(status))) => eprintln!("{name} arrêté ({status})"),
                         Ok(Ev::Exit(Err(e))) => eprintln!("{name}: attente impossible: {e}"),
                         Ok(Ev::Stop) | Err(_) => {
+                            // SIGTERM d'abord (le service peut nettoyer ses enfants), SIGKILL
+                            // seulement s'il ne s'arrête pas dans la seconde.
                             if let Ok(pid) = i32::try_from(pid) {
                                 // SAFETY: simple appel système sur le PID de notre enfant.
-                                unsafe { libc::kill(pid, libc::SIGKILL) };
+                                unsafe { libc::kill(pid, libc::SIGTERM) };
+                                if !matches!(
+                                    rx.recv_timeout(Duration::from_secs(1)),
+                                    Ok(Ev::Exit(_))
+                                ) {
+                                    // SAFETY: idem ; le waiter reste seul à appeler `wait`.
+                                    unsafe { libc::kill(pid, libc::SIGKILL) };
+                                }
                             }
                             let _ = waiter.join();
                             eprintln!("{name} arrêté sur demande");

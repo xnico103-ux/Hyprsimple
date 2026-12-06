@@ -143,7 +143,14 @@ impl Engine {
     }
 
     /// Écrit les fichiers générés (Lua et Ironbar) depuis l'état courant sur disque.
+    /// Prend le verrou global : deux générations ne se croisent jamais.
     pub fn generate(&self) -> Result<Loaded, String> {
+        let _guard = APPLY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        self.generate_locked()
+    }
+
+    /// Comme `generate`, pour un appelant qui tient déjà `APPLY_LOCK`.
+    fn generate_locked(&self) -> Result<Loaded, String> {
         let l = self.load();
         store::write_atomic(
             &self.paths.hypr_generated,
@@ -207,7 +214,7 @@ impl Engine {
                 Ok(())
             }
             Comp::Theme | Comp::Hyprland => {
-                self.generate()?;
+                self.generate_locked()?;
                 if c == Comp::Theme {
                     self.restart_bar();
                 }
@@ -217,7 +224,7 @@ impl Engine {
                 if let Some(pool) = crate::supervisor::WIDGETS.get() {
                     pool.sync(&self.load().wanted_widgets(), crate::widget_command);
                 }
-                self.generate()?;
+                self.generate_locked()?;
                 self.restart_bar();
                 Ok(())
             }
@@ -225,7 +232,7 @@ impl Engine {
                 if let Some(pool) = crate::supervisor::WIDGETS.get() {
                     pool.sync(&self.load().wanted_widgets(), crate::widget_command);
                 }
-                self.generate()?;
+                self.generate_locked()?;
                 self.restart_bar();
                 let _ = self.wallpaper(&WallpaperCmd::Reload);
                 self.reload_hypr()
@@ -293,7 +300,7 @@ impl Engine {
     }
 
     pub fn reload_all(&self) -> Result<Loaded, String> {
-        let l = self.generate()?;
+        let l = self.generate_locked()?;
         self.restart_bar();
         let _ = self.wallpaper(&WallpaperCmd::Reload);
         self.reload_hypr()?;

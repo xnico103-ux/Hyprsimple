@@ -74,7 +74,13 @@ pub fn apply(
 ) -> Result<(), String> {
     validate(content).map_err(|e| format!("invalide: {e}"))?;
 
-    let previous = fs::read_to_string(target).ok();
+    // Fichier absent (première installation) ≠ fichier illisible : dans le second cas on refuse
+    // d'écraser, sinon on ne pourrait plus rien restaurer.
+    let previous = match fs::read_to_string(target) {
+        Ok(t) => Some(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("lecture de l'ancien état: {e}")),
+    };
     if let Some(prev) = &previous {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -87,16 +93,22 @@ pub fn apply(
     write_atomic(target, content).map_err(|e| format!("écriture: {e}"))?;
 
     if let Err(e) = activate() {
-        match &previous {
-            Some(prev) => {
-                let _ = write_atomic(target, prev);
-            }
-            None => {
-                let _ = fs::remove_file(target);
-            }
-        }
-        let _ = activate(); // recharge l'ancien état
-        return Err(format!("annulé: {e}"));
+        let restored = match &previous {
+            Some(prev) => write_atomic(target, prev).map_err(|e| format!("restauration: {e}")),
+            None => match fs::remove_file(target) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    Err(format!("suppression: {e}"))
+                }
+                _ => Ok(()),
+            },
+        };
+        // On recharge l'ancien état seulement si le fichier a bien été remis en place.
+        let reloaded = restored
+            .and_then(|()| activate().map_err(|e| format!("rechargement de l'ancien état: {e}")));
+        return Err(match reloaded {
+            Ok(()) => format!("annulé: {e}"),
+            Err(r) => format!("annulé: {e} ; ATTENTION, retour arrière incomplet ({r})"),
+        });
     }
     Ok(())
 }
@@ -186,5 +198,33 @@ mod tests {
             apply(&t, &format!("v{i}"), &b, 3, |_| Ok(()), || Ok(())).unwrap();
         }
         assert_eq!(fs::read_dir(&b).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn unreadable_target_is_not_treated_as_absent() {
+        let d = temp_dir("unread");
+        let (t, b) = (d.join("a.lua"), d.join("bak"));
+        fs::create_dir(&t).unwrap(); // lecture impossible, mais le chemin existe
+        let r = apply(&t, "v1", &b, 5, |_| Ok(()), || Ok(()));
+        assert!(r.unwrap_err().contains("lecture de l'ancien état"));
+        assert!(t.is_dir());
+    }
+
+    #[test]
+    fn failed_reload_of_old_state_is_reported() {
+        let d = temp_dir("rb2");
+        let (t, b) = (d.join("a.lua"), d.join("bak"));
+        fs::write(&t, "v1").unwrap();
+        let r = apply(
+            &t,
+            "v2",
+            &b,
+            5,
+            |_| Ok(()),
+            || Err("toujours refusé".into()),
+        );
+        let e = r.unwrap_err();
+        assert!(e.contains("retour arrière incomplet"), "{e}");
+        assert_eq!(fs::read_to_string(&t).unwrap(), "v1");
     }
 }

@@ -102,23 +102,46 @@ fn watch_hyprland(engine: Arc<Engine>, st: server::Shared) {
     let mut pauses = Pauses::default();
     let mut wait = 2u64;
     loop {
+        // Recalcule les pauses voulues depuis l'état courant et envoie la différence.
+        let mut recompute =
+            |fullscreen: &BTreeSet<String>, off: &BTreeSet<String>, global_fs: bool| {
+                let wp = engine.load().wallpaper;
+                let mut want = BTreeSet::new();
+                if wp.pause_on_fullscreen {
+                    want.extend(fullscreen.iter().cloned());
+                }
+                if wp.pause_when_screen_off {
+                    want.extend(off.iter().cloned());
+                }
+                for c in pauses.diff(&want, wp.pause_on_fullscreen && global_fs) {
+                    let _ = engine.wallpaper(&c);
+                }
+            };
+        // État initial (au démarrage et à chaque reconnexion à Hyprland) : on ne dépend pas
+        // d'un événement futur pour savoir ce qui est déjà en plein écran ou éteint.
+        if let Some(s) = hypr::snapshot(&dir) {
+            st.lock().unwrap_or_else(|e| e.into_inner()).fullscreen = !s.fullscreen.is_empty();
+            fullscreen = s.fullscreen.into_iter().collect();
+            off = s.off.into_iter().collect();
+            global_fs = false;
+            recompute(&fullscreen, &off, global_fs);
+        }
         let r = hypr::events_at(&dir, |event| {
-            match event {
+            let refresh = match event {
                 hypr::Event::Fullscreen(on) => {
                     st.lock().unwrap_or_else(|e| e.into_inner()).fullscreen = on;
-                    match hypr::fullscreen_outputs(&dir) {
-                        Some(v) => {
-                            fullscreen = v.into_iter().collect();
-                            global_fs = false;
-                        }
-                        None => global_fs = on,
-                    }
+                    // Sans relevé possible, on retient au moins « un plein écran quelque part ».
+                    global_fs = on;
+                    true
                 }
-                hypr::Event::Workspace => {
-                    if let Some(v) = hypr::fullscreen_outputs(&dir) {
-                        fullscreen = v.into_iter().collect();
-                        global_fs = false;
-                    }
+                // Espace, écran actif ou écran branché : tout est relu.
+                hypr::Event::Workspace | hypr::Event::FocusedMon | hypr::Event::MonitorAdded(_) => {
+                    true
+                }
+                hypr::Event::MonitorRemoved(output) => {
+                    fullscreen.remove(&output);
+                    off.remove(&output);
+                    false
                 }
                 hypr::Event::Dpms(output, on) => {
                     if on {
@@ -126,25 +149,22 @@ fn watch_hyprland(engine: Arc<Engine>, st: server::Shared) {
                     } else {
                         off.insert(output);
                     }
+                    false
                 }
-                hypr::Event::MonitorRemoved(output) => {
-                    fullscreen.remove(&output);
-                    off.remove(&output);
-                }
-                hypr::Event::ConfigReloaded => {}
-                _ => return,
+                // Les réglages (pause_on_fullscreen…) peuvent avoir changé : on recalcule.
+                hypr::Event::ConfigReloaded => false,
+                hypr::Event::Other => return,
+            };
+            if refresh {
+                if let Some(s) = hypr::snapshot(&dir) {
+                    let any = !s.fullscreen.is_empty();
+                    st.lock().unwrap_or_else(|e| e.into_inner()).fullscreen = any;
+                    fullscreen = s.fullscreen.into_iter().collect();
+                    off = s.off.into_iter().collect();
+                    global_fs = false;
+                } // sinon `global_fs` (ou l'état précédent) reste valable
             }
-            let wp = engine.load().wallpaper;
-            let mut want = BTreeSet::new();
-            if wp.pause_on_fullscreen {
-                want.extend(fullscreen.iter().cloned());
-            }
-            if wp.pause_when_screen_off {
-                want.extend(off.iter().cloned());
-            }
-            for c in pauses.diff(&want, wp.pause_on_fullscreen && global_fs) {
-                let _ = engine.wallpaper(&c);
-            }
+            recompute(&fullscreen, &off, global_fs);
         });
         // Hyprland injoignable : on espace les tentatives (2 s → 30 s) au lieu de boucler.
         wait = if r.is_err() { (wait * 2).min(30) } else { 2 };

@@ -67,7 +67,8 @@ fn is_sink_event(line: &str) -> bool {
 }
 
 /// Lance `pactl subscribe` ; chaque événement utile envoie un `()`. `None` si pactl est absent.
-/// Tue `pactl subscribe` quand la session se termine (sinon il resterait jusqu'à son prochain écrit).
+/// Tue `pactl subscribe` quand la session se termine (sinon il resterait jusqu'à son prochain écrit) ;
+/// si le widget meurt sans passer par ici, `PR_SET_PDEATHSIG` (ci-dessous) prend le relais.
 struct Guard(Child);
 impl Drop for Guard {
     fn drop(&mut self) {
@@ -77,13 +78,24 @@ impl Drop for Guard {
 }
 
 fn subscribe() -> Option<(Guard, Receiver<()>)> {
-    let mut child = Command::new("pactl")
-        .arg("subscribe")
+    use std::os::unix::process::CommandExt;
+    let mut cmd = Command::new("pactl");
+    cmd.arg("subscribe")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    // Le superviseur peut tuer le widget sans que `Guard` s'exécute (SIGKILL) : on demande au
+    // noyau d'arrêter `pactl` dès que notre processus disparaît, quelle que soit la cause.
+    // SAFETY: `prctl` est async-signal-safe et ne touche à aucune mémoire de Rust.
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn().ok()?;
     let out = child.stdout.take()?;
     let (tx, rx) = channel();
     std::thread::spawn(move || {

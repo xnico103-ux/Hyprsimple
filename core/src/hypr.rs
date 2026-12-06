@@ -13,6 +13,8 @@ pub enum Event {
     Dpms(String, bool),
     /// Changement d'espace de travail : l'état plein écran par écran est à relire.
     Workspace,
+    /// Changement d'écran actif : l'état plein écran par écran est à relire.
+    FocusedMon,
     ConfigReloaded,
     Other,
 }
@@ -30,6 +32,7 @@ pub fn parse_event(line: &str) -> Event {
             Event::Dpms(m.trim().to_string(), st.trim() != "0")
         }
         "workspacev2" => Event::Workspace,
+        "focusedmonv2" => Event::FocusedMon,
         "configreloaded" => Event::ConfigReloaded,
         _ => Event::Other,
     }
@@ -81,14 +84,44 @@ fn ours(errors: &str) -> Option<String> {
     (!lines.is_empty()).then(|| lines.join("; "))
 }
 
-/// Écrans dont l'espace de travail affiché contient une fenêtre en plein écran.
-pub fn fullscreen_outputs(dir: &Path) -> Option<Vec<String>> {
-    let ws = request_at(dir, "j/workspaces").ok()?;
-    let mon = request_at(dir, "j/monitors").ok()?;
-    fullscreen_outputs_from(&ws, &mon)
+/// État des écrans à un instant : plein écran sur l'espace affiché, écran éteint (DPMS).
+#[derive(Debug, Default, PartialEq)]
+pub struct Snapshot {
+    pub fullscreen: Vec<String>,
+    pub off: Vec<String>,
 }
 
-pub fn fullscreen_outputs_from(workspaces: &str, monitors: &str) -> Option<Vec<String>> {
+/// Relève l'état des écrans. Hyprland n'offre pas de requête unique pour les espaces de travail
+/// ET les écrans : on lit les écrans, les espaces, puis de nouveau les écrans, et on recommence
+/// si l'espace affiché a changé entre-temps (3 essais ; `None` si l'état ne se stabilise pas).
+pub fn snapshot(dir: &Path) -> Option<Snapshot> {
+    for _ in 0..3 {
+        let m1 = request_at(dir, "j/monitors").ok()?;
+        let ws = request_at(dir, "j/workspaces").ok()?;
+        let m2 = request_at(dir, "j/monitors").ok()?;
+        if shown_workspaces(&m1)? == shown_workspaces(&m2)? {
+            return snapshot_from(&ws, &m2);
+        }
+    }
+    None
+}
+
+fn shown_workspaces(monitors: &str) -> Option<Vec<(String, i64)>> {
+    let mon: serde_json::Value = serde_json::from_str(monitors).ok()?;
+    Some(
+        mon.as_array()?
+            .iter()
+            .filter_map(|m| {
+                Some((
+                    m.get("name")?.as_str()?.to_string(),
+                    m.get("activeWorkspace")?.get("id")?.as_i64()?,
+                ))
+            })
+            .collect(),
+    )
+}
+
+pub fn snapshot_from(workspaces: &str, monitors: &str) -> Option<Snapshot> {
     let ws: serde_json::Value = serde_json::from_str(workspaces).ok()?;
     let mon: serde_json::Value = serde_json::from_str(monitors).ok()?;
     let full: Vec<i64> = ws
@@ -97,17 +130,23 @@ pub fn fullscreen_outputs_from(workspaces: &str, monitors: &str) -> Option<Vec<S
         .filter(|w| w.get("hasfullscreen").and_then(|b| b.as_bool()) == Some(true))
         .filter_map(|w| w.get("id")?.as_i64())
         .collect();
-    Some(
-        mon.as_array()?
-            .iter()
-            .filter(|m| {
-                m.get("activeWorkspace")
-                    .and_then(|a| a.get("id")?.as_i64())
-                    .is_some_and(|id| full.contains(&id))
-            })
-            .filter_map(|m| m.get("name")?.as_str().map(String::from))
-            .collect(),
-    )
+    let mut snap = Snapshot::default();
+    for m in mon.as_array()? {
+        let Some(name) = m.get("name").and_then(|n| n.as_str()) else {
+            continue;
+        };
+        let on_full = m
+            .get("activeWorkspace")
+            .and_then(|a| a.get("id")?.as_i64())
+            .is_some_and(|id| full.contains(&id));
+        if on_full {
+            snap.fullscreen.push(name.to_string());
+        }
+        if m.get("dpmsStatus").and_then(|b| b.as_bool()) == Some(false) {
+            snap.off.push(name.to_string());
+        }
+    }
+    Some(snap)
 }
 
 /// Passe les fenêtres déjà ouvertes en flottant ou en mosaïque (les règles ne touchent que les
@@ -204,8 +243,26 @@ mod tests {
     fn fullscreen_is_reported_per_displayed_output() {
         let ws = r#"[{"id":1,"hasfullscreen":true},{"id":2,"hasfullscreen":false},{"id":3,"hasfullscreen":true}]"#;
         let mon = r#"[{"name":"DP-1","activeWorkspace":{"id":1}},{"name":"HDMI-A-1","activeWorkspace":{"id":2}},{"name":"eDP-1","activeWorkspace":{"id":9}}]"#;
-        assert_eq!(fullscreen_outputs_from(ws, mon), Some(vec!["DP-1".into()]));
-        assert_eq!(fullscreen_outputs_from("pas du json", mon), None);
+        let s = snapshot_from(ws, mon).unwrap();
+        assert_eq!(s.fullscreen, vec!["DP-1".to_string()]);
+        assert!(s.off.is_empty());
+        assert_eq!(snapshot_from("pas du json", mon), None);
+    }
+
+    #[test]
+    fn dpms_status_is_read_from_monitors() {
+        let mon = r#"[{"name":"DP-1","dpmsStatus":false,"activeWorkspace":{"id":1}},{"name":"eDP-1","dpmsStatus":true,"activeWorkspace":{"id":2}}]"#;
+        let s = snapshot_from("[]", mon).unwrap();
+        assert_eq!(s.off, vec!["DP-1".to_string()]);
+        assert_eq!(parse_event("focusedmonv2>>DP-1,3"), Event::FocusedMon);
+    }
+
+    #[test]
+    fn unstable_workspace_view_is_detected() {
+        let a = r#"[{"name":"DP-1","activeWorkspace":{"id":1}}]"#;
+        let b = r#"[{"name":"DP-1","activeWorkspace":{"id":2}}]"#;
+        assert_ne!(shown_workspaces(a), shown_workspaces(b));
+        assert_eq!(shown_workspaces(a), shown_workspaces(a));
     }
 
     fn temp_dir(tag: &str) -> PathBuf {

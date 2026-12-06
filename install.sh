@@ -18,9 +18,9 @@ if [ "${1:-}" = "--from-source" ]; then
     done
     cp systemd/*.service systemd/*.target "$UNITS/"
     mkdir -p "$DATA/applications"
-    cp integrations/applications/*.desktop "$HOME/.local/share/applications/"
+    cp integrations/applications/*.desktop "$DATA/applications/"
     mkdir -p "$DATA/hyprsimple/themes"
-    cp themes/*.toml "$HOME/.local/share/hyprsimple/themes/"
+    cp themes/*.toml "$DATA/hyprsimple/themes/"
 else
     REPO="${HYPRSIMPLE_REPO:?définir HYPRSIMPLE_REPO=utilisateur/depot}"
     TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
