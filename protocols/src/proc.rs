@@ -1,9 +1,8 @@
 //! Lancement de commandes externes avec délai maximal : un outil bloqué (`nvidia-smi`, `pactl`,
 //! `systemctl`…) ne doit jamais figer le composant qui l'interroge.
-use std::io::{self, Read};
+use std::io;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
-use std::sync::mpsc::{channel, Receiver};
-use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -44,60 +43,126 @@ fn wait_deadline(child: &mut Child, timeout: Duration) -> io::Result<ExitStatus>
 }
 
 /// Après la fin de la commande, un descendant peut garder les tubes ouverts : on n'attend pas
-/// plus que ce délai les dernières données.
+/// plus que ce délai (global, pour les deux tubes) les dernières données.
 const PIPE_GRACE: Duration = Duration::from_millis(300);
 
-/// Lecteur de tube : accumule par morceaux dans un tampon partagé, pour qu'on puisse récupérer
-/// ce qui est déjà arrivé même si un descendant garde le tube ouvert.
-struct Reader {
-    buf: Arc<Mutex<Vec<u8>>>,
-    done: Receiver<()>,
+/// Tube de sortie lu sans thread : descripteur non bloquant, fermé (donc rendu au système) dès
+/// la fin du flux ou dès qu'on abandonne. Aucune lecture ne peut rester bloquée.
+struct Pipe {
+    fd: Option<OwnedFd>,
+    buf: Vec<u8>,
 }
 
-fn reader(mut r: impl Read + Send + 'static) -> Reader {
-    let buf = Arc::new(Mutex::new(Vec::new()));
-    let (tx, done) = channel();
-    let shared = buf.clone();
-    thread::spawn(move || {
-        let mut chunk = [0u8; 4096];
-        while let Ok(n) = r.read(&mut chunk) {
-            if n == 0 {
-                break;
-            }
-            shared
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .extend_from_slice(&chunk[..n]);
+impl Pipe {
+    fn new(fd: OwnedFd) -> Self {
+        // SAFETY: fcntl sur un descripteur valide que nous possédons.
+        unsafe {
+            let fl = libc::fcntl(fd.as_raw_fd(), libc::F_GETFL);
+            libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, fl | libc::O_NONBLOCK);
         }
-        let _ = tx.send(());
-    });
-    Reader { buf, done }
+        Pipe {
+            fd: Some(fd),
+            buf: Vec::new(),
+        }
+    }
+
+    /// Lit tout ce qui est disponible ; ferme le descripteur à la fin du flux.
+    fn pump(&mut self) {
+        let Some(fd) = &self.fd else { return };
+        let mut chunk = [0u8; 4096];
+        loop {
+            // SAFETY: lecture dans un tampon local de la taille indiquée.
+            let n = unsafe { libc::read(fd.as_raw_fd(), chunk.as_mut_ptr().cast(), chunk.len()) };
+            if n > 0 {
+                self.buf.extend_from_slice(&chunk[..n as usize]);
+                continue;
+            }
+            if n < 0 {
+                let e = io::Error::last_os_error();
+                match e.kind() {
+                    io::ErrorKind::Interrupted => continue,
+                    io::ErrorKind::WouldBlock => return,
+                    _ => {}
+                }
+            }
+            self.fd = None; // fin du flux ou erreur : on ferme
+            return;
+        }
+    }
+}
+
+/// Attend qu'une des sorties soit lisible (au plus `ms` millisecondes).
+fn wait_readable(pipes: &[&Pipe], ms: i32) {
+    let mut fds: Vec<libc::pollfd> = pipes
+        .iter()
+        .filter_map(|p| p.fd.as_ref())
+        .map(|fd| libc::pollfd {
+            fd: fd.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        })
+        .collect();
+    if fds.is_empty() {
+        thread::sleep(Duration::from_millis(ms as u64));
+    } else {
+        // SAFETY: tableau de pollfd valide pour la durée de l'appel.
+        unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, ms) };
+    }
 }
 
 /// Équivalent de `Command::output` borné dans le temps (entrée standard fermée). Ni la commande,
-/// ni ses descendants, ni la lecture des tubes ne peuvent dépasser `timeout` (+ 300 ms).
+/// ni ses descendants, ni la lecture des tubes ne peuvent dépasser `timeout` (+ 300 ms au total).
+/// Un seul fil : stdout et stderr sont lus en parallèle par `poll`, sans thread à abandonner.
 pub fn output(cmd: &mut Command, timeout: Duration) -> io::Result<Output> {
     let mut child = own_group(cmd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    // Lecture en parallèle : une sortie volumineuse ne bloque pas la commande.
-    let out = child.stdout.take().map(reader);
-    let err = child.stderr.take().map(reader);
-    let status = wait_deadline(&mut child, timeout)?;
-    let grab = |r: Option<Reader>| {
-        r.map(|r| {
-            let _ = r.done.recv_timeout(PIPE_GRACE); // fin du flux, ou abandon après le délai
-            std::mem::take(&mut *r.buf.lock().unwrap_or_else(|e| e.into_inner()))
-        })
-        .unwrap_or_default()
-    };
-    Ok(Output {
-        status,
-        stdout: grab(out),
-        stderr: grab(err),
-    })
+    let mut out = Pipe::new(OwnedFd::from(child.stdout.take().expect("stdout")));
+    let mut err = Pipe::new(OwnedFd::from(child.stderr.take().expect("stderr")));
+    let deadline = Instant::now() + timeout;
+    let mut exited: Option<(ExitStatus, Instant)> = None;
+    loop {
+        out.pump();
+        err.pump();
+        if exited.is_none() {
+            if let Some(s) = child.try_wait()? {
+                exited = Some((s, Instant::now()));
+            }
+        }
+        let open = out.fd.is_some() || err.fd.is_some();
+        match &exited {
+            Some((status, _)) if !open => {
+                return Ok(Output {
+                    status: *status,
+                    stdout: out.buf,
+                    stderr: err.buf,
+                });
+            }
+            Some((status, at)) if at.elapsed() >= PIPE_GRACE => {
+                // Un descendant retient encore un tube : on garde ce qui est arrivé, les
+                // descripteurs sont fermés à la sortie de la fonction.
+                return Ok(Output {
+                    status: *status,
+                    stdout: out.buf,
+                    stderr: err.buf,
+                });
+            }
+            None if Instant::now() >= deadline => {
+                kill_group(&mut child);
+                let _ = child.wait();
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "commande trop lente, interrompue",
+                ));
+            }
+            _ => {}
+        }
+        // Sommeil court : réveil dès qu'un tube est lisible, sinon on revérifie la fin du
+        // processus (qui n'est pas signalée par les tubes) toutes les 20 ms.
+        wait_readable(&[&out, &err], 20);
+    }
 }
 
 /// Équivalent de `Command::status` borné dans le temps (aucune entrée ni sortie, donc aucun tube
@@ -163,6 +228,37 @@ mod tests {
         assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
         assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "bonjour");
         let _ = Command::new("pkill").args(["-f", "sleep 31338"]).status();
+    }
+
+    #[test]
+    fn both_pipes_held_wait_one_global_grace() {
+        let t = Instant::now();
+        let o = output(
+            Command::new("sh").args(["-c", "sleep 31339 & echo a; echo b >&2"]),
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        assert!(
+            t.elapsed() < Duration::from_millis(550),
+            "{:?}",
+            t.elapsed()
+        );
+        assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "a");
+        assert_eq!(String::from_utf8_lossy(&o.stderr).trim(), "b");
+        let _ = Command::new("pkill").args(["-f", "sleep 31339"]).status();
+    }
+
+    #[test]
+    fn large_output_is_complete() {
+        let o = output(
+            Command::new("sh").args([
+                "-c",
+                "head -c 300000 /dev/zero; head -c 200000 /dev/zero >&2",
+            ]),
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        assert_eq!((o.stdout.len(), o.stderr.len()), (300_000, 200_000));
     }
 
     #[test]

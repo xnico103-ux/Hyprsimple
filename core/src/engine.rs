@@ -331,27 +331,37 @@ impl Engine {
             .iter()
             .map(|f| std::fs::read_to_string(f).ok())
             .collect();
-        let l = self.generate_locked()?;
+        // Remet tous les fichiers générés dans leur état d'origine (puis recharge Hyprland).
+        let restore = |reload: bool| -> Result<(), String> {
+            for (f, o) in files.iter().zip(&old) {
+                match o {
+                    Some(t) => store::write_atomic(f, t).map_err(|e| format!("{f:?}: {e}"))?,
+                    None => match std::fs::remove_file(f) {
+                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                            return Err(format!("{f:?}: {e}"))
+                        }
+                        _ => {}
+                    },
+                }
+            }
+            if reload {
+                self.reload_hypr()?;
+            }
+            Ok(())
+        };
+        let report = |e: String, back: Result<(), String>| match back {
+            Ok(()) => format!("annulé: {e}"),
+            Err(r) => format!("annulé: {e} ; ATTENTION, retour arrière incomplet ({r})"),
+        };
+        // Une erreur de génération (écriture, thème invalide…) peut survenir après que certains
+        // fichiers aient déjà été réécrits : on les restaure aussi (Hyprland n'a rien vu).
+        let l = match self.generate_locked() {
+            Ok(l) => l,
+            Err(e) => return Err(report(e, restore(false))),
+        };
         // Hyprland valide d'abord ; barre et fond d'écran ne sont touchés qu'ensuite.
         if let Err(e) = self.reload_hypr() {
-            let back = (|| -> Result<(), String> {
-                for (f, o) in files.iter().zip(&old) {
-                    match o {
-                        Some(t) => store::write_atomic(f, t).map_err(|e| format!("{f:?}: {e}"))?,
-                        None => match std::fs::remove_file(f) {
-                            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                                return Err(format!("{f:?}: {e}"))
-                            }
-                            _ => {}
-                        },
-                    }
-                }
-                self.reload_hypr()
-            })();
-            return Err(match back {
-                Ok(()) => format!("annulé: {e}"),
-                Err(r) => format!("annulé: {e} ; ATTENTION, retour arrière incomplet ({r})"),
-            });
+            return Err(report(e, restore(true)));
         }
         self.restart_bar();
         let _ = self.wallpaper(&WallpaperCmd::Reload);
@@ -511,6 +521,22 @@ mod tests {
             .map(|f| fs::read_to_string(f).unwrap())
             .collect();
         assert_eq!(before, after, "un fichier généré n'a pas été restauré");
+    }
+
+    #[test]
+    fn reload_all_generation_error_restores_written_files() {
+        let e = engine("reload-gen");
+        e.apply("theme", "rounding = 20").unwrap();
+        let lua = fs::read_to_string(&e.paths.hypr_generated).unwrap();
+        // Le thème change, mais l'écriture d'ironbar.css échouera (c'est un dossier) : generated.lua
+        // aura déjà été réécrit à ce moment-là.
+        fs::write(e.paths.root.join("theme.toml"), "rounding = 30").unwrap();
+        let css = e.paths.ironbar_css();
+        fs::remove_file(&css).unwrap();
+        fs::create_dir_all(&css).unwrap();
+        let err = e.reload_all().unwrap_err();
+        assert!(err.starts_with("annulé"), "{err}");
+        assert_eq!(fs::read_to_string(&e.paths.hypr_generated).unwrap(), lua);
     }
 
     #[test]
