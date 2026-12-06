@@ -142,6 +142,16 @@ impl Engine {
         }
     }
 
+    /// Fichiers produits par `generate`.
+    fn generated_files(&self) -> Vec<PathBuf> {
+        vec![
+            self.paths.hypr_generated.clone(),
+            self.paths.ironbar_config(),
+            self.paths.ironbar_css(),
+            self.paths.hyprlock_config(),
+        ]
+    }
+
     /// Écrit les fichiers générés (Lua et Ironbar) depuis l'état courant sur disque.
     /// Prend le verrou global : deux générations ne se croisent jamais.
     pub fn generate(&self) -> Result<Loaded, String> {
@@ -219,10 +229,11 @@ impl Engine {
             }
             Comp::Theme | Comp::Hyprland => {
                 self.generate_locked()?;
+                self.reload_hypr()?;
                 if c == Comp::Theme {
                     self.restart_bar();
                 }
-                self.reload_hypr()
+                Ok(())
             }
             Comp::Bar => {
                 if let Some(pool) = crate::supervisor::WIDGETS.get() {
@@ -237,9 +248,10 @@ impl Engine {
                     pool.sync(&self.load().wanted_widgets(), crate::widget_command);
                 }
                 self.generate_locked()?;
+                self.reload_hypr()?;
                 self.restart_bar();
                 let _ = self.wallpaper(&WallpaperCmd::Reload);
-                self.reload_hypr()
+                Ok(())
             }
         }
     }
@@ -312,23 +324,37 @@ impl Engine {
     }
 
     pub fn reload_all(&self) -> Result<Loaded, String> {
-        // Ce que Hyprland lit : si lui seul refuse le rechargement, on remet l'ancien fichier.
-        let old_lua = std::fs::read_to_string(&self.paths.hypr_generated).ok();
+        let _guard = APPLY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // Tous les fichiers générés sont sauvegardés : si Hyprland refuse, on les remet tous.
+        let files = self.generated_files();
+        let old: Vec<Option<String>> = files
+            .iter()
+            .map(|f| std::fs::read_to_string(f).ok())
+            .collect();
         let l = self.generate_locked()?;
-        self.restart_bar();
-        let _ = self.wallpaper(&WallpaperCmd::Reload);
+        // Hyprland valide d'abord ; barre et fond d'écran ne sont touchés qu'ensuite.
         if let Err(e) = self.reload_hypr() {
-            let back = match old_lua {
-                Some(old) => store::write_atomic(&self.paths.hypr_generated, &old)
-                    .map_err(|e| format!("restauration: {e}"))
-                    .and_then(|()| self.reload_hypr()),
-                None => Err("aucune ancienne version".to_string()),
-            };
+            let back = (|| -> Result<(), String> {
+                for (f, o) in files.iter().zip(&old) {
+                    match o {
+                        Some(t) => store::write_atomic(f, t).map_err(|e| format!("{f:?}: {e}"))?,
+                        None => match std::fs::remove_file(f) {
+                            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                                return Err(format!("{f:?}: {e}"))
+                            }
+                            _ => {}
+                        },
+                    }
+                }
+                self.reload_hypr()
+            })();
             return Err(match back {
                 Ok(()) => format!("annulé: {e}"),
                 Err(r) => format!("annulé: {e} ; ATTENTION, retour arrière incomplet ({r})"),
             });
         }
+        self.restart_bar();
+        let _ = self.wallpaper(&WallpaperCmd::Reload);
         Ok(l)
     }
 }
@@ -449,5 +475,59 @@ mod tests {
             .contains("rounding = 0"));
         e.set_profile("").unwrap();
         assert_eq!(e.load().theme.rounding, ThemeCfg::default().rounding);
+    }
+
+    #[test]
+    fn reload_all_refusal_restores_every_generated_file() {
+        use std::os::unix::net::UnixListener;
+        let mut e = engine("reload-rb");
+        e.apply("theme", "rounding = 20").unwrap();
+        let files = e.generated_files();
+        let before: Vec<String> = files
+            .iter()
+            .map(|f| fs::read_to_string(f).unwrap())
+            .collect();
+        // Le thème change sur disque ; Hyprland refusera le rechargement qui en découle.
+        fs::write(e.paths.root.join("theme.toml"), "rounding = 30").unwrap();
+        let sock_dir = e.paths.root.join("hyprsock");
+        fs::create_dir_all(&sock_dir).unwrap();
+        let l = UnixListener::bind(sock_dir.join(".socket.sock")).unwrap();
+        let t = std::thread::spawn(move || {
+            let mut n = 0;
+            for s in l.incoming().take(2) {
+                let mut s = s.unwrap();
+                let mut b = [0u8; 64];
+                let _ = std::io::Read::read(&mut s, &mut b);
+                n += 1;
+                let _ = s.write_all(if n == 1 { b"erreur lua" } else { b"ok" });
+            }
+        });
+        e.hypr_dir = Some(sock_dir);
+        let err = e.reload_all().unwrap_err();
+        t.join().unwrap();
+        assert!(err.starts_with("annulé"), "{err}");
+        let after: Vec<String> = files
+            .iter()
+            .map(|f| fs::read_to_string(f).unwrap())
+            .collect();
+        assert_eq!(before, after, "un fichier généré n'a pas été restauré");
+    }
+
+    #[test]
+    fn reload_all_waits_for_the_global_lock() {
+        let e = std::sync::Arc::new(engine("reload-lock"));
+        let guard = APPLY_LOCK.lock().unwrap_or_else(|x| x.into_inner());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let e2 = e.clone();
+        std::thread::spawn(move || {
+            let _ = e2.reload_all();
+            let _ = tx.send(());
+        });
+        assert!(
+            rx.recv_timeout(Duration::from_millis(300)).is_err(),
+            "reload_all s'est exécuté sans le verrou"
+        );
+        drop(guard);
+        assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok());
     }
 }

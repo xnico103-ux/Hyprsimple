@@ -3506,6 +3506,7 @@ name = "protocols"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "libc",
  "serde",
  "serde_json",
  "tar",
