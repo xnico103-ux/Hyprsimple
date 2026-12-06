@@ -4,8 +4,10 @@
 #   ./install.sh                 télécharge la dernière version publiée (vérifie le SHA-256)
 set -eu
 BIN="$HOME/.local/bin"
-UNITS="$HOME/.config/systemd/user"
-HYPR="$HOME/.config/hypr"
+CFG="${XDG_CONFIG_HOME:-$HOME/.config}"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+UNITS="$CFG/systemd/user"
+HYPR="$CFG/hypr"
 mkdir -p "$BIN" "$UNITS" "$HYPR/hyprsimple"
 
 if [ "${1:-}" = "--from-source" ]; then
@@ -15,9 +17,9 @@ if [ "${1:-}" = "--from-source" ]; then
         install -m755 "target/release/$b" "$BIN/$b"
     done
     cp systemd/*.service systemd/*.target "$UNITS/"
-    mkdir -p "$HOME/.local/share/applications"
+    mkdir -p "$DATA/applications"
     cp integrations/applications/*.desktop "$HOME/.local/share/applications/"
-    mkdir -p "$HOME/.local/share/hyprsimple/themes"
+    mkdir -p "$DATA/hyprsimple/themes"
     cp themes/*.toml "$HOME/.local/share/hyprsimple/themes/"
 else
     REPO="${HYPRSIMPLE_REPO:?définir HYPRSIMPLE_REPO=utilisateur/depot}"
@@ -29,6 +31,9 @@ else
     tar -xzf "$TMP/h.tar.gz" -C "$TMP"
     install -m755 "$TMP"/hyprsimple-* "$BIN/"
     cp "$TMP"/systemd/* "$UNITS/"
+    mkdir -p "$DATA/applications" "$DATA/hyprsimple/themes"
+    cp "$TMP"/integrations/applications/*.desktop "$DATA/applications/"
+    cp "$TMP"/themes/*.toml "$DATA/hyprsimple/themes/"
 fi
 
 # Thèmes fournis : copiés chez toi une seule fois (tu peux les supprimer, ils ne reviennent pas).

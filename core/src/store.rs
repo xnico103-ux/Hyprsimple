@@ -8,9 +8,13 @@ pub fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, content)?;
-    fs::rename(&tmp, path)
+    // Nom unique par appel : deux écritures simultanées ne partagent jamais le même fichier.
+    let tmp = protocols::unique_tmp(path);
+    let r = fs::write(&tmp, content).and_then(|()| fs::rename(&tmp, path));
+    if r.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    r
 }
 
 fn backup_prefix(target: &Path) -> String {

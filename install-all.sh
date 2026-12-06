@@ -21,6 +21,7 @@ set -euo pipefail
 REPO="${HYPRSIMPLE_REPO:-xnico103-ux/Hyprsimple}"
 BRANCH="${HYPRSIMPLE_BRANCH:-main}"
 SRC="${HYPRSIMPLE_SRC:-$HOME/.local/src/hyprsimple}"
+IRONBAR_REF="${HYPRSIMPLE_IRONBAR_REF:-v0.19.1}"
 DRY=0 YES=0 SYSTEM=1 IRONBAR=1 PLYMOUTH=0 NOCONF=""
 
 for a in "$@"; do
@@ -107,7 +108,8 @@ build_ironbar() {
     say "Ironbar : compilation depuis les sources (GTK 4.20+ requis)"
     local tmp
     tmp="$(mktemp -d)"
-    run git clone --depth 1 https://github.com/JakeStanger/ironbar "$tmp/ironbar"
+    # Version fixée (HYPRSIMPLE_IRONBAR_REF pour en changer) : deux installations donnent le même Ironbar.
+    run git clone --depth 1 --branch "$IRONBAR_REF" https://github.com/JakeStanger/ironbar "$tmp/ironbar"
     if [ "$DRY" = 1 ]; then
         echo "   \$ (cd $tmp/ironbar && cargo build --locked --release) && install -Dm755 target/release/ironbar ~/.local/bin/ironbar"
         rm -rf "$tmp"
@@ -129,7 +131,9 @@ install_arch() {
     run $SUDO pacman -S --needed $NOCONF hyprland hyprlock hypridle \
         xdg-desktop-portal-hyprland pipewire wireplumber libpulse libnotify foot fuzzel zenity brightnessctl \
         gst-plugins-good gst-plugins-bad gst-libav gst-plugin-va $BUILD_ARCH
-    if have ironbar; then
+    if [ "$IRONBAR" != 1 ]; then
+        warn "Ironbar ignoré (--no-ironbar). La barre ne s'affichera pas."
+    elif have ironbar; then
         say "Ironbar déjà présent."
     elif pacman -Si ironbar >/dev/null 2>&1; then
         # shellcheck disable=SC2086
@@ -157,7 +161,7 @@ install_fedora() {
     run $SUDO dnf $y install hyprland hyprlock hypridle xdg-desktop-portal-hyprland \
         pipewire wireplumber pulseaudio-libs libnotify foot fuzzel zenity brightnessctl \
         gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav $BUILD_FEDORA
-    if ! have ironbar; then
+    if [ "$IRONBAR" = 1 ] && ! have ironbar; then
         # shellcheck disable=SC2086
         run $SUDO dnf $y install $IRON_FEDORA
         ensure_rust
@@ -185,7 +189,7 @@ install_debian() {
         warn "Compile-les depuis https://github.com/hyprwm (Hyprland, hyprlock, hypridle) ou utilise"
         warn "Arch/CachyOS/Fedora. Hyprsimple sera quand même installé."
     fi
-    if ! have ironbar; then
+    if [ "$IRONBAR" = 1 ] && ! have ironbar; then
         if apt-cache show libgtk4-layer-shell-dev >/dev/null 2>&1; then
             # shellcheck disable=SC2086
             run $SUDO apt-get install $y $IRON_DEBIAN
@@ -257,7 +261,7 @@ if [ "$PLYMOUTH" = 1 ]; then
 fi
 
 # ---------- configuration Hyprland ----------
-HYPR="$HOME/.config/hypr"
+HYPR="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
 if [ "$DRY" = 0 ]; then
     if [ ! -e "$HYPR/hyprland.lua" ]; then
         say "Aucune config Hyprland : exemple Hyprsimple copié dans $HYPR/hyprland.lua"
@@ -276,7 +280,7 @@ if [ "$DRY" = 0 ]; then
     fi
     case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "Ajoute ~/.local/bin à ton PATH." ;; esac
 else
-    echo "   \$ copie de la config d'exemple si ~/.config/hypr/hyprland.lua est absent"
+    echo "   \$ copie de la config d'exemple si hypr/hyprland.lua est absent (dans $XDG_CONFIG_HOME ou ~/.config)"
     echo "   \$ systemctl --user daemon-reload && systemctl --user enable hyprsimple.target"
 fi
 

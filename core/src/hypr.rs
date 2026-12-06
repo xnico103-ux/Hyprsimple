@@ -9,6 +9,10 @@ pub enum Event {
     Fullscreen(bool),
     MonitorAdded(String),
     MonitorRemoved(String),
+    /// Écran éteint (`false`) ou rallumé (`true`) par la gestion d'énergie (DPMS).
+    Dpms(String, bool),
+    /// Changement d'espace de travail : l'état plein écran par écran est à relire.
+    Workspace,
     ConfigReloaded,
     Other,
 }
@@ -21,6 +25,11 @@ pub fn parse_event(line: &str) -> Event {
         "fullscreen" => Event::Fullscreen(data.trim() == "1"),
         "monitoraddedv2" => Event::MonitorAdded(monitor()),
         "monitorremovedv2" => Event::MonitorRemoved(monitor()),
+        "dpms" => {
+            let (m, st) = data.split_once(',').unwrap_or((data, "1"));
+            Event::Dpms(m.trim().to_string(), st.trim() != "0")
+        }
+        "workspacev2" => Event::Workspace,
         "configreloaded" => Event::ConfigReloaded,
         _ => Event::Other,
     }
@@ -72,11 +81,33 @@ fn ours(errors: &str) -> Option<String> {
     (!lines.is_empty()).then(|| lines.join("; "))
 }
 
-/// Nom du moniteur qui porte le focus (`hyprctl activeworkspace -j` → champ `monitor`).
-pub fn active_monitor(dir: &Path) -> Option<String> {
-    let t = request_at(dir, "j/activeworkspace").ok()?;
-    let v: serde_json::Value = serde_json::from_str(&t).ok()?;
-    v.get("monitor")?.as_str().map(String::from)
+/// Écrans dont l'espace de travail affiché contient une fenêtre en plein écran.
+pub fn fullscreen_outputs(dir: &Path) -> Option<Vec<String>> {
+    let ws = request_at(dir, "j/workspaces").ok()?;
+    let mon = request_at(dir, "j/monitors").ok()?;
+    fullscreen_outputs_from(&ws, &mon)
+}
+
+pub fn fullscreen_outputs_from(workspaces: &str, monitors: &str) -> Option<Vec<String>> {
+    let ws: serde_json::Value = serde_json::from_str(workspaces).ok()?;
+    let mon: serde_json::Value = serde_json::from_str(monitors).ok()?;
+    let full: Vec<i64> = ws
+        .as_array()?
+        .iter()
+        .filter(|w| w.get("hasfullscreen").and_then(|b| b.as_bool()) == Some(true))
+        .filter_map(|w| w.get("id")?.as_i64())
+        .collect();
+    Some(
+        mon.as_array()?
+            .iter()
+            .filter(|m| {
+                m.get("activeWorkspace")
+                    .and_then(|a| a.get("id")?.as_i64())
+                    .is_some_and(|id| full.contains(&id))
+            })
+            .filter_map(|m| m.get("name")?.as_str().map(String::from))
+            .collect(),
+    )
 }
 
 /// Passe les fenêtres déjà ouvertes en flottant ou en mosaïque (les règles ne touchent que les
@@ -157,7 +188,24 @@ mod tests {
         );
         assert_eq!(parse_event("configreloaded>>"), Event::ConfigReloaded);
         assert_eq!(parse_event("workspace>>2"), Event::Other);
+        assert_eq!(parse_event("workspacev2>>2,2"), Event::Workspace);
+        assert_eq!(
+            parse_event("dpms>>DP-1,0"),
+            Event::Dpms("DP-1".into(), false)
+        );
+        assert_eq!(
+            parse_event("dpms>>DP-1,1"),
+            Event::Dpms("DP-1".into(), true)
+        );
         assert_eq!(parse_event("n'importe quoi"), Event::Other);
+    }
+
+    #[test]
+    fn fullscreen_is_reported_per_displayed_output() {
+        let ws = r#"[{"id":1,"hasfullscreen":true},{"id":2,"hasfullscreen":false},{"id":3,"hasfullscreen":true}]"#;
+        let mon = r#"[{"name":"DP-1","activeWorkspace":{"id":1}},{"name":"HDMI-A-1","activeWorkspace":{"id":2}},{"name":"eDP-1","activeWorkspace":{"id":9}}]"#;
+        assert_eq!(fullscreen_outputs_from(ws, mon), Some(vec!["DP-1".into()]));
+        assert_eq!(fullscreen_outputs_from("pas du json", mon), None);
     }
 
     fn temp_dir(tag: &str) -> PathBuf {
@@ -179,22 +227,6 @@ mod tests {
             s.write_all(b"ok").unwrap();
         });
         assert!(reload(&dir).is_ok());
-        t.join().unwrap();
-    }
-
-    #[test]
-    fn active_monitor_is_read_from_json() {
-        let dir = temp_dir("mon");
-        let l = UnixListener::bind(dir.join(".socket.sock")).unwrap();
-        let t = std::thread::spawn(move || {
-            let (mut s, _) = l.accept().unwrap();
-            let mut buf = [0u8; 32];
-            let n = s.read(&mut buf).unwrap();
-            assert_eq!(&buf[..n], b"j/activeworkspace");
-            s.write_all(br#"{"id":1,"name":"1","monitor":"DP-2"}"#)
-                .unwrap();
-        });
-        assert_eq!(active_monitor(&dir).as_deref(), Some("DP-2"));
         t.join().unwrap();
     }
 

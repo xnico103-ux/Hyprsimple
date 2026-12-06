@@ -1,0 +1,29 @@
+name: release
+# Publie les binaires pour `install.sh` (sans compilation) quand on pousse un tag « v* ».
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: >
+          sudo apt-get update && sudo apt-get install -y pkg-config libwayland-dev
+          libegl-dev libgles-dev libfontconfig1-dev libxkbcommon-dev lua5.4
+          libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --workspace --locked
+      - name: Archive
+        run: |
+          d=$(mktemp -d)
+          cp target/release/hyprsimple-* "$d"/ 2>/dev/null || true
+          rm -f "$d"/*.d
+          cp -r systemd integrations themes "$d"/
+          tar -czf hyprsimple-x86_64.tar.gz -C "$d" .
+          sha256sum hyprsimple-x86_64.tar.gz > hyprsimple-x86_64.tar.gz.sha256
+      - run: gh release create "$GITHUB_REF_NAME" hyprsimple-x86_64.tar.gz hyprsimple-x86_64.tar.gz.sha256 --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

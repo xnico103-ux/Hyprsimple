@@ -68,7 +68,7 @@ impl Sampler {
         let mut res = HashMap::new();
         if let Some(prev_at) = self.at {
             let dt = now.duration_since(prev_at).as_nanos() as u64;
-            if dt > 0 {
+            {
                 // somme des deltas par (périphérique, moteur), clients présents aux deux instants
                 let mut per: HashMap<(String, String), u64> = HashMap::new();
                 for (k, ns) in &cur {
@@ -78,7 +78,7 @@ impl Sampler {
                     }
                 }
                 for ((p, _), d) in per {
-                    let pct = ((d * 100) / dt).min(100) as u32;
+                    let pct = (d * 100).checked_div(dt).map_or(0, |v| v.min(100) as u32);
                     let e = res.entry(p).or_insert(0);
                     *e = (*e).max(pct);
                 }
@@ -135,17 +135,34 @@ pub fn scan() -> Vec<Client> {
     out
 }
 
-static SAMPLER: Mutex<Option<Sampler>> = Mutex::new(None);
+/// État partagé : un seul échantillon par intervalle, quel que soit le nombre de GPU interrogés
+/// (chaque `usage()` ne doit pas remettre à zéro les compteurs des autres).
+struct Shared {
+    sampler: Sampler,
+    result: HashMap<String, u32>,
+    at: Option<Instant>,
+}
+
+static SHARED: Mutex<Option<Shared>> = Mutex::new(None);
+
+/// Intervalle minimal entre deux lectures de `/proc`.
+const MIN_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// Charge (%) du GPU dont le périphérique PCI est `pdev` (« 0000:00:02.0 »).
 /// `None` au premier appel (il faut deux échantillons) ou si aucun client n'est visible.
 pub fn usage(pdev: &str) -> Option<u32> {
-    let clients = scan();
-    let mut g = SAMPLER.lock().ok()?;
-    g.get_or_insert_with(Sampler::default)
-        .update(&clients, Instant::now())
-        .get(pdev)
-        .copied()
+    let mut g = SHARED.lock().ok()?;
+    let sh = g.get_or_insert_with(|| Shared {
+        sampler: Sampler::default(),
+        result: HashMap::new(),
+        at: None,
+    });
+    let now = Instant::now();
+    if sh.at.is_none_or(|t| now.duration_since(t) >= MIN_INTERVAL) {
+        sh.result = sh.sampler.update(&scan(), now);
+        sh.at = Some(now);
+    }
+    sh.result.get(pdev).copied()
 }
 
 #[cfg(test)]

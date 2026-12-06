@@ -322,35 +322,79 @@ fn import_any(user: &Path, fonts: &Path, src: &Path) -> Result<String, String> {
     Err("import : un dossier, un theme.toml ou une archive .tar.gz".into())
 }
 
-fn import_archive(user: &Path, fonts: &Path, src: &Path) -> Result<String, String> {
-    use std::process::Command;
-    let list = Command::new("tar")
-        .arg("-tzf")
-        .arg(src)
-        .output()
-        .map_err(|e| format!("tar: {e}"))?;
-    if !list.status.success() {
-        return Err(format!("{} : archive illisible", src.display()));
-    }
-    for l in String::from_utf8_lossy(&list.stdout).lines() {
-        if l.starts_with('/') || l.split('/').any(|c| c == "..") {
-            return Err(format!("archive refusée : chemin dangereux « {l} »"));
+/// Limites d'une archive : nombre d'entrées, taille d'un fichier et taille décompressée totale.
+const ARCHIVE_MAX_ENTRIES: usize = 64;
+const ARCHIVE_MAX_TOTAL: u64 = 160 << 20;
+
+/// Décompresse `src` dans `dst` en ne gardant que fichiers et dossiers ordinaires : liens
+/// symboliques ou physiques, fichiers spéciaux, chemins absolus ou `..` sont refusés, et le
+/// nombre d'entrées comme la taille décompressée sont bornés (la lecture s'arrête au-delà).
+fn unpack_limited(src: &Path, dst: &Path) -> Result<(), String> {
+    use std::io::Read;
+    let f = std::fs::File::open(src).map_err(|e| format!("{}: {e}", src.display()))?;
+    let mut ar = tar::Archive::new(flate2::read::GzDecoder::new(f));
+    let mut total = 0u64;
+    let entries = ar
+        .entries()
+        .map_err(|e| format!("{} : archive illisible ({e})", src.display()))?;
+    for (n, entry) in entries.enumerate() {
+        let mut entry = entry.map_err(|e| format!("archive illisible ({e})"))?;
+        if n >= ARCHIVE_MAX_ENTRIES {
+            return Err(format!(
+                "archive refusée : plus de {ARCHIVE_MAX_ENTRIES} entrées"
+            ));
+        }
+        let kind = entry.header().entry_type();
+        let path = entry.path().map_err(|e| e.to_string())?.into_owned();
+        let name = path.display().to_string();
+        let safe = path.components().all(|c| {
+            matches!(
+                c,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        });
+        if !safe {
+            return Err(format!("archive refusée : chemin dangereux « {name} »"));
+        }
+        if kind.is_dir() {
+            std::fs::create_dir_all(dst.join(&path)).map_err(|e| e.to_string())?;
+            continue;
+        }
+        if !kind.is_file() {
+            return Err(format!(
+                "archive refusée : « {name} » n'est ni un fichier ni un dossier"
+            ));
+        }
+        total = total.saturating_add(entry.size());
+        if entry.size() > MAX_WALLPAPER || total > ARCHIVE_MAX_TOTAL {
+            return Err("archive refusée : contenu trop volumineux".into());
+        }
+        let out = dst.join(&path);
+        if let Some(parent) = out.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        // create_new : ne suit ni n'écrase rien ; `take` borne la lecture à la taille annoncée.
+        let mut w = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&out)
+            .map_err(|e| format!("{name}: {e}"))?;
+        let want = entry.size();
+        let copied = std::io::copy(&mut entry.by_ref().take(want), &mut w)
+            .map_err(|e| format!("{name}: {e}"))?;
+        if copied != want {
+            return Err(format!("archive tronquée : « {name} »"));
         }
     }
+    Ok(())
+}
+
+fn import_archive(user: &Path, fonts: &Path, src: &Path) -> Result<String, String> {
     let tmp = std::env::temp_dir().join(format!("hs-import-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     let r = (|| {
-        let st = Command::new("tar")
-            .args(["-xzf"])
-            .arg(src)
-            .args(["--no-same-owner", "--no-same-permissions", "-C"])
-            .arg(&tmp)
-            .status()
-            .map_err(|e| format!("tar: {e}"))?;
-        if !st.success() {
-            return Err("extraction impossible".to_string());
-        }
+        unpack_limited(src, &tmp)?;
         // Le pack est à la racine ou dans un unique dossier.
         let mut root = tmp.clone();
         if !root.join("theme.toml").exists() {

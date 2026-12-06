@@ -14,3 +14,18 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+  # Bout en bout sous sway headless (faux Hyprland pour les événements). Informatif : un échec
+  # d'environnement du runner ne bloque pas le reste.
+  e2e:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - run: >
+          sudo apt-get update && sudo apt-get install -y pkg-config libwayland-dev
+          libegl-dev libgles-dev libfontconfig1-dev libxkbcommon-dev lua5.4
+          libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+          sway grim python3-pil
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --workspace
+      - run: tests/e2e.sh

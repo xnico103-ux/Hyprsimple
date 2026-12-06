@@ -50,13 +50,26 @@ pub struct VideoContent {
     paused: bool,
 }
 
+/// Rangs d'origine des éléments VA-API, mémorisés avant la première modification.
+static ORIGINAL_RANKS: std::sync::Mutex<Vec<(String, gst::Rank)>> =
+    std::sync::Mutex::new(Vec::new());
+
 fn apply_hw_policy(hw: bool) {
     let reg = gst::Registry::get();
     let va_features: Vec<_> = ["va", "vaapi"]
         .iter()
         .flat_map(|p| reg.features_by_plugin(p))
         .collect();
+    let mut saved = ORIGINAL_RANKS.lock().unwrap_or_else(|e| e.into_inner());
     if hw {
+        // Réactivation : on remet les rangs d'origine (désactivés plus tôt par `hw_decode = false`).
+        for f in &va_features {
+            let name = f.name().to_string();
+            if let Some((_, rank)) = saved.iter().find(|(n, _)| *n == name) {
+                f.set_rank(*rank);
+            }
+        }
+        saved.clear();
         let names: Vec<_> = va_features.iter().map(|f| f.name().to_string()).collect();
         if names.is_empty() {
             eprintln!("vidéo: aucun plugin VA-API, décodage logiciel");
@@ -65,6 +78,10 @@ fn apply_hw_policy(hw: bool) {
         }
     } else {
         for f in &va_features {
+            let name = f.name().to_string();
+            if !saved.iter().any(|(n, _)| *n == name) {
+                saved.push((name, f.rank()));
+            }
             f.set_rank(gst::Rank::NONE);
         }
     }

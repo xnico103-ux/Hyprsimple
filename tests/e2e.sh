@@ -109,6 +109,13 @@ check "plein écran → pause auto" "sleep 1; [ \$(grep -c 'pause ($OUT)' '$T/wp
 echo 'fullscreen>>0' >> "$FH/events.in"
 check "fin du plein écran → reprise auto" "sleep 1; [ \$(grep -c 'reprise ($OUT)' '$T/wp.log') -gt $R0 ]"
 
+# Écran éteint (DPMS) : pause de cet écran, puis reprise à l'allumage.
+N1=$(grep -c "pause ($OUT)" "$T/wp.log"); R1=$(grep -c "reprise ($OUT)" "$T/wp.log")
+echo "dpms>>$OUT,0" >> "$FH/events.in"
+check "écran éteint → pause auto" "sleep 1; [ \$(grep -c 'pause ($OUT)' '$T/wp.log') -gt $N1 ]"
+echo "dpms>>$OUT,1" >> "$FH/events.in"
+check "écran rallumé → reprise auto" "sleep 1; [ \$(grep -c 'reprise ($OUT)' '$T/wp.log') -gt $R1 ]"
+
 check "pause du fond"          "'$BIN/hyprsimple-core' wallpaper pause"
 
 # Signaux : SIGHUP recharge, SIGTERM arrête proprement et retire le socket.

@@ -12,11 +12,15 @@ def listen(name):
     if os.path.exists(p): os.unlink(p)
     s = socket.socket(socket.AF_UNIX); s.bind(p); s.listen(8); return s
 
+fs = {"on": False}  # un plein écran est-il actif ? (suit les événements fullscreen>>0/1)
+
 def commands(s):
     while True:
         c, _ = s.accept()
         req = c.recv(4096).decode().strip()
         if req == "j/activeworkspace": out = json.dumps({"id": 1, "monitor": mon})
+        elif req == "j/workspaces": out = json.dumps([{"id": 1, "monitor": mon, "hasfullscreen": fs["on"]}])
+        elif req == "j/monitors": out = json.dumps([{"name": mon, "activeWorkspace": {"id": 1, "name": "1"}}])
         elif req == "reload": out = "ok"
         else: out = ""
         c.sendall(out.encode()); c.close()
@@ -34,6 +38,7 @@ while True:
     with open(os.path.join(d, "events.in")) as f:
         f.seek(pos); lines = f.readlines(); pos = f.tell()
     for l in lines:
+        if l.startswith("fullscreen>>"): fs["on"] = l.strip().endswith("1")
         with lock:
             for c in list(clients):
                 try: c.sendall(l.encode())

@@ -10,8 +10,10 @@ pub fn parse_cpu(stat: &str) -> Option<(u64, u64)> {
     if v.len() < 4 {
         return None;
     }
+    // guest et guest_nice (colonnes 9 et 10) sont déjà comptés dans user et nice : on les écarte.
+    let total: u64 = v.iter().take(8).sum();
     let idle = v[3] + v.get(4).copied().unwrap_or(0);
-    Some((v.iter().sum::<u64>() - idle, v.iter().sum()))
+    Some((total.saturating_sub(idle), total))
 }
 
 pub fn cpu_percent(a: (u64, u64), b: (u64, u64)) -> u32 {
@@ -349,6 +351,9 @@ mod tests {
         let b = parse_cpu("cpu  200 0 200 1000 0 0 0 0 0 0").unwrap();
         assert_eq!(cpu_percent(a, b), 50);
         assert_eq!(cpu_percent(a, a), 0);
+        // guest / guest_nice ne sont pas comptés une seconde fois
+        let g = parse_cpu("cpu  100 0 100 800 0 0 0 0 500 500").unwrap();
+        assert_eq!(g, (200, 1000));
         let m = parse_mem("MemTotal: 16000 kB\nMemFree: 1 kB\nMemAvailable: 4000 kB\n").unwrap();
         assert_eq!(m, (12000, 16000));
         assert!(parse_mem("rien").is_none());

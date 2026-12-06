@@ -130,6 +130,19 @@ pub fn wallpaper_socket_path() -> PathBuf {
 }
 
 /// Crée le dossier des sockets avec des droits restreints.
+/// Nom de fichier temporaire unique (processus + compteur + horloge) à côté de `path`,
+/// pour écrire puis renommer sans que deux écritures simultanées se partagent un `.tmp`.
+pub fn unique_tmp(path: &std::path::Path) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    path.with_file_name(format!(".{name}.{}.{n}.{t}.tmp", std::process::id()))
+}
+
 pub fn ensure_runtime_dir() -> std::io::Result<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     let d = runtime_dir();

@@ -37,12 +37,20 @@ fn bind_keys(mods: &str, key: &str) -> String {
     parts.join(" + ")
 }
 
+/// Entoure de guillemets simples en neutralisant ceux du texte : le shell ne voit qu'un mot.
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
 /// `fuzzel` seul ne propose que les applications ayant un fichier .desktop : on lui ajoute la liste des
 /// exécutables du PATH (applications en ligne de commande, hyprsimple-settings…) et le terminal pour
 /// celles qui en demandent un. Une commande personnalisée est laissée telle quelle.
 fn launcher_command(launcher: &str, terminal: &str) -> String {
     if launcher.trim() == "fuzzel" {
-        format!("fuzzel --list-executables-in-path --terminal '{terminal} -e'")
+        format!(
+            "fuzzel --list-executables-in-path --terminal {}",
+            shell_quote(&format!("{terminal} -e"))
+        )
     } else {
         launcher.to_string()
     }
@@ -264,6 +272,12 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg) -> String {
 mod tests {
     use super::*;
     use protocols::config::{Bind, Monitor};
+
+    #[test]
+    fn terminal_name_cannot_inject_shell_commands() {
+        let c = launcher_command("fuzzel", "foot'; touch /tmp/x; echo '");
+        assert!(c.contains(r"'foot'\''; touch /tmp/x; echo '\'' -e'"), "{c}");
+    }
 
     #[test]
     fn launcher_lists_executables_and_path_gets_local_bin() {

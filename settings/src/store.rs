@@ -97,9 +97,12 @@ fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
     if let Some(p) = path.parent() {
         fs::create_dir_all(p)?;
     }
-    let tmp = path.with_extension("toml.tmp");
-    fs::write(&tmp, content)?;
-    fs::rename(&tmp, path)
+    let tmp = protocols::unique_tmp(path);
+    let r = fs::write(&tmp, content).and_then(|()| fs::rename(&tmp, path));
+    if r.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    r
 }
 
 fn prune(backups: &Path, prefix: &str, keep: usize) {

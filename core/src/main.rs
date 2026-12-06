@@ -38,6 +38,7 @@ const USAGE: &str = "usage: hyprsimple-core [run]
        hyprsimple-core wallpaper pause|resume|reload [écran]   (écran : pause/reprise d'un seul écran)
        hyprsimple-core windows tiling|floating|toggle   mosaïque ou fenêtres flottantes
        hyprsimple-core dispatch close|fullscreen|exit   action de fenêtre ou de session
+       hyprsimple-core bar-enabled              code 0 si la barre est activée (unité systemd)
        hyprsimple-core watch <widget>           une ligne par mise à jour (pour Ironbar)
 composants : core wallpaper theme hyprland bar";
 
@@ -54,47 +55,95 @@ fn sibling(name: &str) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(name))
 }
 
-/// Suit les événements Hyprland : met le fond d'écran en pause en plein écran.
+/// Pauses envoyées au fond d'écran : on ne renvoie que la différence avec l'état voulu.
+#[derive(Default)]
+struct Pauses {
+    sent: std::collections::BTreeSet<String>,
+    sent_global: bool,
+}
+
+impl Pauses {
+    /// Commandes à envoyer pour passer de l'état déjà envoyé à l'état voulu.
+    fn diff(
+        &mut self,
+        want: &std::collections::BTreeSet<String>,
+        want_global: bool,
+    ) -> Vec<WallpaperCmd> {
+        let mut v = Vec::new();
+        for o in self.sent.difference(want) {
+            v.push(WallpaperCmd::ResumeOutput { output: o.clone() });
+        }
+        for o in want.difference(&self.sent) {
+            v.push(WallpaperCmd::PauseOutput { output: o.clone() });
+        }
+        if self.sent_global && !want_global {
+            v.push(WallpaperCmd::Resume);
+        } else if !self.sent_global && want_global {
+            v.push(WallpaperCmd::Pause);
+        }
+        self.sent = want.clone();
+        self.sent_global = want_global;
+        v
+    }
+}
+
+/// Suit les événements Hyprland : met le fond d'écran en pause (plein écran, écran éteint),
+/// écran par écran. L'état voulu est recalculé à chaque événement, donc désactiver une option
+/// pendant une pause reprend bien le fond d'écran.
 fn watch_hyprland(engine: Arc<Engine>, st: server::Shared) {
+    use std::collections::BTreeSet;
     let Some(dir) = engine.hypr_dir.clone() else {
         eprintln!("Hyprland introuvable : événements désactivés");
         return;
     };
-    // Moniteur mis en pause par le plein écran en cours (None = pause globale ou rien).
-    let mut paused_output: Option<String> = None;
-    let mut global = false;
+    let mut fullscreen: BTreeSet<String> = BTreeSet::new();
+    let mut global_fs = false; // plein écran vu sans pouvoir dire sur quel écran
+    let mut off: BTreeSet<String> = BTreeSet::new();
+    let mut pauses = Pauses::default();
     let mut wait = 2u64;
     loop {
         let r = hypr::events_at(&dir, |event| {
-            if let hypr::Event::Fullscreen(on) = event {
-                st.lock().unwrap_or_else(|e| e.into_inner()).fullscreen = on;
-                if !engine.load().wallpaper.pause_on_fullscreen {
-                    return;
-                }
-                let cmds = if on {
-                    match hypr::active_monitor(&dir) {
-                        Some(output) => {
-                            paused_output = Some(output.clone());
-                            vec![WallpaperCmd::PauseOutput { output }]
+            match event {
+                hypr::Event::Fullscreen(on) => {
+                    st.lock().unwrap_or_else(|e| e.into_inner()).fullscreen = on;
+                    match hypr::fullscreen_outputs(&dir) {
+                        Some(v) => {
+                            fullscreen = v.into_iter().collect();
+                            global_fs = false;
                         }
-                        None => {
-                            global = true;
-                            vec![WallpaperCmd::Pause]
-                        }
+                        None => global_fs = on,
                     }
-                } else {
-                    let mut v = vec![];
-                    if let Some(output) = paused_output.take() {
-                        v.push(WallpaperCmd::ResumeOutput { output });
-                    }
-                    if std::mem::take(&mut global) {
-                        v.push(WallpaperCmd::Resume);
-                    }
-                    v
-                };
-                for c in cmds {
-                    let _ = engine.wallpaper(&c);
                 }
+                hypr::Event::Workspace => {
+                    if let Some(v) = hypr::fullscreen_outputs(&dir) {
+                        fullscreen = v.into_iter().collect();
+                        global_fs = false;
+                    }
+                }
+                hypr::Event::Dpms(output, on) => {
+                    if on {
+                        off.remove(&output);
+                    } else {
+                        off.insert(output);
+                    }
+                }
+                hypr::Event::MonitorRemoved(output) => {
+                    fullscreen.remove(&output);
+                    off.remove(&output);
+                }
+                hypr::Event::ConfigReloaded => {}
+                _ => return,
+            }
+            let wp = engine.load().wallpaper;
+            let mut want = BTreeSet::new();
+            if wp.pause_on_fullscreen {
+                want.extend(fullscreen.iter().cloned());
+            }
+            if wp.pause_when_screen_off {
+                want.extend(off.iter().cloned());
+            }
+            for c in pauses.diff(&want, wp.pause_on_fullscreen && global_fs) {
+                let _ = engine.wallpaper(&c);
             }
         });
         // Hyprland injoignable : on espace les tentatives (2 s → 30 s) au lieu de boucler.
@@ -366,6 +415,14 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        // Pour l'unité systemd de la barre : code 0 = démarrer, 1 = barre désactivée (unité ignorée).
+        ["bar-enabled"] => {
+            if Engine::from_env().load().bar.enabled {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
         ["generate"] => match Engine::from_env().generate() {
             Ok(l) => {
                 l.warnings.iter().for_each(|w| eprintln!("config: {w}"));
@@ -504,5 +561,41 @@ mod tests {
         for want in ["nuit", "nothing", "industriel", "naturel", "android"] {
             assert!(names.iter().any(|n| n == want), "thème manquant : {want}");
         }
+    }
+}
+
+#[cfg(test)]
+mod pause_tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    fn set(v: &[&str]) -> BTreeSet<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn pauses_are_tracked_per_output_and_resumed() {
+        let mut p = Pauses::default();
+        let c = p.diff(&set(&["DP-1", "HDMI-A-1"]), false);
+        assert_eq!(c.len(), 2);
+        assert!(p.diff(&set(&["DP-1", "HDMI-A-1"]), false).is_empty());
+        // un seul écran quitte la pause : l'autre reste suspendu
+        let c = p.diff(&set(&["HDMI-A-1"]), false);
+        assert_eq!(
+            c,
+            vec![WallpaperCmd::ResumeOutput {
+                output: "DP-1".into()
+            }]
+        );
+        // option désactivée pendant la pause : tout reprend
+        let c = p.diff(&set(&[]), false);
+        assert_eq!(
+            c,
+            vec![WallpaperCmd::ResumeOutput {
+                output: "HDMI-A-1".into()
+            }]
+        );
+        assert_eq!(p.diff(&set(&[]), true), vec![WallpaperCmd::Pause]);
+        assert_eq!(p.diff(&set(&[]), false), vec![WallpaperCmd::Resume]);
     }
 }
