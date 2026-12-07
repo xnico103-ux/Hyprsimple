@@ -62,7 +62,12 @@ void main() {
 const FRAG_TEX: &str = "precision mediump float;
 uniform sampler2D tex;
 varying vec2 uv;
-void main() { gl_FragColor = vec4(texture2D(tex, uv).rgb, 1.0); }";
+void main() {
+    // PNG/WebP transparents : on les pose sur la couleur de fond (SOLID) au lieu d'afficher
+    // les pixels cachés (souvent noirs).
+    vec4 c = texture2D(tex, uv);
+    gl_FragColor = vec4(mix(vec3(0.067, 0.067, 0.106), c.rgb, c.a), 1.0);
+}";
 /// Variante « texture externe » : le pilote convertit lui-même le YUV d'un EGLImage DMA-BUF.
 const FRAG_EXT: &str = "#extension GL_OES_EGL_image_external : require
 precision mediump float;

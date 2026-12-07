@@ -463,7 +463,9 @@ impl OutputHandler for App {
         // Région d'entrée vide : le fond ne reçoit jamais le pointeur (pas de glisser sur la vidéo,
         // les clics et glissements vont au bureau / au compositeur).
         if let Ok(region) = Region::new(&self.compositor) {
-            layer.wl_surface().set_input_region(Some(region.wl_region()));
+            layer
+                .wl_surface()
+                .set_input_region(Some(region.wl_region()));
         }
         let viewport = self
             .viewporter

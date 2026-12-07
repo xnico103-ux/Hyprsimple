@@ -116,6 +116,24 @@ fn clamp_size(img: image::RgbaImage, max: u32) -> image::RgbaImage {
     )
 }
 
+/// Ouvre une image en appliquant son orientation EXIF (photos de téléphone : sinon elles s'affichent couchées).
+fn open_oriented(path: &str) -> Result<image::DynamicImage, String> {
+    use image::ImageDecoder;
+    let mut dec = image::ImageReader::open(path)
+        .map_err(|e| e.to_string())?
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?
+        .into_decoder()
+        .map_err(|e| e.to_string())?;
+    // Une orientation illisible n'empêche pas d'afficher l'image.
+    let orientation = dec.orientation().ok();
+    let mut img = image::DynamicImage::from_decoder(dec).map_err(|e| e.to_string())?;
+    if let Some(o) = orientation {
+        img.apply_orientation(o);
+    }
+    Ok(img)
+}
+
 fn load_image(gl: &glow::Context, r: &Renderer, path: &str) -> Result<Box<dyn Content>, String> {
     if is_webp(path) {
         let bytes: Arc<[u8]> = std::fs::read(path).map_err(|e| e.to_string())?.into();
@@ -124,10 +142,7 @@ fn load_image(gl: &glow::Context, r: &Renderer, path: &str) -> Result<Box<dyn Co
             return AnimContent::new(gl, bytes, r.max_texture).map(|c| Box::new(c) as _);
         }
     }
-    let img = clamp_size(
-        image::open(path).map_err(|e| e.to_string())?.into_rgba8(),
-        r.max_texture,
-    );
+    let img = clamp_size(open_oriented(path)?.into_rgba8(), r.max_texture);
     let (w, h) = img.dimensions();
     // Les pixels CPU sont libérés dès l'envoi à la carte graphique.
     Ok(Box::new(ImageContent::from_rgba(gl, w, h, img.as_raw())?))
