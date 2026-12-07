@@ -221,6 +221,104 @@ pub fn run(prog: &str, args: &[&str]) -> bool {
         .is_ok_and(|s| s.success())
 }
 
+/// Géométrie logique d'un écran : x, y, largeur, hauteur.
+pub type Rect = (i32, i32, i32, i32);
+
+/// Position (x, y) en pixels logiques du panneau : sous la barre (ou au-dessus si elle est en bas),
+/// du côté où se trouve son bouton. `mon` = (x, y, largeur, hauteur) logiques de l'écran.
+pub fn panel_xy(
+    mon: Rect,
+    win: (i32, i32),
+    bar: &protocols::config::BarCfg,
+    margin: i32,
+) -> (i32, i32) {
+    use protocols::config::BarPosition;
+    let side = 10 + margin;
+    let x = if bar.left.iter().any(|b| b == "panel") {
+        mon.0 + side
+    } else if bar.center.iter().any(|b| b == "panel") {
+        mon.0 + (mon.2 - win.0) / 2
+    } else {
+        mon.0 + mon.2 - win.0 - side
+    };
+    let off = margin + bar.height as i32 + 8;
+    let y = match bar.position {
+        BarPosition::Top => mon.1 + off,
+        BarPosition::Bottom => mon.1 + mon.3 - win.1 - off,
+    };
+    (x.max(mon.0), y.max(mon.1))
+}
+
+/// Fenêtre du panneau et écran qui la porte, d'après `hyprctl -j clients` / `monitors`.
+/// Renvoie (adresse, taille de la fenêtre, géométrie logique de l'écran).
+pub fn parse_panel(clients: &str, monitors: &str) -> Option<(String, (i32, i32), Rect)> {
+    let c: serde_json::Value = serde_json::from_str(clients).ok()?;
+    let w = c
+        .as_array()?
+        .iter()
+        .find(|w| w["class"] == "hyprsimple-panel" && w["mapped"].as_bool() != Some(false))?;
+    let addr = w["address"].as_str()?.to_string();
+    if !addr.starts_with("0x") || !addr[2..].bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let size = (w["size"][0].as_i64()? as i32, w["size"][1].as_i64()? as i32);
+    let m: serde_json::Value = serde_json::from_str(monitors).ok()?;
+    let id = w["monitor"].as_i64();
+    let mon = m
+        .as_array()?
+        .iter()
+        .find(|m| m["id"].as_i64() == id)
+        .or_else(|| m.as_array()?.iter().find(|m| m["focused"] == true))?;
+    let scale = mon["scale"].as_f64().filter(|s| *s > 0.0).unwrap_or(1.0);
+    let (mw, mh) = (mon["width"].as_f64()?, mon["height"].as_f64()?);
+    // Rotation 90°/270° : largeur et hauteur sont échangées.
+    let (mw, mh) = if matches!(mon["transform"].as_i64(), Some(1 | 3 | 5 | 7)) {
+        (mh, mw)
+    } else {
+        (mw, mh)
+    };
+    Some((
+        addr,
+        size,
+        (
+            mon["x"].as_i64()? as i32,
+            mon["y"].as_i64()? as i32,
+            (mw / scale).round() as i32,
+            (mh / scale).round() as i32,
+        ),
+    ))
+}
+
+/// Déplace la fenêtre du panneau à sa place. Hyprland ne laisse pas une application se placer
+/// elle-même et la règle `move` dépend de la version : on attend que la fenêtre existe (≈1 s au
+/// plus), puis on la déplace par `hyprctl`, en Lua d'abord puis avec l'ancien dispatcher.
+/// Sans Hyprland ou sans `hyprctl`, ne fait rien.
+pub fn place_panel() {
+    use protocols::config::{BarCfg, Component, ThemeCfg};
+    let bar = BarCfg::load().unwrap_or_default();
+    let margin = ThemeCfg::load().map_or(0, |t| t.bar_margin as i32);
+    for _ in 0..40 {
+        std::thread::sleep(Duration::from_millis(25));
+        let (Some(c), Some(m)) = (
+            out("hyprctl", &["-j", "clients"]),
+            out("hyprctl", &["-j", "monitors"]),
+        ) else {
+            return;
+        };
+        let Some((addr, size, mon)) = parse_panel(&c, &m) else {
+            continue;
+        };
+        let (x, y) = panel_xy(mon, size, &bar, margin);
+        let ok =
+            |args: &[&str]| out("hyprctl", args).is_some_and(|r| matches!(r.trim(), "" | "ok"));
+        let lua = |win: &str| format!("hl.dsp.window.move({{ x = {x}, y = {y}{win} }})");
+        let _ = ok(&["dispatch", &lua(&format!(", window = \"address:{addr}\"")), ])
+            || ok(&["dispatch", &lua("")]) // la fenêtre vient de s'ouvrir : c'est la fenêtre active
+            || ok(&["dispatch", &format!("movewindowpixel exact {x} {y},address:{addr}")]);
+        return;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,5 +362,38 @@ mod tests {
             assert!(session_command(id).is_some(), "{id}");
         }
         assert!(session_command("rm -rf").is_none());
+    }
+
+    #[test]
+    fn panel_goes_under_its_button() {
+        use protocols::config::{BarCfg, BarPosition};
+        let mut bar = BarCfg::default(); // haut, hauteur 32
+        bar.left.push("panel".into());
+        let mon = (0, 0, 1920, 1080);
+        assert_eq!(panel_xy(mon, (400, 500), &bar, 0), (10, 40));
+        bar.left.retain(|b| b != "panel");
+        assert_eq!(panel_xy(mon, (400, 500), &bar, 6), (1920 - 400 - 16, 46));
+        bar.center.push("panel".into());
+        assert_eq!(
+            panel_xy((1920, 0, 1920, 1080), (400, 500), &bar, 0).0,
+            1920 + 760
+        );
+        bar.position = BarPosition::Bottom;
+        assert_eq!(panel_xy(mon, (400, 500), &bar, 0).1, 1080 - 500 - 40);
+    }
+
+    #[test]
+    fn finds_the_panel_window_and_its_monitor() {
+        let c = r#"[{"class":"foot","address":"0x1","mapped":true,"size":[1,1],"monitor":0},
+            {"class":"hyprsimple-panel","address":"0xabc","mapped":true,"size":[400,520],"monitor":1}]"#;
+        let m = r#"[{"id":0,"x":0,"y":0,"width":1920,"height":1080,"scale":1.0},
+            {"id":1,"x":1920,"y":0,"width":2560,"height":1440,"scale":2.0,"focused":true}]"#;
+        let (a, s, mon) = parse_panel(c, m).unwrap();
+        assert_eq!(
+            (a.as_str(), s, mon),
+            ("0xabc", (400, 520), (1920, 0, 1280, 720))
+        );
+        assert!(parse_panel(&c.replace("0xabc", "0x;rm"), m).is_none());
+        assert!(parse_panel("[]", m).is_none());
     }
 }

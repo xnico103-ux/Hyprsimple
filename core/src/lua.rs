@@ -239,9 +239,11 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, bar: &BarCfg) -> String {
         "\n-- Les services Hyprsimple sont des services systemd utilisateur indépendants."
     );
     let _ = writeln!(w, "hl.on(\"hyprland.start\", function()");
+    // Une seule commande, dans l'ordre : sinon le cœur peut démarrer avant d'avoir reçu
+    // HYPRLAND_INSTANCE_SIGNATURE et ne verrait jamais Hyprland se fermer.
     let _ = writeln!(
         w,
-        "  hl.exec_cmd(\"dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE\")"
+        "  hl.exec_cmd(\"dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE; systemctl --user start hyprsimple.target\")"
     );
     let cur = crate::cursor::commands(&h.cursor_theme, h.cursor_size).join("; ");
     if !cur.is_empty() {
@@ -251,10 +253,6 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, bar: &BarCfg) -> String {
             cur.replace('"', "\\\"")
         );
     }
-    let _ = writeln!(
-        w,
-        "  hl.exec_cmd(\"systemctl --user start hyprsimple.target\")"
-    );
     if h.titlebars {
         // hyprbars est un plugin optionnel. Ses clés (`plugin:hyprbars:*`) n'existent qu'une fois le
         // plugin chargé : les écrire dans la config Lua donne « unknown config key ». On les envoie donc

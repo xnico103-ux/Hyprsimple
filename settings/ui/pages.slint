@@ -807,37 +807,6 @@ export component ProfilesPage inherits VerticalLayout {
         }
     }
     Card {
-        title: "Veille et capot";
-        Hint { text: "Durées en minutes d'inactivité ; 0 = jamais. Réglage commun à tous les profils."; }
-        Field {
-            label: "Verrouiller après (minutes)";
-            text <=> Backend.form.co-lock;
-            edited(t) => { Backend.edit("core.lock_after", t); }
-        }
-        Field {
-            label: "Éteindre les écrans après (minutes)";
-            text <=> Backend.form.co-screen-off;
-            edited(t) => { Backend.edit("core.screen_off_after", t); }
-        }
-        Field {
-            label: "Mettre le PC en veille après (minutes)";
-            text <=> Backend.form.co-suspend;
-            edited(t) => { Backend.edit("core.suspend_after", t); }
-        }
-        Choice {
-            label: "À la fermeture du capot";
-            options: Backend.lid-actions;
-            value <=> Backend.form.co-lid;
-            selected(v) => { Backend.edit("core.lid_action", v); }
-        }
-        Hint { text: "suspend : veille · screen-off : PC allumé, écran du portable éteint · lock : verrouille et éteint l'écran · nothing : rien."; }
-        Toggle {
-            text: "Avec un écran externe branché, ne jamais mettre en veille à la fermeture du capot";
-            checked <=> Backend.form.co-lid-external;
-            flipped(c) => { Backend.edit("core.lid_keep_awake_external", c ? "true" : "false"); }
-        }
-    }
-    Card {
         title: "Général";
         Field {
             label: "Sauvegardes conservées par fichier (1 à 100)";
@@ -1004,4 +973,40 @@ export component MonitorPage inherits VerticalLayout {
         for r in Backend.mon-disks: Meter { data: r; }
     }
     Hint { text: "Mesures actualisées chaque seconde tant que cette page est ouverte. La même vue existe en fenêtre séparée : Super + Échap (hyprsimple-monitor)."; }
+}
+
+export component PowerPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
+        title: "Veille et capot";
+        Hint { text: "Durées en minutes d'inactivité ; 0 = jamais. Réglage commun à tous les profils."; }
+        Field {
+            label: "Verrouiller après (minutes)";
+            text <=> Backend.form.co-lock;
+            edited(t) => { Backend.edit("core.lock_after", t); }
+        }
+        Field {
+            label: "Éteindre les écrans après (minutes)";
+            text <=> Backend.form.co-screen-off;
+            edited(t) => { Backend.edit("core.screen_off_after", t); }
+        }
+        Field {
+            label: "Mettre le PC en veille après (minutes)";
+            text <=> Backend.form.co-suspend;
+            edited(t) => { Backend.edit("core.suspend_after", t); }
+        }
+        Choice {
+            label: "À la fermeture du capot";
+            options: Backend.lid-actions;
+            value <=> Backend.form.co-lid;
+            selected(v) => { Backend.edit("core.lid_action", v); }
+        }
+        Hint { text: "suspend : veille · screen-off : PC allumé, écran du portable éteint · lock : verrouille et éteint l'écran · nothing : rien."; }
+        Toggle {
+            text: "Avec un écran externe branché, ne jamais mettre en veille à la fermeture du capot";
+            checked <=> Backend.form.co-lid-external;
+            flipped(c) => { Backend.edit("core.lid_keep_awake_external", c ? "true" : "false"); }
+        }
+    }
 }

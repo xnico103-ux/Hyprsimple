@@ -273,6 +273,7 @@ fn main() {
     ui.on_dismiss(|| {
         let _ = slint::quit_event_loop();
     });
+    std::thread::spawn(place_panel);
     if let Err(e) = ui.run() {
         eprintln!("hyprsimple-panel: {e}");
     }

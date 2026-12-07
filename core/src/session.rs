@@ -30,9 +30,10 @@ pub fn stale_vars(show_environment: &str) -> Vec<String> {
     v
 }
 
-/// Hyprland a-t-il disparu ? Ses sockets sont supprimés à sa sortie.
+/// Hyprland a-t-il disparu ? Plus personne n'écoute sur son socket (qu'il ait été supprimé à la
+/// sortie ou laissé là après un plantage).
 pub fn hyprland_gone(dir: &Path) -> bool {
-    !dir.join(".socket.sock").exists() && !dir.join(".socket2.sock").exists()
+    !crate::hypr::alive(dir)
 }
 
 /// Arrête les services Hyprsimple et nettoie l'environnement systemd. Sans erreur fatale :
@@ -78,12 +79,14 @@ mod tests {
     }
 
     #[test]
-    fn missing_sockets_mean_hyprland_is_gone() {
+    fn nobody_listening_means_hyprland_is_gone() {
         let d = std::env::temp_dir().join(format!("hs-gone-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         assert!(hyprland_gone(&d));
-        std::fs::write(d.join(".socket.sock"), "").unwrap();
+        let l = std::os::unix::net::UnixListener::bind(d.join(".socket2.sock")).unwrap();
         assert!(!hyprland_gone(&d));
+        drop(l); // le fichier reste, mais plus d'écoute : c'est un plantage
+        assert!(hyprland_gone(&d));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

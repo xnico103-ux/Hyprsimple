@@ -13,6 +13,7 @@ video = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video", "dep:gstre
 [dependencies]
 protocols = { path = "../protocols" }
 serde_json.workspace = true
+libc = "0.2"
 signal-hook = "0.3"
 smithay-client-toolkit = { version = "0.21", default-features = false, features = ["calloop", "system"] }
 wayland-egl = "0.32"

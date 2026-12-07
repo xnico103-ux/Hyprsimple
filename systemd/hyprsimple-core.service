@@ -7,9 +7,15 @@ StartLimitBurst=5
 After=graphical-session.target
 
 [Service]
+# Plus de Hyprland (déconnexion) : l'unité est ignorée au lieu de redémarrer en boucle dans
+# la session suivante. Test shell pur : aucune dépendance au cœur.
+ExecCondition=/bin/sh -c 'for s in %t/hypr/*/.socket2.sock; do [ -S "$$s" ] && exit 0; done; exit 1'
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
 # Moins de zones mémoire glibc : GTK et le décodage vidéo gardent moins de RAM inutilisée.
 Environment=MALLOC_ARENA_MAX=2
+# Les gros blocs (image décodée, tampons) sont rendus au système dès leur libération.
+Environment=MALLOC_MMAP_THRESHOLD_=65536
+Environment=MALLOC_TRIM_THRESHOLD_=131072
 ExecStart=%h/.local/bin/hyprsimple-core run
 Restart=on-failure
 RestartSec=2

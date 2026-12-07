@@ -233,6 +233,9 @@ impl App {
             s.content = Some(c);
             s.built_for = Some((src.clone(), hw));
             s.fps = src.fps;
+            // L'image décodée vient d'être libérée : on la rend au système plutôt que de la laisser
+            // dans le tas de glibc (plusieurs dizaines de Mo pour un fond 4K).
+            unsafe { libc::malloc_trim(0) };
         }
         unsafe {
             use glow::HasContext;

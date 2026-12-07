@@ -6,6 +6,9 @@ StartLimitBurst=5
 After=graphical-session.target
 
 [Service]
+# Plus de Hyprland (déconnexion) : l'unité est ignorée au lieu de redémarrer en boucle dans
+# la session suivante. Test shell pur : aucune dépendance au cœur.
+ExecCondition=/bin/sh -c 'for s in %t/hypr/*/.socket2.sock; do [ -S "$$s" ] && exit 0; done; exit 1'
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
 # La config est générée depuis core.toml (page « Veille et capot » des Réglages).
 ExecStartPre=-/usr/bin/env hyprsimple-core generate

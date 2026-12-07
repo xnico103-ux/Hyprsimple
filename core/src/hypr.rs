@@ -40,11 +40,37 @@ pub fn parse_event(line: &str) -> Event {
     }
 }
 
-/// Dossier des sockets de l'instance Hyprland en cours, s'il y en a une.
+/// L'instance Hyprland répond-elle ? (connexion au socket d'événements, fermée aussitôt : ce socket
+/// ne fait que diffuser, il ne gèle pas Hyprland). Un socket resté après un plantage refuse la
+/// connexion : il ne compte pas comme vivant.
+pub fn alive(dir: &Path) -> bool {
+    UnixStream::connect(dir.join(".socket2.sock")).is_ok()
+}
+
+/// Dossier des sockets de l'instance Hyprland en cours, s'il y en a une. La variable
+/// `HYPRLAND_INSTANCE_SIGNATURE` peut manquer (le cœur démarre parfois avant que la session
+/// systemd la reçoive) ou être périmée : sinon on prend l'instance vivante la plus récente.
 pub fn socket_dir() -> Option<PathBuf> {
-    let sig = std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok()?;
-    let run = std::env::var("XDG_RUNTIME_DIR").ok()?;
-    Some(PathBuf::from(run).join("hypr").join(sig))
+    let run = PathBuf::from(std::env::var("XDG_RUNTIME_DIR").ok()?).join("hypr");
+    find_instance(
+        &run,
+        std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok().as_deref(),
+    )
+}
+
+fn find_instance(run: &Path, sig: Option<&str>) -> Option<PathBuf> {
+    if let Some(sig) = sig.filter(|s| !s.is_empty() && !s.contains('/')) {
+        let d = run.join(sig);
+        if alive(&d) {
+            return Some(d);
+        }
+    }
+    std::fs::read_dir(run)
+        .ok()?
+        .filter_map(|e| e.ok())
+        .filter(|e| alive(&e.path()))
+        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
+        .map(|e| e.path())
 }
 
 /// Envoie une commande (comme `hyprctl`) et lit la réponse.
@@ -314,6 +340,23 @@ mod tests {
         assert_eq!(i, ["eDP-1"]);
         assert_eq!(e, ["HDMI-A-1", "DP-2"]);
         assert!(valid_output("eDP-1") && !valid_output("a b") && !valid_output("x\"y"));
+    }
+
+    #[test]
+    fn finds_the_live_instance_without_the_variable() {
+        let run = std::env::temp_dir().join(format!("hs-inst-{}", std::process::id()));
+        let (dead, live) = (run.join("dead"), run.join("live"));
+        std::fs::create_dir_all(&dead).unwrap();
+        std::fs::create_dir_all(&live).unwrap();
+        // Un socket resté après un plantage : le fichier existe mais personne n'écoute.
+        drop(UnixListener::bind(dead.join(".socket2.sock")).unwrap());
+        let _l = UnixListener::bind(live.join(".socket2.sock")).unwrap();
+        assert!(!alive(&dead) && alive(&live));
+        assert_eq!(find_instance(&run, None), Some(live.clone()));
+        assert_eq!(find_instance(&run, Some("dead")), Some(live.clone()));
+        assert_eq!(find_instance(&run, Some("live")), Some(live));
+        assert_eq!(find_instance(&run.join("absent"), None), None);
+        let _ = std::fs::remove_dir_all(&run);
     }
 
     #[test]
