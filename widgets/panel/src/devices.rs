@@ -209,20 +209,28 @@ fn bt_powered() -> Option<bool> {
     bt(&["show"], Duration::from_secs(5)).and_then(|o| parse_bt_powered(&o))
 }
 
+/// Pas de contrôleur : le service `bluetooth` ne tourne pas (ou aucun adaptateur n'est vu).
+pub fn no_controller(text: &str) -> bool {
+    text.contains("No default controller")
+}
+
 /// Allume ou éteint l'adaptateur Bluetooth : débloquer la radio (rfkill) ne suffit pas, BlueZ
 /// garde l'adaptateur « éteint » tant qu'on ne le lui demande pas. Le résultat est vérifié dans
-/// l'état réel de l'adaptateur, pas dans le code de sortie.
-pub fn set_bluetooth(on: bool) -> bool {
+/// l'état réel de l'adaptateur, pas dans le code de sortie ; sinon la raison est rendue.
+pub fn set_bluetooth(on: bool) -> Result<(), String> {
     if on {
         run("rfkill", &["unblock", "bluetooth"]);
     }
     let sub = if on { "on" } else { "off" };
-    let mut ok = false;
+    let mut last = String::new();
     // L'adaptateur peut mettre un instant à apparaître après le déblocage.
     for _ in 0..8 {
-        bt(&["power", sub], Duration::from_secs(10));
+        last = bt(&["power", sub], Duration::from_secs(10)).unwrap_or_default();
         if bt_powered() == Some(on) {
-            ok = true;
+            last.clear();
+            break;
+        }
+        if no_controller(&last) && !on {
             break;
         }
         std::thread::sleep(Duration::from_millis(250));
@@ -230,7 +238,15 @@ pub fn set_bluetooth(on: bool) -> bool {
     if !on {
         run("rfkill", &["block", "bluetooth"]);
     }
-    ok
+    if bt_powered() == Some(on) || (!on && no_controller(&last)) {
+        return Ok(());
+    }
+    Err(if no_controller(&last) {
+        "Bluetooth : aucun adaptateur (service arrêté ? sudo systemctl enable --now bluetooth)"
+            .to_string()
+    } else {
+        bt_failure(&last).unwrap_or_else(|| "Bluetooth : l'adaptateur ne répond pas".into())
+    })
 }
 
 /// Texte reçu de `bluetoothctl` sans les séquences de couleur (`ESC [ … lettre`) ni `\r`.
@@ -596,5 +612,11 @@ mod tests {
     fn wifi_profiles_are_found_by_type() {
         let t = "u-1:802-11-wireless\nu-2:802-3-ethernet\nu-3:802-11-wireless\n";
         assert_eq!(wifi_uuids(t), ["u-1", "u-3"]);
+    }
+
+    #[test]
+    fn missing_controller_is_recognised() {
+        assert!(no_controller("No default controller available\n"));
+        assert!(!no_controller("Changing power on succeeded"));
     }
 }

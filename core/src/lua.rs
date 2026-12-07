@@ -224,20 +224,17 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
         w,
         "  hl.exec_cmd(\"dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE; systemctl --user start hyprsimple.target\")"
     );
-    let cur = crate::cursor::commands(&h.cursor_theme, h.cursor_size).join("; ");
-    if !cur.is_empty() {
-        let _ = writeln!(
-            w,
-            "  hl.exec_cmd(\"sh -c \\\"{}\\\"\")",
-            cur.replace('"', "\\\"")
-        );
-    }
-    let look =
-        crate::appearance::commands(protocols::palette::is_dark(&theme.background)).join("; ");
+    // Une seule commande, dans l'ordre : d'abord noter les réglages gsettings de l'utilisateur,
+    // ensuite seulement appliquer le curseur et le thème (sinon on noterait nos propres valeurs).
+    let mut start = vec!["PATH=$HOME/.local/bin:$PATH hyprsimple-core gsettings-save".to_string()];
+    start.extend(crate::cursor::commands(&h.cursor_theme, h.cursor_size));
+    start.extend(crate::appearance::commands(protocols::palette::is_dark(
+        &theme.background,
+    )));
     let _ = writeln!(
         w,
         "  hl.exec_cmd(\"sh -c \\\"{}\\\"\")",
-        look.replace('"', "\\\"")
+        start.join("; ").replace('"', "\\\"")
     );
     if h.titlebars {
         // hyprbars est un plugin optionnel. Ses clés (`plugin:hyprbars:*`) n'existent qu'une fois le

@@ -47,6 +47,8 @@ const USAGE: &str = "usage: hyprsimple-core [run]
        hyprsimple-core memory                   mémoire utilisée par chaque processus du bureau (Hyprsimple, barre…)
        hyprsimple-core session-end              arrête les services Hyprsimple et nettoie l'environnement systemd
        hyprsimple-core hyprland-alive           code 0 si Hyprland répond (pour les unités systemd)
+       hyprsimple-core debug-window             affiche fenêtre active, écrans et couches (diagnostic plein écran)
+       hyprsimple-core gsettings-save           note les réglages gsettings avant qu'ils soient changés
        hyprsimple-core bar-enabled              code 0 si la barre est activée (unité systemd)
        hyprsimple-core watch <widget>           une ligne par mise à jour (pour Ironbar)
 composants : core wallpaper theme hyprland bar";
@@ -567,6 +569,33 @@ fn main() -> ExitCode {
         // Fin de session (appelé par le menu de session et à la sortie de Hyprland).
         ["session-end"] => {
             session::end();
+            ExitCode::SUCCESS
+        }
+        // Diagnostic plein écran : après 5 s (le temps de passer sur le jeu), affiche la fenêtre
+        // active, les écrans et les couches ; à coller tel quel dans un rapport.
+        ["debug-window"] => {
+            eprintln!("Passe sur la fenêtre à examiner (jeu en plein écran), lecture dans 5 s…");
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            for args in [
+                &["activewindow", "-j"][..],
+                &["monitors", "-j"],
+                &["layers"],
+                &["version"],
+            ] {
+                println!("$ hyprctl {}", args.join(" "));
+                match protocols::proc::output(
+                    std::process::Command::new("hyprctl").args(args),
+                    std::time::Duration::from_secs(5),
+                ) {
+                    Ok(o) => print!("{}", String::from_utf8_lossy(&o.stdout)),
+                    Err(e) => println!("(échec : {e})"),
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        // Au démarrage de Hyprland : note les réglages gsettings avant que Hyprsimple les change.
+        ["gsettings-save"] => {
+            appearance::save_snapshot();
             ExitCode::SUCCESS
         }
         ["memory"] => {

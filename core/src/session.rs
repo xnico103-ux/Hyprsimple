@@ -12,7 +12,7 @@ const T: Duration = Duration::from_secs(5);
 /// Variables de l'environnement systemd laissées par Hyprland et à retirer à sa fin.
 /// `XDG_CURRENT_DESKTOP` / `XDG_SESSION_DESKTOP` ne sont retirées que si elles valent « Hyprland » :
 /// on ne touche jamais à celles d'un autre bureau.
-pub fn stale_vars(show_environment: &str) -> Vec<String> {
+pub fn stale_vars(show_environment: &str, cursor_theme: &str) -> Vec<String> {
     let mut v = Vec::new();
     for l in show_environment.lines() {
         let Some((k, val)) = l.split_once('=') else {
@@ -21,6 +21,12 @@ pub fn stale_vars(show_environment: &str) -> Vec<String> {
         let hypr = match k {
             "HYPRLAND_INSTANCE_SIGNATURE" | "HYPRLAND_CMD" | "HYPRLAND_NO_RT" => true,
             "XDG_CURRENT_DESKTOP" | "XDG_SESSION_DESKTOP" => val.trim_matches('\'') == "Hyprland",
+            // Le thème de curseur que Hyprsimple a imposé ne doit pas suivre vers KDE ; une valeur
+            // posée par l'utilisateur lui-même (différente du thème choisi ici) reste en place.
+            "XCURSOR_THEME" | "HYPRCURSOR_THEME" => {
+                !cursor_theme.is_empty() && val.trim_matches('\'') == cursor_theme
+            }
+            "XCURSOR_SIZE" | "HYPRCURSOR_SIZE" => !cursor_theme.is_empty(),
             _ => false,
         };
         if hypr {
@@ -42,11 +48,17 @@ pub fn end() {
     let ctl = |args: &[&str]| {
         let _ = proc::status(Command::new("systemctl").arg("--user").args(args), T);
     };
+    // Réglages gsettings (curseur, thème sombre) : remis comme avant Hyprsimple.
+    crate::appearance::restore_snapshot();
+    let cursor_theme = crate::engine::Engine::from_env()
+        .load()
+        .hyprland
+        .cursor_theme;
     if let Ok(o) = proc::output(
         Command::new("systemctl").args(["--user", "show-environment"]),
         T,
     ) {
-        let vars = stale_vars(&String::from_utf8_lossy(&o.stdout));
+        let vars = stale_vars(&String::from_utf8_lossy(&o.stdout), &cursor_theme);
         if !vars.is_empty() {
             let mut a = vec!["unset-environment"];
             a.extend(vars.iter().map(String::as_str));
@@ -68,14 +80,24 @@ mod tests {
         let env = "HOME=/home/a\nHYPRLAND_INSTANCE_SIGNATURE=abc\nXDG_CURRENT_DESKTOP=Hyprland\n\
                    XDG_SESSION_DESKTOP=KDE\nPATH=/usr/bin\nHYPRLAND_CMD=Hyprland";
         assert_eq!(
-            stale_vars(env),
+            stale_vars(env, ""),
             [
                 "HYPRLAND_INSTANCE_SIGNATURE",
                 "XDG_CURRENT_DESKTOP",
                 "HYPRLAND_CMD"
             ]
         );
-        assert!(stale_vars("XDG_CURRENT_DESKTOP=KDE").is_empty());
+        assert!(stale_vars("XDG_CURRENT_DESKTOP=KDE", "").is_empty());
+        let cur = "XCURSOR_THEME=Bibata\nXCURSOR_SIZE=28\nHYPRCURSOR_THEME=Bibata";
+        assert_eq!(
+            stale_vars(cur, "Bibata"),
+            ["XCURSOR_THEME", "XCURSOR_SIZE", "HYPRCURSOR_THEME"]
+        );
+        // Thème posé par l'utilisateur lui-même : on n'y touche pas.
+        assert_eq!(
+            stale_vars("XCURSOR_THEME=Breeze", "Bibata"),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

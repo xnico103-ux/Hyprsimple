@@ -134,19 +134,28 @@ fn next_generation(g: &AtomicU64) -> u64 {
     g.fetch_add(1, Ordering::SeqCst) + 1
 }
 
-/// Bascule une radio ; `false` si la commande a échoué.
-fn toggle(id: &str, tiles: &[Tile]) -> bool {
+/// Bascule une radio ; l'erreur dit pourquoi la commande a échoué.
+fn toggle(id: &str, tiles: &[Tile]) -> Result<(), String> {
+    let refused = |ok: bool| {
+        ok.then_some(())
+            .ok_or_else(|| "commande refusée par le système".to_string())
+    };
     let on = tiles.iter().find(|t| t.id == id).is_some_and(|t| t.on);
     match id {
         "wifi" => {
             let v = if on { "off" } else { "on" };
-            run("nmcli", &["radio", "wifi", v])
-                || run("rfkill", &[if on { "block" } else { "unblock" }, "wlan"])
+            refused(
+                run("nmcli", &["radio", "wifi", v])
+                    || run("rfkill", &[if on { "block" } else { "unblock" }, "wlan"]),
+            )
         }
         "bluetooth" => devices::set_bluetooth(!on),
-        "airplane" => run("rfkill", &[if on { "unblock" } else { "block" }, "all"]),
-        "mute" => run("pactl", &["set-sink-mute", "@DEFAULT_SINK@", "toggle"]),
-        _ => true,
+        "airplane" => refused(run(
+            "rfkill",
+            &[if on { "unblock" } else { "block" }, "all"],
+        )),
+        "mute" => refused(run("pactl", &["set-sink-mute", "@DEFAULT_SINK@", "toggle"])),
+        _ => Ok(()),
     }
 }
 
@@ -260,18 +269,19 @@ fn main() {
         // Une radio éteinte n'a plus de liste à montrer.
         if ui.get_list_kind() == id {
             ui.set_list_kind("".into());
+            ui.set_pw_ssid("".into());
         }
         // Toute lecture déjà en cours date d'avant ce clic : son résultat annulerait l'effet.
         next_generation(&REFRESH_GEN);
         let w = ui.as_weak();
         let id = id.to_string();
         std::thread::spawn(move || {
-            let ok = toggle(&id, &tiles);
+            let r = toggle(&id, &tiles);
             let _ = slint::invoke_from_event_loop({
                 let w = w.clone();
                 move || {
-                    if let (false, Some(ui)) = (ok, w.upgrade()) {
-                        ui.set_message("commande refusée par le système".into());
+                    if let (Err(e), Some(ui)) = (r, w.upgrade()) {
+                        ui.set_message(e.into());
                     }
                 }
             });
@@ -312,6 +322,7 @@ fn main() {
     let w = ui.as_weak();
     ui.on_expand(move |kind| {
         let Some(ui) = w.upgrade() else { return };
+        ui.set_pw_ssid("".into());
         if ui.get_list_kind() == kind {
             ui.set_list_kind("".into());
             return;
@@ -333,6 +344,8 @@ fn main() {
     ui.on_connect(move |kind, id, active| {
         let Some(ui) = w.upgrade() else { return };
         ui.set_message("".into());
+        // Cliquer un autre réseau abandonne la demande de mot de passe du précédent.
+        ui.set_pw_ssid("".into());
         ui.set_list_note(
             if active {
                 "déconnexion…"
