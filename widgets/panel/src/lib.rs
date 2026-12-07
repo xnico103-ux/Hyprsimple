@@ -195,19 +195,23 @@ pub fn run_session(action: &str) -> Result<(), String> {
 
 /// Quitte Hyprland : dispatcher Lua, puis ancien dispatcher, puis arrêt de la session logind.
 fn logout() -> Result<(), String> {
-    // D'abord arrêter les services Hyprsimple (Ironbar, fond d'écran…), sans attendre que le cœur
-    // remarque la fin de Hyprland : la déconnexion ne dépend pas d'un guetteur.
+    // Hyprland d'abord : le panneau est lancé depuis la barre, donc dans le groupe systemd d'un
+    // service Hyprsimple. Arrêter les services avant de quitter nous tuerait au milieu de la
+    // déconnexion et Hyprland resterait seul (c'était le bug). Les services sont arrêtés ensuite
+    // ici, puis de toute façon par le hook `hyprland.shutdown` et par le guetteur du cœur.
     let home = std::env::var("HOME").unwrap_or_default();
     let path = format!(
         "{home}/.local/bin:{}",
         std::env::var("PATH").unwrap_or_default()
     );
-    let _ = protocols::proc::status(
-        Command::new("hyprsimple-core")
-            .arg("session-end")
-            .env("PATH", path),
-        Duration::from_secs(8),
-    );
+    let end_services = || {
+        let _ = protocols::proc::status(
+            Command::new("hyprsimple-core")
+                .arg("session-end")
+                .env("PATH", &path),
+            Duration::from_secs(8),
+        );
+    };
     // Hyprland répond « ok » même quand un dispatcher n'a rien fait : on vérifie qu'il est
     // vraiment parti, sinon on passe au moyen suivant (sans quoi il reste sur l'autre écran).
     let gone = || {
@@ -218,16 +222,19 @@ fn logout() -> Result<(), String> {
     };
     for arg in ["hl.dsp.exit()", "exit"] {
         if out("hyprctl", &["dispatch", arg]).is_some() && gone() {
+            end_services();
             return Ok(());
         }
     }
     if let Ok(id) = std::env::var("XDG_SESSION_ID") {
         if run("loginctl", &["terminate-session", &id]) && gone() {
+            end_services();
             return Ok(());
         }
     }
     // Dernier recours : demander poliment au compositeur de se terminer (SIGTERM).
     if run("pkill", &["-TERM", "-x", "Hyprland"]) && gone() {
+        end_services();
         return Ok(());
     }
     Err("la session n'a pas pu quitter".into())
