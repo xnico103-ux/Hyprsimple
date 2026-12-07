@@ -248,6 +248,11 @@ pub fn out(prog: &str, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
+/// Comme `run`, avec un délai choisi (connexion Wi-Fi ou Bluetooth : plus de 10 s possibles).
+pub fn run_for(prog: &str, args: &[&str], limit: Duration) -> bool {
+    protocols::proc::status(Command::new(prog).args(args), limit).is_ok_and(|s| s.success())
+}
+
 /// Lance une commande et attend sa fin ; `true` si elle a réussi.
 pub fn run(prog: &str, args: &[&str]) -> bool {
     protocols::proc::status(Command::new(prog).args(args), Duration::from_secs(10))

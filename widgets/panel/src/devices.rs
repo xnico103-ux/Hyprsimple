@@ -1,7 +1,8 @@
 //! Réseaux Wi-Fi et appareils Bluetooth : lecture de `nmcli` / `bluetoothctl` et connexion.
 //! Les analyseurs ne touchent pas à la machine, donc se testent ; seules `scan` et `connect`
 //! lancent des commandes.
-use crate::{out, run};
+use crate::{out, run, run_for};
+use std::time::Duration;
 
 /// Une ligne de la liste : identifiant (SSID ou adresse), nom affiché, détail, état connecté.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,8 +70,9 @@ pub fn parse_wifi_list(text: &str) -> Vec<Row> {
     rows.into_iter().map(|(r, _)| r).collect()
 }
 
-/// `bluetoothctl devices` → lignes « Device AA:BB:CC:DD:EE:FF Nom ».
-pub fn parse_bt(all: &str, connected: &str) -> Vec<Row> {
+/// `bluetoothctl devices [Paired|Connected]` → lignes « Device AA:BB:CC:DD:EE:FF Nom ».
+/// `all` : tout ce que BlueZ connaît (y compris les appareils vus pendant la recherche).
+pub fn parse_bt(all: &str, paired: &str, connected: &str) -> Vec<Row> {
     let parse = |t: &str| -> Vec<(String, String)> {
         t.lines()
             .filter_map(|l| {
@@ -80,21 +82,42 @@ pub fn parse_bt(all: &str, connected: &str) -> Vec<Row> {
             })
             .collect()
     };
-    let on: Vec<String> = parse(connected).into_iter().map(|(m, _)| m).collect();
+    let macs = |t: &str| -> Vec<String> { parse(t).into_iter().map(|(m, _)| m).collect() };
+    let (on, known) = (macs(connected), macs(paired));
     let mut rows: Vec<Row> = parse(all)
         .into_iter()
         .map(|(mac, name)| {
             let active = on.contains(&mac);
+            let sub = if active {
+                "Connecté"
+            } else if known.contains(&mac) {
+                "Associé"
+            } else {
+                "Nouveau"
+            };
             Row {
-                sub: (if active { "Connecté" } else { "Associé" }).into(),
+                sub: sub.into(),
                 id: mac,
                 name,
                 active,
             }
         })
         .collect();
-    rows.sort_by(|a, b| b.active.cmp(&a.active).then(a.name.cmp(&b.name)));
+    // Connectés, puis associés, puis nouveaux ; par nom dans chaque groupe.
+    let rank = |r: &Row| match r.sub.as_str() {
+        "Connecté" => 0,
+        "Associé" => 1,
+        _ => 2,
+    };
+    rows.sort_by(|a, b| rank(a).cmp(&rank(b)).then(a.name.cmp(&b.name)));
     rows
+}
+
+/// `bluetoothctl show` → `Powered: yes`.
+pub fn parse_bt_powered(text: &str) -> Option<bool> {
+    text.lines()
+        .find_map(|l| l.trim().strip_prefix("Powered:"))
+        .map(|v| v.trim() == "yes")
 }
 
 pub fn valid_mac(s: &str) -> bool {
@@ -121,11 +144,10 @@ pub fn scan(kind: &str) -> Vec<Row> {
         .map(|o| parse_wifi_list(&o))
         .unwrap_or_default(),
         "bluetooth" => {
-            let all = out("bluetoothctl", &["devices", "Paired"])
-                .or_else(|| out("bluetoothctl", &["devices"]))
-                .unwrap_or_default();
+            let all = out("bluetoothctl", &["devices"]).unwrap_or_default();
+            let paired = out("bluetoothctl", &["devices", "Paired"]).unwrap_or_default();
             let on = out("bluetoothctl", &["devices", "Connected"]).unwrap_or_default();
-            parse_bt(&all, &on)
+            parse_bt(&all, &paired, &on)
         }
         _ => Vec::new(),
     };
@@ -133,34 +155,109 @@ pub fn scan(kind: &str) -> Vec<Row> {
     rows
 }
 
-/// Se connecte (ou se déconnecte si déjà actif). `Err` = message à afficher.
-pub fn connect(kind: &str, id: &str, active: bool) -> Result<(), String> {
+/// Recherche d'appareils Bluetooth à proximité (quelques secondes) ; les trouvés s'ajoutent à
+/// la liste de BlueZ et apparaissent au `scan` suivant.
+pub fn discover() {
+    run_for(
+        "bluetoothctl",
+        &["--timeout", "8", "scan", "on"],
+        Duration::from_secs(12),
+    );
+}
+
+/// Allume ou éteint l'adaptateur Bluetooth : débloquer la radio (rfkill) ne suffit pas, BlueZ
+/// garde l'adaptateur « éteint » tant qu'on ne le lui demande pas.
+pub fn set_bluetooth(on: bool) {
+    if on {
+        run("rfkill", &["unblock", "bluetooth"]);
+        run_for("bluetoothctl", &["power", "on"], Duration::from_secs(10));
+    } else {
+        run_for("bluetoothctl", &["power", "off"], Duration::from_secs(10));
+        run("rfkill", &["block", "bluetooth"]);
+    }
+}
+
+/// Pourquoi une connexion a échoué.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// Réseau protégé inconnu : il faut un mot de passe.
+    Password,
+    Other(String),
+}
+
+fn has_profile(ssid: &str) -> bool {
+    out("nmcli", &["-t", "-f", "NAME", "connection", "show"]).is_some_and(|o| {
+        o.lines()
+            .any(|l| split_terse(l).first().is_some_and(|n| n == ssid))
+    })
+}
+
+/// Se connecte (ou se déconnecte si déjà actif).
+pub fn connect(kind: &str, id: &str, active: bool) -> Result<(), Failure> {
+    let other = |m: &str| Failure::Other(m.into());
     match kind {
         "wifi" => {
             if active {
                 return run("nmcli", &["connection", "down", "id", id])
                     .then_some(())
-                    .ok_or_else(|| "déconnexion impossible".into());
+                    .ok_or_else(|| other("déconnexion impossible"));
             }
+            let long = Duration::from_secs(30);
             // Réseau déjà connu d'abord, sinon connexion directe (réseaux ouverts).
-            if run("nmcli", &["connection", "up", "id", id])
-                || run("nmcli", &["device", "wifi", "connect", id])
+            if run_for("nmcli", &["connection", "up", "id", id], long)
+                || run_for("nmcli", &["device", "wifi", "connect", id], long)
             {
-                Ok(())
-            } else {
-                Err(format!(
-                    "« {id} » : mot de passe requis ou réseau hors de portée (utilise nmtui une fois)"
-                ))
+                return Ok(());
             }
+            let secured = scan("wifi")
+                .iter()
+                .any(|r| r.id == id && r.sub.contains("protégé"));
+            Err(if secured {
+                Failure::Password
+            } else {
+                other("réseau hors de portée")
+            })
         }
         "bluetooth" if valid_mac(id) => {
-            let verb = if active { "disconnect" } else { "connect" };
-            run("bluetoothctl", &[verb, id])
+            let long = Duration::from_secs(30);
+            if active {
+                return run_for("bluetoothctl", &["disconnect", id], long)
+                    .then_some(())
+                    .ok_or_else(|| other("déconnexion impossible"));
+            }
+            let paired =
+                out("bluetoothctl", &["devices", "Paired"]).is_some_and(|o| o.contains(id));
+            if !paired {
+                // Nouvel appareil : on l'associe et on lui fait confiance pour la prochaine fois.
+                if !run_for("bluetoothctl", &["pair", id], long) {
+                    return Err(other("association refusée (appareil en mode appairage ?)"));
+                }
+                run_for("bluetoothctl", &["trust", id], long);
+            }
+            run_for("bluetoothctl", &["connect", id], long)
                 .then_some(())
-                .ok_or_else(|| "appareil injoignable".into())
+                .ok_or_else(|| other("appareil injoignable (allumé et à portée ?)"))
         }
-        _ => Err("type d'appareil inconnu".into()),
+        _ => Err(other("type d'appareil inconnu")),
     }
+}
+
+/// Connexion à un réseau protégé avec son mot de passe. Un profil créé pour l'occasion est
+/// supprimé si la connexion échoue (un mauvais mot de passe ne doit rien laisser derrière).
+pub fn connect_wifi_password(ssid: &str, password: &str) -> Result<(), String> {
+    let existed = has_profile(ssid);
+    let ok = run_for(
+        "nmcli",
+        &["device", "wifi", "connect", ssid, "password", password],
+        Duration::from_secs(40),
+    );
+    if ok {
+        return Ok(());
+    }
+    if !existed {
+        run("nmcli", &["connection", "delete", "id", ssid]);
+    }
+    Err("mot de passe refusé ou réseau injoignable".into())
 }
 
 #[cfg(test)]
@@ -191,11 +288,26 @@ mod tests {
     fn bluetooth_marks_connected() {
         let all = "Device AA:BB:CC:DD:EE:01 Casque\nDevice AA:BB:CC:DD:EE:02 Clavier\nbruit\n";
         let on = "Device AA:BB:CC:DD:EE:02 Clavier\n";
-        let r = parse_bt(all, on);
+        let paired = "Device AA:BB:CC:DD:EE:01 Casque\nDevice AA:BB:CC:DD:EE:02 Clavier\n";
+        let r = parse_bt(all, paired, on);
         assert_eq!(r[0].name, "Clavier");
         assert!(r[0].active);
-        assert!(!r[1].active);
+        assert_eq!(r[1].sub, "Associé");
         assert_eq!(r.len(), 2);
+        // Un appareil vu pendant la recherche mais pas associé est « Nouveau », en dernier.
+        let all2 = format!("{all}Device AA:BB:CC:DD:EE:03 Enceinte\n");
+        let r = parse_bt(&all2, paired, on);
+        assert_eq!(r[2].sub, "Nouveau");
+    }
+
+    #[test]
+    fn bluetooth_power_state() {
+        assert_eq!(
+            parse_bt_powered("Controller X\n\tPowered: yes\n"),
+            Some(true)
+        );
+        assert_eq!(parse_bt_powered("\tPowered: no"), Some(false));
+        assert_eq!(parse_bt_powered("rien"), None);
     }
 
     #[test]

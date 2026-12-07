@@ -76,15 +76,16 @@ fn read_tiles() -> Vec<Tile> {
         .and_then(|o| parse_wifi(&o))
         .or_else(|| parse_radio(&radios, "wlan"));
     let mute = out("pactl", &["get-sink-mute", "@DEFAULT_SINK@"]).and_then(|o| parse_mute(&o));
+    // Radio débloquée ET adaptateur allumé côté BlueZ.
+    let bluetooth = parse_radio(&radios, "bluetooth").map(|unblocked| {
+        unblocked
+            && out("bluetoothctl", &["show"])
+                .and_then(|o| devices::parse_bt_powered(&o))
+                .unwrap_or(true)
+    });
     [
         tile("wifi", "Wi-Fi", wifi, "Activé", "Désactivé"),
-        tile(
-            "bluetooth",
-            "Bluetooth",
-            parse_radio(&radios, "bluetooth"),
-            "Activé",
-            "Désactivé",
-        ),
+        tile("bluetooth", "Bluetooth", bluetooth, "Activé", "Désactivé"),
         tile(
             "airplane",
             "Mode avion",
@@ -99,12 +100,23 @@ fn read_tiles() -> Vec<Tile> {
     .collect()
 }
 
-fn refresh(ui: &Panel) {
-    ui.set_tiles(ModelRc::new(VecModel::from(read_tiles())));
-    let vol = out("pactl", &["get-sink-volume", "@DEFAULT_SINK@"]).and_then(|o| parse_volume(&o));
-    ui.set_volume(vol.map_or(-1.0, |v| v.min(100) as f32));
-    let br = out("brightnessctl", &["-m"]).and_then(|o| parse_brightness(&o));
-    ui.set_brightness(br.map_or(-1.0, |v| v as f32));
+/// Lit tout l'état (outils système : plusieurs dizaines de ms chacun) dans un fil à part et le
+/// montre ensuite : le panneau s'affiche tout de suite au lieu d'attendre `nmcli` et `pactl`.
+fn refresh(w: slint::Weak<Panel>) {
+    std::thread::spawn(move || {
+        let tiles = read_tiles();
+        let vol =
+            out("pactl", &["get-sink-volume", "@DEFAULT_SINK@"]).and_then(|o| parse_volume(&o));
+        let br = out("brightnessctl", &["-m"]).and_then(|o| parse_brightness(&o));
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = w.upgrade() else { return };
+            ui.set_tiles(ModelRc::new(VecModel::from(tiles)));
+            if !recently_touched() {
+                ui.set_volume(vol.map_or(-1.0, |v| v.min(100) as f32));
+                ui.set_brightness(br.map_or(-1.0, |v| v as f32));
+            }
+        });
+    });
 }
 
 fn toggle(id: &str, tiles: &[Tile]) {
@@ -116,12 +128,7 @@ fn toggle(id: &str, tiles: &[Tile]) {
                 run("rfkill", &[if on { "block" } else { "unblock" }, "wlan"]);
             }
         }
-        "bluetooth" => {
-            run(
-                "rfkill",
-                &[if on { "block" } else { "unblock" }, "bluetooth"],
-            );
-        }
+        "bluetooth" => devices::set_bluetooth(!on),
         "airplane" => {
             run("rfkill", &[if on { "unblock" } else { "block" }, "all"]);
         }
@@ -152,13 +159,8 @@ fn load_devices(w: slint::Weak<Panel>, kind: String) {
                 })
                 .collect();
             ui.set_devices(ModelRc::new(VecModel::from(model)));
-            refresh_tiles_only(&ui);
         });
     });
-}
-
-fn refresh_tiles_only(ui: &Panel) {
-    ui.set_tiles(ModelRc::new(VecModel::from(read_tiles())));
 }
 
 /// Fil qui exécute `f` avec la dernière valeur reçue (les valeurs intermédiaires sont ignorées).
@@ -227,19 +229,32 @@ fn main() {
         }))
         .collect::<Vec<_>>();
     ui.set_acts(ModelRc::new(VecModel::from(acts)));
-    refresh(&ui);
+    refresh(ui.as_weak());
 
     let w = ui.as_weak();
     ui.on_toggle(move |id| {
         let Some(ui) = w.upgrade() else { return };
         let tiles: Vec<Tile> = ui.get_tiles().iter().collect();
-        toggle(&id, &tiles);
-        refresh(&ui);
+        // Retour visuel immédiat ; l'état réel est relu une fois la commande terminée.
+        let model = ui.get_tiles();
+        for i in 0..model.row_count() {
+            if let Some(mut t) = model.row_data(i).filter(|t| t.id == id) {
+                t.on = !t.on;
+                t.list = t.on && matches!(id.as_str(), "wifi" | "bluetooth");
+                t.sub = (if t.on { "Activé" } else { "Désactivé" }).into();
+                model.set_row_data(i, t);
+            }
+        }
         // Une radio éteinte n'a plus de liste à montrer.
-        let open = ui.get_list_kind();
-        if !ui.get_tiles().iter().any(|t| t.id == open && t.list) {
+        if ui.get_list_kind() == id {
             ui.set_list_kind("".into());
         }
+        let w = ui.as_weak();
+        let id = id.to_string();
+        std::thread::spawn(move || {
+            toggle(&id, &tiles);
+            refresh(w);
+        });
     });
     // Le curseur suit la souris tout de suite (propriété mise à jour ici) ; la commande système
     // part dans un fil à part, sans bloquer l'interface, et seule la dernière valeur compte.
@@ -283,10 +298,19 @@ fn main() {
         ui.set_list_note("recherche…".into());
         ui.set_list_kind(kind.clone());
         load_devices(w.clone(), kind.to_string());
+        if kind == "bluetooth" {
+            // Recherche d'appareils proches pendant quelques secondes, puis liste complète.
+            let (w, kind) = (w.clone(), kind.to_string());
+            std::thread::spawn(move || {
+                devices::discover();
+                let _ = slint::invoke_from_event_loop(move || load_devices(w, kind));
+            });
+        }
     });
     let w = ui.as_weak();
     ui.on_connect(move |kind, id, active| {
         let Some(ui) = w.upgrade() else { return };
+        ui.set_message("".into());
         ui.set_list_note(
             if active {
                 "déconnexion…"
@@ -299,12 +323,34 @@ fn main() {
         std::thread::spawn(move || {
             let r = devices::connect(&kind, &id, active);
             let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = w.upgrade() {
-                    if let Err(e) = r {
-                        ui.set_message(e.into());
+                let Some(ui) = w.upgrade() else { return };
+                match r {
+                    Err(devices::Failure::Password) => {
+                        ui.set_list_note("".into());
+                        ui.set_pw_ssid(id.clone().into());
                     }
-                    load_devices(ui.as_weak(), kind);
+                    Err(devices::Failure::Other(e)) => ui.set_message(e.into()),
+                    Ok(()) => {}
                 }
+                load_devices(ui.as_weak(), kind);
+            });
+        });
+    });
+    let w = ui.as_weak();
+    ui.on_submit_password(move |ssid, password| {
+        let Some(ui) = w.upgrade() else { return };
+        ui.set_pw_ssid("".into());
+        ui.set_list_note("connexion…".into());
+        let (w, ssid, password) = (w.clone(), ssid.to_string(), password.to_string());
+        std::thread::spawn(move || {
+            let r = devices::connect_wifi_password(&ssid, &password);
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = w.upgrade() else { return };
+                if let Err(e) = r {
+                    ui.set_message(e.into());
+                    ui.set_pw_ssid(ssid.into());
+                }
+                load_devices(ui.as_weak(), "wifi".into());
             });
         });
     });

@@ -167,6 +167,9 @@ struct App {
     scale: f64,
     configured: bool,
     exit: bool,
+    qh: QueueHandle<App>,
+    /// Image envoyée, rappel `frame` pas encore reçu : on ne redessine pas plus vite que l'écran.
+    frame_pending: Option<std::time::Instant>,
 }
 
 fn run(sh: &Shared) -> Result<(), String> {
@@ -279,6 +282,8 @@ fn run(sh: &Shared) -> Result<(), String> {
         scale: 1.0,
         configured: false,
         exit: false,
+        qh: qh.clone(),
+        frame_pending: None,
     };
 
     // Dort jusqu'au prochain événement (Wayland, minuteur Slint, animation) : 0 % CPU au repos.
@@ -303,6 +308,14 @@ fn run(sh: &Shared) -> Result<(), String> {
 impl App {
     fn draw(&mut self) {
         if !self.configured {
+            return;
+        }
+        // Un seul dessin par rafraîchissement d'écran (une souris à 1000 Hz ne doit pas
+        // déclencher 1000 rendus) ; garde-fou si le compositeur ne répond jamais.
+        if self
+            .frame_pending
+            .is_some_and(|t| t.elapsed() < Duration::from_millis(100))
+        {
             return;
         }
         // L'interface peut avoir changé de hauteur (un message d'erreur apparaît, par exemple).
@@ -344,6 +357,7 @@ impl App {
         let viewport = self.viewport.clone();
         let integer_scale = self.fractional.is_none() && viewport.is_none();
         let scale = self.scale;
+        let qh = self.qh.clone();
         let drew = self.window.draw_if_needed(|renderer| {
             let Ok((buffer, canvas)) = pool.create_buffer(
                 pw as i32,
@@ -365,9 +379,15 @@ impl App {
             }
             let _ = buffer.attach_to(&surface);
             surface.damage_buffer(0, 0, pw as i32, ph as i32);
+            surface.frame(
+                &qh,
+                smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()),
+            );
             surface.commit();
         });
-        let _ = drew;
+        if drew {
+            self.frame_pending = Some(std::time::Instant::now());
+        }
     }
 }
 
@@ -403,7 +423,11 @@ impl CompositorHandler for App {
         _: wl_output::Transform,
     ) {
     }
-    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
+    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, s: &wl_surface::WlSurface, _: u32) {
+        if s == self.layer.wl_surface() {
+            self.frame_pending = None;
+        }
+    }
     fn surface_enter(
         &mut self,
         _: &Connection,
@@ -542,6 +566,12 @@ impl KeyboardHandler for App {
     ) {
         if event.keysym == Keysym::Escape {
             self.exit = true;
+            return;
+        }
+        if let Some(text) = slint_text(&event) {
+            self.window
+                .window()
+                .dispatch_event(WindowEvent::KeyPressed { text });
         }
     }
     fn repeat_key(
@@ -559,8 +589,13 @@ impl KeyboardHandler for App {
         _: &QueueHandle<Self>,
         _: &wl_keyboard::WlKeyboard,
         _: u32,
-        _: KeyEvent,
+        event: KeyEvent,
     ) {
+        if let Some(text) = slint_text(&event) {
+            self.window
+                .window()
+                .dispatch_event(WindowEvent::KeyReleased { text });
+        }
     }
     fn update_modifiers(
         &mut self,
@@ -573,6 +608,29 @@ impl KeyboardHandler for App {
         _: u32,
     ) {
     }
+}
+
+/// Touche Wayland → texte Slint : caractère saisi, ou caractère spécial pour les touches d'édition.
+fn slint_text(e: &KeyEvent) -> Option<slint::SharedString> {
+    use slint::platform::Key;
+    let k = match e.keysym {
+        Keysym::BackSpace => Key::Backspace,
+        Keysym::Return | Keysym::KP_Enter => Key::Return,
+        Keysym::Tab => Key::Tab,
+        Keysym::Delete => Key::Delete,
+        Keysym::Left => Key::LeftArrow,
+        Keysym::Right => Key::RightArrow,
+        Keysym::Home => Key::Home,
+        Keysym::End => Key::End,
+        _ => {
+            return e
+                .utf8
+                .as_deref()
+                .filter(|t| !t.is_empty() && !t.chars().any(char::is_control))
+                .map(Into::into);
+        }
+    };
+    Some(k.into())
 }
 
 fn button(code: u32) -> PointerEventButton {

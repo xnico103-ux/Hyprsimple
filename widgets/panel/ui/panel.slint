@@ -217,6 +217,9 @@ export component Panel inherits Window {
     callback toggle(string);
     callback expand(string);
     callback connect(string, string, bool);
+    // Nom du réseau protégé dont on demande le mot de passe (vide = pas de champ).
+    in-out property <string> pw-ssid;
+    callback submit-password(string, string);
     callback set-volume(float);
     callback set-brightness(float);
     callback act(string);
@@ -270,6 +273,46 @@ export component Panel inherits Window {
                     d: d;
                     skin: root.skin;
                     tapped => { root.connect(root.list-kind, d.id, d.active); }
+                }
+                if pw-ssid != "": Rectangle {
+                    height: 44px;
+                    border-radius: skin.style == 0 ? 22px : skin.radius;
+                    background: skin.surface;
+                    border-width: 1px;
+                    border-color: skin.accent;
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 6px;
+                        spacing: 8px;
+                        pw := TextInput {
+                            input-type: InputType.password;
+                            color: skin.text;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                            single-line: true;
+                            horizontal-stretch: 1;
+                            accepted => { root.submit-password(root.pw-ssid, self.text); self.text = ""; }
+                            init => { self.focus(); }
+                        }
+                        Rectangle {
+                            width: 96px;
+                            background: skin.accent;
+                            border-radius: skin.style == 0 ? 17px : skin.radius;
+                            height: 32px;
+                            y: (parent.height - self.height) / 2;
+                            Text { text: "Connecter"; color: skin.bg; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.submit-password(root.pw-ssid, pw.text); pw.text = ""; } }
+                        }
+                    }
+                    if pw.text == "": Text {
+                        x: 18px;
+                        text: "Mot de passe de « " + pw-ssid + " »";
+                        color: skin.muted;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        width: parent.width - 130px;
+                    }
                 }
             }
             if volume >= 0: Level { title: "Volume"; value: volume; skin: root.skin; changed(v) => { root.set-volume(v); } }
