@@ -42,16 +42,15 @@ fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-/// `fuzzel` seul ne propose que les applications ayant un fichier .desktop : on lui ajoute la liste des
-/// exécutables du PATH (applications en ligne de commande, hyprsimple-settings…) et le terminal pour
-/// celles qui en demandent un. Une commande personnalisée est laissée telle quelle.
+/// `fuzzel` passe par `hyprsimple-core launcher` (voir `apps.rs`) : tous les .desktop (KDE, Flatpak…)
+/// sans doublon, plus les exécutables du PATH non couverts, et le terminal pour les applications qui
+/// en demandent un. Une commande personnalisée est laissée telle quelle.
 /// Il suit aussi le thème : `generated/fuzzel.ini` (voir `fuzzel.rs`).
 fn launcher_command(launcher: &str, terminal: &str) -> String {
     if launcher.trim() == "fuzzel" {
         format!(
-            "fuzzel --config \"${{XDG_CONFIG_HOME:-$HOME/.config}}/hyprsimple/generated/fuzzel.ini\" \
-             --list-executables-in-path --terminal {}",
-            shell_quote(&format!("{terminal} -e"))
+            "hyprsimple-core launcher {} \"${{XDG_CONFIG_HOME:-$HOME/.config}}/hyprsimple/generated/fuzzel.ini\"",
+            shell_quote(terminal)
         )
     } else {
         launcher.to_string()
@@ -287,7 +286,7 @@ mod tests {
     #[test]
     fn terminal_name_cannot_inject_shell_commands() {
         let c = launcher_command("fuzzel", "foot'; touch /tmp/x; echo '");
-        assert!(c.contains(r"'foot'\''; touch /tmp/x; echo '\'' -e'"), "{c}");
+        assert!(c.contains(r"'foot'\''; touch /tmp/x; echo '\''"), "{c}");
     }
 
     #[test]
@@ -298,8 +297,7 @@ mod tests {
             &BarCfg::default(),
         );
         assert!(
-            s.contains("--list-executables-in-path --terminal")
-                && s.contains("generated/fuzzel.ini"),
+            s.contains("hyprsimple-core launcher ") && s.contains("generated/fuzzel.ini"),
             "{s}"
         );
         assert!(s.contains("/.local/bin"));

@@ -4,6 +4,7 @@
 //! Le cœur n'est indispensable à rien : le fond d'écran, la barre et les widgets sont des
 //! services indépendants qui continuent de tourner s'il s'arrête.
 mod appearance;
+mod apps;
 mod cursor;
 mod engine;
 mod fuzzel;
@@ -44,6 +45,7 @@ const USAGE: &str = "usage: hyprsimple-core [run]
        hyprsimple-core wallpaper pause|resume|reload [écran]   (écran : pause/reprise d'un seul écran)
        hyprsimple-core windows tiling|floating|toggle   mosaïque ou fenêtres flottantes
        hyprsimple-core dispatch close|fullscreen|exit   action de fenêtre ou de session
+       hyprsimple-core launcher <terminal> <fuzzel.ini>   lanceur d'applications sans doublon (fuzzel)
        hyprsimple-core memory                   mémoire utilisée par chaque processus du bureau (Hyprsimple, barre…)
        hyprsimple-core session-end              arrête les services Hyprsimple et nettoie l'environnement systemd
        hyprsimple-core hyprland-alive           code 0 si Hyprland répond (pour les unités systemd)
@@ -598,6 +600,8 @@ fn main() -> ExitCode {
             appearance::save_snapshot();
             ExitCode::SUCCESS
         }
+        // Lanceur d'applications (appelé par le raccourci) : .desktop de tous les dossiers, sans doublon.
+        ["launcher", terminal, ini] => apps::run(terminal, ini),
         ["memory"] => {
             print!("{}", memory::report());
             ExitCode::SUCCESS
