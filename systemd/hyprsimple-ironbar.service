@@ -9,7 +9,7 @@ After=graphical-session.target
 [Service]
 # Plus de Hyprland (déconnexion) : l'unité est ignorée au lieu de redémarrer en boucle dans
 # la session suivante. Test shell pur : aucune dépendance au cœur.
-ExecCondition=/bin/sh -c 'for s in %t/hypr/*/.socket2.sock; do [ -S "$$s" ] && exit 0; done; exit 1'
+ExecCondition=/usr/bin/env hyprsimple-core hyprland-alive
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
 # Moins de zones mémoire glibc : GTK et le décodage vidéo gardent moins de RAM inutilisée.
 Environment=MALLOC_ARENA_MAX=2

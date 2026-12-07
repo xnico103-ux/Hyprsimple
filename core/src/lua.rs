@@ -232,6 +232,13 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
             cur.replace('"', "\\\"")
         );
     }
+    let look =
+        crate::appearance::commands(protocols::palette::is_dark(&theme.background)).join("; ");
+    let _ = writeln!(
+        w,
+        "  hl.exec_cmd(\"sh -c \\\"{}\\\"\")",
+        look.replace('"', "\\\"")
+    );
     if h.titlebars {
         // hyprbars est un plugin optionnel. Ses clés (`plugin:hyprbars:*`) n'existent qu'une fois le
         // plugin chargé : les écrire dans la config Lua donne « unknown config key ». On les envoie donc

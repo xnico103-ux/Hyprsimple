@@ -1,6 +1,8 @@
 //! Panneau rapide et menu de session de Hyprsimple.
 //! Ce module ne contient que ce qui se teste sans machine : lecture de la sortie des outils
 //! (`nmcli`, `rfkill`, `pactl`, `brightnessctl`) et table des actions de session.
+pub mod devices;
+
 use std::process::Command;
 use std::time::Duration;
 
@@ -206,18 +208,29 @@ fn logout() -> Result<(), String> {
             .env("PATH", path),
         Duration::from_secs(8),
     );
+    // Hyprland répond « ok » même quand un dispatcher n'a rien fait : on vérifie qu'il est
+    // vraiment parti, sinon on passe au moyen suivant (sans quoi il reste sur l'autre écran).
+    let gone = || {
+        (0..30).any(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            out("hyprctl", &["version"]).is_none()
+        })
+    };
     for arg in ["hl.dsp.exit()", "exit"] {
-        if out("hyprctl", &["dispatch", arg]).is_some_and(|o| matches!(o.trim(), "" | "ok")) {
+        if out("hyprctl", &["dispatch", arg]).is_some() && gone() {
             return Ok(());
         }
     }
-    let id =
-        std::env::var("XDG_SESSION_ID").map_err(|_| "la session n'a pas pu quitter".to_string())?;
-    if run("loginctl", &["terminate-session", &id]) {
-        Ok(())
-    } else {
-        Err("la session n'a pas pu quitter".into())
+    if let Ok(id) = std::env::var("XDG_SESSION_ID") {
+        if run("loginctl", &["terminate-session", &id]) && gone() {
+            return Ok(());
+        }
     }
+    // Dernier recours : demander poliment au compositeur de se terminer (SIGTERM).
+    if run("pkill", &["-TERM", "-x", "Hyprland"]) && gone() {
+        return Ok(());
+    }
+    Err("la session n'a pas pu quitter".into())
 }
 
 /// Sortie standard d'une commande, ou `None` si elle est absente ou échoue.

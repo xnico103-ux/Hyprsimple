@@ -2,6 +2,7 @@
 //! Fenêtre Slint habillée par le thème : la forme (tuiles rondes, contours, sobre) vient du style
 //! de widgets du thème. Pas de processus de fond : elle lit l'état à l'ouverture et s'arrête à la
 //! fermeture. `hyprsimple-panel lock|logout|suspend|reboot|poweroff` exécute directement l'action.
+use hyprsimple_panel::devices;
 use hyprsimple_panel::*;
 mod layer;
 use protocols::config::{Component, ThemeCfg, WidgetStyle};
@@ -64,6 +65,7 @@ fn tile(id: &str, title: &str, on: Option<bool>, on_text: &str, off_text: &str) 
         title: title.into(),
         sub: (if on { on_text } else { off_text }).into(),
         on,
+        list: on && matches!(id, "wifi" | "bluetooth"),
     })
 }
 
@@ -130,6 +132,49 @@ fn toggle(id: &str, tiles: &[Tile]) {
     }
 }
 
+/// Relit la liste en arrière-plan puis la montre si elle est toujours affichée.
+fn load_devices(w: slint::Weak<Panel>, kind: String) {
+    std::thread::spawn(move || {
+        let rows = devices::scan(&kind);
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = w.upgrade() else { return };
+            if ui.get_list_kind().as_str() != kind {
+                return;
+            }
+            ui.set_list_note(if rows.is_empty() { "aucun" } else { "" }.into());
+            let model: Vec<Dev> = rows
+                .into_iter()
+                .map(|r| Dev {
+                    id: r.id.into(),
+                    name: r.name.into(),
+                    sub: r.sub.into(),
+                    active: r.active,
+                })
+                .collect();
+            ui.set_devices(ModelRc::new(VecModel::from(model)));
+            refresh_tiles_only(&ui);
+        });
+    });
+}
+
+fn refresh_tiles_only(ui: &Panel) {
+    ui.set_tiles(ModelRc::new(VecModel::from(read_tiles())));
+}
+
+/// Fil qui exécute `f` avec la dernière valeur reçue (les valeurs intermédiaires sont ignorées).
+fn latest_value_worker(f: impl Fn(u32) + Send + 'static) -> std::sync::mpsc::Sender<u32> {
+    let (tx, rx) = std::sync::mpsc::channel::<u32>();
+    std::thread::spawn(move || {
+        while let Ok(mut v) = rx.recv() {
+            while let Ok(n) = rx.try_recv() {
+                v = n;
+            }
+            f(v);
+        }
+    });
+    tx
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
@@ -190,24 +235,78 @@ fn main() {
         let tiles: Vec<Tile> = ui.get_tiles().iter().collect();
         toggle(&id, &tiles);
         refresh(&ui);
+        // Une radio éteinte n'a plus de liste à montrer.
+        let open = ui.get_list_kind();
+        if !ui.get_tiles().iter().any(|t| t.id == open && t.list) {
+            ui.set_list_kind("".into());
+        }
     });
-    ui.on_set_volume(|v| {
-        touched();
+    // Le curseur suit la souris tout de suite (propriété mise à jour ici) ; la commande système
+    // part dans un fil à part, sans bloquer l'interface, et seule la dernière valeur compte.
+    let vol_tx = latest_value_worker(|v| {
         run(
             "pactl",
-            &[
-                "set-sink-volume",
-                "@DEFAULT_SINK@",
-                &format!("{}%", v.round() as u32),
-            ],
+            &["set-sink-volume", "@DEFAULT_SINK@", &format!("{v}%")],
         );
     });
-    ui.on_set_brightness(|v| {
+    let w = ui.as_weak();
+    ui.on_set_volume(move |v| {
         touched();
-        run(
-            "brightnessctl",
-            &["set", &format!("{}%", (v.round() as u32).max(1))],
+        let v = v.round().clamp(0.0, 100.0);
+        if let Some(ui) = w.upgrade() {
+            ui.set_volume(v);
+        }
+        let _ = vol_tx.send(v as u32);
+    });
+    let br_tx = latest_value_worker(|v| {
+        run("brightnessctl", &["set", &format!("{}%", v.max(1))]);
+    });
+    let w = ui.as_weak();
+    ui.on_set_brightness(move |v| {
+        touched();
+        let v = v.round().clamp(0.0, 100.0);
+        if let Some(ui) = w.upgrade() {
+            ui.set_brightness(v);
+        }
+        let _ = br_tx.send(v as u32);
+    });
+    // Liste des réseaux / appareils : lecture et connexion dans un fil à part (nmcli et
+    // bluetoothctl peuvent mettre plusieurs secondes), résultat rapporté à l'interface.
+    let w = ui.as_weak();
+    ui.on_expand(move |kind| {
+        let Some(ui) = w.upgrade() else { return };
+        if ui.get_list_kind() == kind {
+            ui.set_list_kind("".into());
+            return;
+        }
+        ui.set_devices(ModelRc::new(VecModel::from(Vec::<Dev>::new())));
+        ui.set_list_note("recherche…".into());
+        ui.set_list_kind(kind.clone());
+        load_devices(w.clone(), kind.to_string());
+    });
+    let w = ui.as_weak();
+    ui.on_connect(move |kind, id, active| {
+        let Some(ui) = w.upgrade() else { return };
+        ui.set_list_note(
+            if active {
+                "déconnexion…"
+            } else {
+                "connexion…"
+            }
+            .into(),
         );
+        let (w, kind, id) = (w.clone(), kind.to_string(), id.to_string());
+        std::thread::spawn(move || {
+            let r = devices::connect(&kind, &id, active);
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w.upgrade() {
+                    if let Err(e) = r {
+                        ui.set_message(e.into());
+                    }
+                    load_devices(ui.as_weak(), kind);
+                }
+            });
+        });
     });
     // Une action destructrice demande une seconde pression ; toute autre action l'annule.
     let armed = Rc::new(RefCell::new(String::new()));

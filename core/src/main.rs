@@ -3,6 +3,7 @@
 //! Usage : `hyprsimple-core [run]` (démon), puis des sous-commandes de contrôle.
 //! Le cœur n'est indispensable à rien : le fond d'écran, la barre et les widgets sont des
 //! services indépendants qui continuent de tourner s'il s'arrête.
+mod appearance;
 mod cursor;
 mod engine;
 mod fuzzel;
@@ -45,6 +46,7 @@ const USAGE: &str = "usage: hyprsimple-core [run]
        hyprsimple-core dispatch close|fullscreen|exit   action de fenêtre ou de session
        hyprsimple-core memory                   mémoire utilisée par chaque processus du bureau (Hyprsimple, barre…)
        hyprsimple-core session-end              arrête les services Hyprsimple et nettoie l'environnement systemd
+       hyprsimple-core hyprland-alive           code 0 si Hyprland répond (pour les unités systemd)
        hyprsimple-core bar-enabled              code 0 si la barre est activée (unité systemd)
        hyprsimple-core watch <widget>           une ligne par mise à jour (pour Ironbar)
 composants : core wallpaper theme hyprland bar";
@@ -465,6 +467,14 @@ fn main() -> ExitCode {
             }
         },
         // Pour l'unité systemd de la barre : code 0 = démarrer, 1 = barre désactivée (unité ignorée).
+        // Pour les unités systemd : code 0 si une instance Hyprland répond vraiment sur son socket.
+        ["hyprland-alive"] => {
+            if hypr::socket_dir().is_some_and(|d| hypr::alive(&d)) {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
         ["bar-enabled"] => {
             if Engine::from_env().load().bar.enabled {
                 ExitCode::SUCCESS

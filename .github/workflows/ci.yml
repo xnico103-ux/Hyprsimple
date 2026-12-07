@@ -14,11 +14,9 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
-  # Bout en bout sous sway headless (faux Hyprland pour les événements). Informatif : un échec
-  # d'environnement du runner ne bloque pas le reste.
+  # Bout en bout sous sway headless (faux Hyprland pour les événements).
   e2e:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - run: >

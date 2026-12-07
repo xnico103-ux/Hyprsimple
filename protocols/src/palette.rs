@@ -39,6 +39,11 @@ fn hue_sat(hex: &str) -> (f32, f32) {
     (h * 60.0, d / (1.0 - (2.0 * l - 1.0).abs()))
 }
 
+/// Vrai si la couleur (`#rrggbb`) est sombre : sert à annoncer le thème clair/sombre aux applications.
+pub fn is_dark(hex: &str) -> bool {
+    hex.len() == 7 && hex.starts_with('#') && luminance(hex) < 0.4
+}
+
 fn luminance(hex: &str) -> f32 {
     let ch = |i: usize| {
         let v = f32::from(u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(0)) / 255.0;

@@ -250,6 +250,9 @@ impl Engine {
                 self.generate_locked()?;
                 self.reload_hypr()?;
                 if c == Comp::Theme {
+                    crate::appearance::apply_now(protocols::palette::is_dark(
+                        &self.load().theme.background,
+                    ));
                     self.restart_bar();
                 }
                 Ok(())

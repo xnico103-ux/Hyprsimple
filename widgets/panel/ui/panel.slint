@@ -4,7 +4,8 @@ export struct Skin {
     // 0 = tuiles pleines et arrondies (Android), 1 = contours fins et chasse fixe (Nothing), 2 = sobre
     style: int,
 }
-export struct Tile { id: string, title: string, sub: string, on: bool }
+export struct Tile { id: string, title: string, sub: string, on: bool, list: bool }
+export struct Dev { id: string, name: string, sub: string, active: bool }
 export struct Act { id: string, title: string, danger: bool }
 
 // Icônes tracées en vectoriel : aucune police d'icônes à installer.
@@ -39,6 +40,7 @@ component TileButton inherits Rectangle {
     in property <Tile> t;
     in property <Skin> skin;
     callback tapped;
+    callback expand;
     height: skin.style == 1 ? 64px : 72px;
     property <bool> pill: skin.style == 0;
     border-radius: pill ? 28px : skin.radius;
@@ -83,6 +85,34 @@ component TileButton inherits Rectangle {
     Rectangle {
         background: ta.has-hover ? skin.text.with-alpha(0.06) : transparent;
         border-radius: root.border-radius;
+    }
+    // Liste des réseaux / appareils : zone à droite, au-dessus du reste de la tuile.
+    if t.list: Rectangle {
+        x: parent.width - 44px;
+        width: 44px;
+        background: ca.has-hover ? root.fg.with-alpha(0.12) : transparent;
+        border-radius: root.border-radius;
+        Text { text: "›"; color: root.fg; font-size: 22px; horizontal-alignment: center; vertical-alignment: center; }
+        ca := TouchArea { clicked => { root.expand(); } }
+    }
+}
+
+// Ligne d'un réseau ou d'un appareil.
+component DevRow inherits Rectangle {
+    in property <Dev> d;
+    in property <Skin> skin;
+    callback tapped;
+    height: 38px;
+    border-radius: skin.style == 0 ? 19px : skin.radius;
+    background: ta.has-hover ? skin.text.with-alpha(0.08) : (d.active ? skin.accent.with-alpha(0.18) : transparent);
+    ta := TouchArea { clicked => { root.tapped(); } }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 10px;
+        Text { text: d.active ? "●" : "○"; color: d.active ? skin.accent : skin.muted; font-size: 12px; vertical-alignment: center; }
+        Text { text: d.name; color: skin.text; font-size: 13px; font-weight: d.active ? 700 : 400; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        Text { text: d.sub; color: skin.muted; font-family: skin.font-mono; font-size: 11px; vertical-alignment: center; }
     }
 }
 
@@ -180,7 +210,13 @@ export component Panel inherits Window {
     in property <float> brightness: -1;
     in property <string> armed;
     in property <string> message;
+    in property <[Dev]> devices;
+    // « wifi », « bluetooth » ou vide (liste fermée).
+    in-out property <string> list-kind;
+    in property <string> list-note;
     callback toggle(string);
+    callback expand(string);
+    callback connect(string, string, bool);
     callback set-volume(float);
     callback set-brightness(float);
     callback act(string);
@@ -219,6 +255,21 @@ export component Panel inherits Window {
                     t: t;
                     skin: root.skin;
                     tapped => { root.toggle(t.id); }
+                    expand => { root.expand(t.id); }
+                }
+            }
+            if list-kind != "": VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: (list-kind == "wifi" ? "Réseaux Wi-Fi" : "Appareils Bluetooth") + (list-note != "" ? " — " + list-note : "");
+                    color: skin.muted;
+                    font-family: skin.font-mono;
+                    font-size: 11px;
+                }
+                for d in devices: DevRow {
+                    d: d;
+                    skin: root.skin;
+                    tapped => { root.connect(root.list-kind, d.id, d.active); }
                 }
             }
             if volume >= 0: Level { title: "Volume"; value: volume; skin: root.skin; changed(v) => { root.set-volume(v); } }
