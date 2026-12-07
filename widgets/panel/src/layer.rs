@@ -20,7 +20,7 @@ use smithay_client_toolkit::{
     reexports::{
         calloop::{
             channel::{self, Event as ChannelEvent},
-            EventLoop,
+            EventLoop, LoopHandle,
         },
         calloop_wayland_source::WaylandSource,
         client::{
@@ -168,6 +168,8 @@ struct App {
     configured: bool,
     exit: bool,
     qh: QueueHandle<App>,
+    /// Pour la répétition des touches (le compositeur ne la fait pas à notre place).
+    loop_handle: LoopHandle<'static, App>,
     /// Image envoyée, rappel `frame` pas encore reçu : on ne redessine pas plus vite que l'écran.
     frame_pending: Option<std::time::Instant>,
 }
@@ -283,6 +285,7 @@ fn run(sh: &Shared) -> Result<(), String> {
         configured: false,
         exit: false,
         qh: qh.clone(),
+        loop_handle: handle.clone(),
         frame_pending: None,
     };
 
@@ -504,7 +507,18 @@ impl SeatHandler for App {
         capability: Capability,
     ) {
         if capability == Capability::Keyboard && self.keyboard.is_none() {
-            self.keyboard = self.seat_state.get_keyboard(qh, &seat, None).ok();
+            // Avec répétition : maintenir une touche (effacer, flèches) la répète, au rythme
+            // et après le délai annoncés par le compositeur.
+            self.keyboard = self
+                .seat_state
+                .get_keyboard_with_repeat(
+                    qh,
+                    &seat,
+                    None,
+                    self.loop_handle.clone(),
+                    Box::new(|app: &mut App, _, event| app.key_down(&event)),
+                )
+                .ok();
         }
         if capability == Capability::Pointer && self.pointer.is_none() {
             self.pointer = self.seat_state.get_pointer(qh, &seat).ok();
@@ -533,6 +547,21 @@ impl SeatHandler for App {
         }
     }
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+}
+
+impl App {
+    /// Touche enfoncée (ou répétée) : Échap ferme, le reste va à l'interface.
+    fn key_down(&mut self, event: &KeyEvent) {
+        if event.keysym == Keysym::Escape {
+            self.exit = true;
+            return;
+        }
+        if let Some(text) = slint_text(event) {
+            self.window
+                .window()
+                .dispatch_event(WindowEvent::KeyPressed { text });
+        }
+    }
 }
 
 impl KeyboardHandler for App {
@@ -564,15 +593,7 @@ impl KeyboardHandler for App {
         _: u32,
         event: KeyEvent,
     ) {
-        if event.keysym == Keysym::Escape {
-            self.exit = true;
-            return;
-        }
-        if let Some(text) = slint_text(&event) {
-            self.window
-                .window()
-                .dispatch_event(WindowEvent::KeyPressed { text });
-        }
+        self.key_down(&event);
     }
     fn repeat_key(
         &mut self,

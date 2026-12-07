@@ -126,11 +126,27 @@ fn wait_readable(pipes: &[&Pipe], ms: i32) {
 /// ni ses descendants, ni la lecture des tubes ne peuvent dépasser `timeout` (+ 300 ms au total).
 /// Un seul fil : stdout et stderr sont lus en parallèle par `poll`, sans thread à abandonner.
 pub fn output(cmd: &mut Command, timeout: Duration) -> io::Result<Output> {
+    output_with_input(cmd, &[], timeout)
+}
+
+/// Comme `output`, avec `input` envoyé sur l'entrée standard (puis fermée) : c'est ainsi qu'on
+/// passe un secret (mot de passe) sans le mettre dans les arguments, visibles dans `ps`.
+/// `input` doit tenir dans le tube (quelques Ko) : l'écriture ne bloque pas.
+pub fn output_with_input(cmd: &mut Command, input: &[u8], timeout: Duration) -> io::Result<Output> {
+    use std::io::Write;
     let mut child = own_group(cmd)
-        .stdin(Stdio::null())
+        .stdin(if input.is_empty() {
+            Stdio::null()
+        } else {
+            Stdio::piped()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        // Un échec (processus déjà parti) se verra au code de sortie.
+        let _ = stdin.write_all(input);
+    }
     let pipes = Pipe::new(OwnedFd::from(child.stdout.take().expect("stdout"))).and_then(|o| {
         Pipe::new(OwnedFd::from(child.stderr.take().expect("stderr"))).map(|e| (o, e))
     });
@@ -207,6 +223,17 @@ pub fn status(cmd: &mut Command, timeout: Duration) -> io::Result<ExitStatus> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn input_goes_through_stdin() {
+        let o = output_with_input(
+            &mut Command::new("cat"),
+            b"secret\n",
+            Duration::from_secs(2),
+        )
+        .unwrap();
+        assert_eq!(String::from_utf8_lossy(&o.stdout), "secret\n");
+    }
 
     #[test]
     fn output_is_captured() {

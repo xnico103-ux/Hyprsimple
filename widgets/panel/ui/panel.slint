@@ -269,10 +269,18 @@ export component Panel inherits Window {
                     font-family: skin.font-mono;
                     font-size: 11px;
                 }
-                for d in devices: DevRow {
-                    d: d;
-                    skin: root.skin;
-                    tapped => { root.connect(root.list-kind, d.id, d.active); }
+                // Au-delà de cinq lignes la liste défile (molette ou glisser) au lieu d'allonger le panneau.
+                Flickable {
+                    height: min(rows.preferred-height, 5 * 42px);
+                    content-height: rows.preferred-height;
+                    rows := VerticalLayout {
+                        spacing: 4px;
+                        for d in devices: DevRow {
+                            d: d;
+                            skin: root.skin;
+                            tapped => { root.connect(root.list-kind, d.id, d.active); }
+                        }
+                    }
                 }
                 if pw-ssid != "": Rectangle {
                     height: 44px;

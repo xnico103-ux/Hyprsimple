@@ -77,11 +77,12 @@ fn read_tiles() -> Vec<Tile> {
         .or_else(|| parse_radio(&radios, "wlan"));
     let mute = out("pactl", &["get-sink-mute", "@DEFAULT_SINK@"]).and_then(|o| parse_mute(&o));
     // Radio débloquée ET adaptateur allumé côté BlueZ.
+    // Une erreur de `bluetoothctl` (« No default controller ») veut dire éteint, pas allumé ;
+    // seul l'outil absent laisse la radio décider.
     let bluetooth = parse_radio(&radios, "bluetooth").map(|unblocked| {
         unblocked
             && out("bluetoothctl", &["show"])
-                .and_then(|o| devices::parse_bt_powered(&o))
-                .unwrap_or(true)
+                .is_none_or(|o| devices::parse_bt_powered(&o).unwrap_or(false))
     });
     [
         tile("wifi", "Wi-Fi", wifi, "Activé", "Désactivé"),
@@ -103,6 +104,7 @@ fn read_tiles() -> Vec<Tile> {
 /// Lit tout l'état (outils système : plusieurs dizaines de ms chacun) dans un fil à part et le
 /// montre ensuite : le panneau s'affiche tout de suite au lieu d'attendre `nmcli` et `pactl`.
 fn refresh(w: slint::Weak<Panel>) {
+    let gen = next_generation(&REFRESH_GEN);
     std::thread::spawn(move || {
         let tiles = read_tiles();
         let vol =
@@ -110,6 +112,10 @@ fn refresh(w: slint::Weak<Panel>) {
         let br = out("brightnessctl", &["-m"]).and_then(|o| parse_brightness(&o));
         let _ = slint::invoke_from_event_loop(move || {
             let Some(ui) = w.upgrade() else { return };
+            // Une lecture lancée plus tard a déjà (ou va) tout remplacer : celle-ci est périmée.
+            if gen != REFRESH_GEN.load(Ordering::SeqCst) {
+                return;
+            }
             ui.set_tiles(ModelRc::new(VecModel::from(tiles)));
             if !recently_touched() {
                 ui.set_volume(vol.map_or(-1.0, |v| v.min(100) as f32));
@@ -119,33 +125,39 @@ fn refresh(w: slint::Weak<Panel>) {
     });
 }
 
-fn toggle(id: &str, tiles: &[Tile]) {
+/// Numéro de la dernière lecture lancée : plusieurs lectures peuvent tourner en même temps et
+/// finir dans un autre ordre que celui de leur lancement ; seule la dernière a le droit d'écrire.
+static REFRESH_GEN: AtomicU64 = AtomicU64::new(0);
+static LIST_GEN: AtomicU64 = AtomicU64::new(0);
+
+fn next_generation(g: &AtomicU64) -> u64 {
+    g.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+/// Bascule une radio ; `false` si la commande a échoué.
+fn toggle(id: &str, tiles: &[Tile]) -> bool {
     let on = tiles.iter().find(|t| t.id == id).is_some_and(|t| t.on);
     match id {
         "wifi" => {
             let v = if on { "off" } else { "on" };
-            if !run("nmcli", &["radio", "wifi", v]) {
-                run("rfkill", &[if on { "block" } else { "unblock" }, "wlan"]);
-            }
+            run("nmcli", &["radio", "wifi", v])
+                || run("rfkill", &[if on { "block" } else { "unblock" }, "wlan"])
         }
         "bluetooth" => devices::set_bluetooth(!on),
-        "airplane" => {
-            run("rfkill", &[if on { "unblock" } else { "block" }, "all"]);
-        }
-        "mute" => {
-            run("pactl", &["set-sink-mute", "@DEFAULT_SINK@", "toggle"]);
-        }
-        _ => {}
+        "airplane" => run("rfkill", &[if on { "unblock" } else { "block" }, "all"]),
+        "mute" => run("pactl", &["set-sink-mute", "@DEFAULT_SINK@", "toggle"]),
+        _ => true,
     }
 }
 
 /// Relit la liste en arrière-plan puis la montre si elle est toujours affichée.
 fn load_devices(w: slint::Weak<Panel>, kind: String) {
+    let gen = next_generation(&LIST_GEN);
     std::thread::spawn(move || {
         let rows = devices::scan(&kind);
         let _ = slint::invoke_from_event_loop(move || {
             let Some(ui) = w.upgrade() else { return };
-            if ui.get_list_kind().as_str() != kind {
+            if ui.get_list_kind().as_str() != kind || gen != LIST_GEN.load(Ordering::SeqCst) {
                 return;
             }
             ui.set_list_note(if rows.is_empty() { "aucun" } else { "" }.into());
@@ -249,10 +261,20 @@ fn main() {
         if ui.get_list_kind() == id {
             ui.set_list_kind("".into());
         }
+        // Toute lecture déjà en cours date d'avant ce clic : son résultat annulerait l'effet.
+        next_generation(&REFRESH_GEN);
         let w = ui.as_weak();
         let id = id.to_string();
         std::thread::spawn(move || {
-            toggle(&id, &tiles);
+            let ok = toggle(&id, &tiles);
+            let _ = slint::invoke_from_event_loop({
+                let w = w.clone();
+                move || {
+                    if let (false, Some(ui)) = (ok, w.upgrade()) {
+                        ui.set_message("commande refusée par le système".into());
+                    }
+                }
+            });
             refresh(w);
         });
     });
