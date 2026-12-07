@@ -43,7 +43,7 @@ fn shell_quote(s: &str) -> String {
 }
 
 /// `fuzzel` passe par `hyprsimple-core launcher` (voir `apps.rs`) : tous les .desktop (KDE, Flatpak…)
-/// sans doublon, plus les exécutables du PATH non couverts, et le terminal pour les applications qui
+/// sans doublon (pas de liste de processus ni d'exécutables), et le terminal pour les applications qui
 /// en demandent un. Une commande personnalisée est laissée telle quelle.
 /// Il suit aussi le thème : `generated/fuzzel.ini` (voir `fuzzel.rs`).
 fn launcher_command(launcher: &str, terminal: &str) -> String {

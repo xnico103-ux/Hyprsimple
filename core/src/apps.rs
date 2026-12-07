@@ -1,13 +1,12 @@
 //! Lanceur d'applications : `hyprsimple-core launcher <terminal> <fuzzel.ini>`.
 //!
 //! Lit les fichiers .desktop de tous les dossiers d'applications (XDG, KDE, Flatpak, Snap), retire les
-//! doublons (même identifiant, même nom + commande, exécutable du PATH déjà couvert par une entrée),
+//! doublons (même identifiant, même nom + commande),
 //! puis affiche la liste dans fuzzel (mode dmenu). Aucun processus ne reste en arrière-plan : la
 //! commande s'arrête dès que l'application est lancée.
 use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -76,17 +75,6 @@ fn strip_field_codes(exec: &str) -> String {
         }
     }
     out.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// Programme réellement lancé par une ligne `Exec` (sans `env VAR=…`), en nom court.
-fn exec_program(exec: &str) -> String {
-    let mut toks = exec.split_whitespace();
-    let mut first = toks.next().unwrap_or("");
-    if first == "env" {
-        first = toks.find(|t| !t.contains('=')).unwrap_or("");
-    }
-    let first = first.trim_matches(['"', '\'']);
-    first.rsplit('/').next().unwrap_or("").to_string()
 }
 
 /// Entrée .desktop → application affichable, ou `None` (masquée, autre type, autre bureau,
@@ -225,40 +213,6 @@ pub fn load_apps(dirs: &[PathBuf], locale: &[String], desktop: &str) -> Vec<App>
     apps
 }
 
-/// Programmes d'enrobage dont le nom ne doit pas masquer l'exécutable du même nom dans le PATH.
-const WRAPPERS: [&str; 6] = ["flatpak", "snap", "sh", "bash", "env", "gtk-launch"];
-
-/// Exécutables du PATH qui ne sont pas déjà couverts par une application (même programme ou même nom).
-pub fn path_executables(path: &str, apps: &[App]) -> Vec<String> {
-    let mut covered: HashSet<String> = HashSet::new();
-    for a in apps {
-        covered.insert(a.name.to_lowercase());
-        let p = exec_program(&a.exec);
-        if !WRAPPERS.contains(&p.as_str()) {
-            covered.insert(p.to_lowercase());
-        }
-    }
-    let mut seen = HashSet::new();
-    let mut out = Vec::new();
-    for d in path.split(':').filter(|d| !d.is_empty()) {
-        let Ok(rd) = fs::read_dir(d) else { continue };
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let ok = e
-                .metadata()
-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
-            if ok
-                && !name.contains(char::is_whitespace)
-                && !covered.contains(&name.to_lowercase())
-                && seen.insert(name.clone())
-            {
-                out.push(name);
-            }
-        }
-    }
-    out
-}
-
 /// Ligne de commande à lancer pour une application.
 fn command_for(app: &App, terminal: &str) -> String {
     if app.terminal {
@@ -302,11 +256,8 @@ pub fn run(terminal: &str, fuzzel_ini: &str) -> ExitCode {
     let desktop = desktop.split(':').next().unwrap_or("Hyprland").to_string();
     let mut apps = load_apps(&dirs, &locale_keys(&lang), &desktop);
     apps.sort_by_key(|a| a.name.to_lowercase());
-    let cli = path_executables(&std::env::var("PATH").unwrap_or_default(), &apps);
-
     // Les lignes sont des noms d'une seule ligne ; l'index renvoyé par fuzzel retrouve l'entrée.
-    let mut lines: Vec<String> = apps.iter().map(|a| a.name.replace('\n', " ")).collect();
-    lines.extend(cli.iter().cloned());
+    let lines: Vec<String> = apps.iter().map(|a| a.name.replace('\n', " ")).collect();
 
     let Ok(mut child) = Command::new("fuzzel")
         .args(["--config", fuzzel_ini, "--dmenu", "--index"])
@@ -327,14 +278,9 @@ pub fn run(terminal: &str, fuzzel_ini: &str) -> ExitCode {
     let Ok(i) = String::from_utf8_lossy(&out.stdout).trim().parse::<usize>() else {
         return ExitCode::SUCCESS;
     };
-    let cmd = if let Some(app) = apps.get(i) {
-        command_for(app, terminal)
-    } else if let Some(name) = cli.get(i - apps.len()) {
-        name.clone()
-    } else {
-        return ExitCode::SUCCESS;
-    };
-    spawn_detached(&cmd);
+    if let Some(app) = apps.get(i) {
+        spawn_detached(&command_for(app, terminal));
+    }
     ExitCode::SUCCESS
 }
 
@@ -379,12 +325,6 @@ mod tests {
     }
 
     #[test]
-    fn exec_program_skips_env() {
-        assert_eq!(exec_program("env FOO=1 /usr/bin/steam -x"), "steam");
-        assert_eq!(exec_program("\"/opt/app/run\" a"), "run");
-    }
-
-    #[test]
     fn duplicates_across_directories_are_removed() {
         let t = std::env::temp_dir().join(format!("hs-apps-{}", std::process::id()));
         let _ = fs::remove_dir_all(&t);
@@ -410,37 +350,6 @@ mod tests {
         let apps = load_apps(&[a, b, c], &[], "Hyprland");
         assert_eq!(apps.len(), 1, "{apps:?}");
         assert_eq!(apps[0].exec, "dolphin");
-        let _ = fs::remove_dir_all(&t);
-    }
-
-    #[test]
-    fn path_tools_already_covered_are_not_listed_twice() {
-        let t = std::env::temp_dir().join(format!("hs-path-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&t);
-        fs::create_dir_all(&t).unwrap();
-        for n in ["dolphin", "htop", "flatpak"] {
-            let p = t.join(n);
-            fs::write(&p, "#!/bin/sh\n").unwrap();
-            fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        let apps = vec![
-            App {
-                name: "Dolphin".into(),
-                exec: "dolphin".into(),
-                terminal: false,
-            },
-            App {
-                name: "Some app".into(),
-                exec: "flatpak run org.x.App".into(),
-                terminal: false,
-            },
-        ];
-        let dir = t.to_string_lossy().into_owned();
-        // Le dossier est donné deux fois (comme /bin et /usr/bin) : une seule ligne par nom.
-        let cli = path_executables(&format!("{dir}:{dir}"), &apps);
-        assert_eq!(cli.len(), 2, "{cli:?}");
-        assert!(!cli.contains(&"dolphin".to_string()));
-        assert!(cli.contains(&"htop".to_string()) && cli.contains(&"flatpak".to_string()));
         let _ = fs::remove_dir_all(&t);
     }
 
