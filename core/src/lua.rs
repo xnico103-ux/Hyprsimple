@@ -3,7 +3,7 @@
 //!
 //! Les valeurs ont déjà été validées par `protocols::config` (pas de guillemet, d'antislash
 //! ni de saut de ligne) ; `q()` échappe malgré tout, par défense en profondeur.
-use protocols::config::{BarCfg, BarPosition, BindAction, HyprlandCfg, ThemeCfg, WindowMode};
+use protocols::config::{BarCfg, BindAction, HyprlandCfg, ThemeCfg, WindowMode};
 use std::fmt::Write;
 
 fn q(s: &str) -> String {
@@ -42,27 +42,6 @@ fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-/// Où s'ouvre le panneau rapide : juste sous (ou au-dessus) de la barre, du côté où se trouve son
-/// bouton « ≡ ». Expressions de position de Hyprland (`monitor_w`, `window_w`…).
-fn panel_position(bar: &BarCfg, theme: &ThemeCfg) -> String {
-    let m = theme.bar_margin as i64;
-    let gap = 8;
-    let side = 10 + m;
-    let x = if bar.left.iter().any(|b| b == "panel") {
-        side.to_string()
-    } else if bar.center.iter().any(|b| b == "panel") {
-        "monitor_w/2-200".to_string() // le panneau fait 400 px de large
-    } else {
-        format!("monitor_w-window_w-{side}")
-    };
-    let off = m + i64::from(bar.height) + gap;
-    let y = match bar.position {
-        BarPosition::Top => off.to_string(),
-        BarPosition::Bottom => format!("monitor_h-window_h-{off}"),
-    };
-    format!("{x} {y}")
-}
-
 /// `fuzzel` seul ne propose que les applications ayant un fichier .desktop : on lui ajoute la liste des
 /// exécutables du PATH (applications en ligne de commande, hyprsimple-settings…) et le terminal pour
 /// celles qui en demandent un. Une commande personnalisée est laissée telle quelle.
@@ -79,7 +58,7 @@ fn launcher_command(launcher: &str, terminal: &str) -> String {
     }
 }
 
-pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, bar: &BarCfg) -> String {
+pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
     let mut o = String::new();
     let w = &mut o;
     let _ = writeln!(
@@ -201,12 +180,6 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, bar: &BarCfg) -> String {
         "hl.bind(\"SUPER + mouse:273\", hl.dsp.window.resize(), {{ mouse = true }})"
     );
 
-    // Le panneau rapide est une petite fenêtre : toujours flottante, même en mode mosaïque.
-    let _ = writeln!(
-        w,
-        "hl.window_rule({{ name = \"hyprsimple-panel\", match = {{ class = \"hyprsimple-panel\" }}, float = true, move = {} }})",
-        q(&panel_position(bar, theme))
-    );
     // Les sélecteurs de fichiers (zenity, kdialog) s'ouvrent sans fenêtre parente : flottants.
     let _ = writeln!(
         w,
@@ -237,6 +210,12 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, bar: &BarCfg) -> String {
     let _ = writeln!(
         w,
         "\n-- Les services Hyprsimple sont des services systemd utilisateur indépendants."
+    );
+    // À la sortie de Hyprland (menu, raccourci, `hyprctl dispatch exit`), on arrête aussitôt les
+    // services : ne dépend ni du cœur ni d'un test périodique.
+    let _ = writeln!(
+        w,
+        "hl.on(\"hyprland.shutdown\", function()\n  hl.exec_cmd(\"PATH=$HOME/.local/bin:$PATH hyprsimple-core session-end\")\nend)"
     );
     let _ = writeln!(w, "hl.on(\"hyprland.start\", function()");
     // Une seule commande, dans l'ordre : sinon le cœur peut démarrer avant d'avoir reçu
@@ -314,7 +293,6 @@ mod tests {
             "{s}"
         );
         assert!(s.contains("/.local/bin"));
-        assert!(s.contains("name = \"hyprsimple-panel\""));
         let custom = HyprlandCfg {
             launcher: "wofi --show run".into(),
             ..Default::default()
@@ -342,15 +320,16 @@ mod tests {
     }
 
     #[test]
-    fn panel_opens_under_its_button() {
-        let mut bar = BarCfg::default();
-        // Par défaut (bouton à droite, barre en haut) : coin haut-droit sous la barre.
-        let s = generate(&ThemeCfg::default(), &HyprlandCfg::default(), &bar);
-        assert!(s.contains("move = \"monitor_w-window_w-10 40\""), "{s}");
-        bar.left.push("panel".into());
-        bar.position = BarPosition::Bottom;
-        let s = generate(&ThemeCfg::default(), &HyprlandCfg::default(), &bar);
-        assert!(s.contains("move = \"10 monitor_h-window_h-40\""), "{s}");
+    fn session_ends_when_hyprland_shuts_down() {
+        let s = generate(
+            &ThemeCfg::default(),
+            &HyprlandCfg::default(),
+            &BarCfg::default(),
+        );
+        assert!(s.contains("hl.on(\"hyprland.shutdown\""));
+        assert!(s.contains("hyprsimple-core session-end"));
+        // Plus de règle de position : le panneau se place lui-même (layer-shell).
+        assert!(!s.contains("name = \"hyprsimple-panel\""));
     }
 
     #[test]

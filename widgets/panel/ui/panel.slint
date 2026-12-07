@@ -186,7 +186,9 @@ export component Panel inherits Window {
     callback act(string);
     callback dismiss;
     title: "Hyprsimple";
-    background: skin.bg;
+    background: transparent;
+    out property <length> want-w: 400px;
+    out property <length> want-h: main.preferred-height;
     default-font-family: skin.font;
     preferred-width: 400px;
     min-width: 400px;
@@ -196,7 +198,12 @@ export component Panel inherits Window {
             if e.text == Key.Escape { root.dismiss(); return accept; }
             reject
         }
-        VerticalLayout {
+        Rectangle {
+        background: skin.bg;
+        border-radius: skin.radius + 4px;
+        border-width: 1px;
+        border-color: skin.line;
+        main := VerticalLayout {
             padding: 18px;
             spacing: 12px;
             if skin.style == 1: HorizontalLayout {
@@ -229,6 +236,7 @@ export component Panel inherits Window {
                 }
             }
             if message != "": Text { text: message; color: skin.danger; font-size: 12px; wrap: word-wrap; }
+        }
         }
     }
 }

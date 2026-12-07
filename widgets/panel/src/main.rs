@@ -3,6 +3,7 @@
 //! de widgets du thème. Pas de processus de fond : elle lit l'état à l'ouverture et s'arrête à la
 //! fermeture. `hyprsimple-panel lock|logout|suspend|reboot|poweroff` exécute directement l'action.
 use hyprsimple_panel::*;
+mod layer;
 use protocols::config::{Component, ThemeCfg, WidgetStyle};
 use slint::{Color, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -148,12 +149,24 @@ fn main() {
         Ok(None) => return,
         Err(_) => None,
     };
-    let _ = slint::set_xdg_app_id("hyprsimple-panel");
+    let theme = ThemeCfg::load().unwrap_or_default();
+    let bar = protocols::config::BarCfg::load().unwrap_or_default();
+    let shared = layer::install(placement(&bar, theme.bar_margin)).unwrap_or_else(|e| {
+        eprintln!("hyprsimple-panel: {e}");
+        std::process::exit(1);
+    });
     let ui = Panel::new().unwrap_or_else(|e| {
         eprintln!("hyprsimple-panel: {e}");
         std::process::exit(1);
     });
-    ui.set_skin(skin(&ThemeCfg::load().unwrap_or_default()));
+    {
+        let w = ui.as_weak();
+        shared.set_size_fn(move || {
+            w.upgrade()
+                .map_or((400.0, 300.0), |u| (u.get_want_w(), u.get_want_h()))
+        });
+    }
+    ui.set_skin(skin(&theme));
     // Raccourcis d'applications d'abord, puis actions de session (les destructrices en dernier).
     let acts = LAUNCH
         .iter()
@@ -273,7 +286,6 @@ fn main() {
     ui.on_dismiss(|| {
         let _ = slint::quit_event_loop();
     });
-    std::thread::spawn(place_panel);
     if let Err(e) = ui.run() {
         eprintln!("hyprsimple-panel: {e}");
     }
