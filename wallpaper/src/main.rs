@@ -16,7 +16,7 @@ use protocols::config::{Component, Source, WallpaperCfg};
 use protocols::WallpaperCmd;
 use render::Renderer;
 use smithay_client_toolkit::{
-    compositor::{CompositorHandler, CompositorState, FrameCallbackData},
+    compositor::{CompositorHandler, CompositorState, FrameCallbackData, Region},
     delegate_registry,
     output::{OutputHandler, OutputState},
     reexports::{
@@ -460,6 +460,11 @@ impl OutputHandler for App {
         layer.set_exclusive_zone(-1);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         layer.set_size(0, 0);
+        // Région d'entrée vide : le fond ne reçoit jamais le pointeur (pas de glisser sur la vidéo,
+        // les clics et glissements vont au bureau / au compositeur).
+        if let Ok(region) = Region::new(&self.compositor) {
+            layer.wl_surface().set_input_region(Some(region.wl_region()));
+        }
         let viewport = self
             .viewporter
             .get()

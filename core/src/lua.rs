@@ -185,6 +185,12 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
         w,
         "hl.window_rule({{ name = \"hyprsimple-dialogs\", match = {{ class = \"^(zenity|yad|kdialog)$\" }}, float = true }})"
     );
+    // Une fenêtre en plein écran (jeu, vidéo) empêche verrouillage et extinction par Hypridle :
+    // la plupart des jeux (Minecraft/GLFW, SDL) ne demandent pas d'inhibition eux-mêmes.
+    let _ = writeln!(
+        w,
+        "hl.window_rule({{ name = \"hyprsimple-idle-fullscreen\", match = {{ class = \".*\" }}, idle_inhibit = \"fullscreen\" }})"
+    );
     let _ = writeln!(w);
     for b in &h.binds {
         let keys = q(&bind_keys(&b.mods, &b.key));
@@ -334,6 +340,16 @@ mod tests {
         assert!(s.contains("hyprsimple-core session-end"));
         // Plus de règle de position : le panneau se place lui-même (layer-shell).
         assert!(!s.contains("name = \"hyprsimple-panel\""));
+    }
+
+    #[test]
+    fn fullscreen_windows_inhibit_idle() {
+        let s = generate(
+            &ThemeCfg::default(),
+            &HyprlandCfg::default(),
+            &Default::default(),
+        );
+        assert!(s.contains("idle_inhibit = \"fullscreen\""), "{s}");
     }
 
     #[test]
