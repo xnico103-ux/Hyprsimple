@@ -65,6 +65,38 @@ pub fn parse_brightness(out: &str) -> Option<u32> {
     f.get(3)?.trim_end_matches('%').parse().ok()
 }
 
+/// `ddcutil getvcp 10 --brief` → `VCP 10 C 42 100` (valeur courante puis maximum) en pourcentage.
+pub fn parse_ddc_brightness(out: &str) -> Option<u32> {
+    let f: Vec<&str> = out
+        .lines()
+        .find(|l| l.starts_with("VCP"))?
+        .split_whitespace()
+        .collect();
+    let (cur, max): (u64, u64) = (f.get(3)?.parse().ok()?, f.get(4)?.parse().ok()?);
+    (max > 0).then(|| ((cur * 100 + max / 2) / max).min(100) as u32)
+}
+
+/// Luminosité : rétroéclairage du portable (`brightnessctl`), sinon écran externe de PC fixe en
+/// DDC/CI (`ddcutil`, nécessite le module `i2c-dev` et l'appartenance au groupe `i2c`).
+pub fn read_brightness() -> Option<u32> {
+    out("brightnessctl", &["-m"])
+        .and_then(|o| parse_brightness(&o))
+        .or_else(|| {
+            out("ddcutil", &["getvcp", "10", "--brief"]).and_then(|o| parse_ddc_brightness(&o))
+        })
+}
+
+/// Règle la luminosité (1–100 %) par la même voie que `read_brightness`.
+pub fn set_brightness(percent: u32) -> bool {
+    let v = percent.clamp(1, 100);
+    if backlight_percent().is_some() {
+        run("brightnessctl", &["set", &format!("{v}%")])
+    } else {
+        // Le maximum DDC/CI est 100 sur la quasi-totalité des écrans ; sans vérification : plus rapide.
+        run("ddcutil", &["setvcp", "10", &v.to_string(), "--noverify"])
+    }
+}
+
 /// Raccourcis vers les autres applications Hyprsimple : (identifiant, titre, programme).
 pub const LAUNCH: [(&str, &str, &str); 2] = [
     ("settings", "Réglages", "hyprsimple-settings"),
@@ -297,6 +329,14 @@ pub fn placement(bar: &protocols::config::BarCfg, bar_margin: u32) -> Placement 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ddc_brightness_is_a_percentage() {
+        assert_eq!(parse_ddc_brightness("VCP 10 C 42 100\n"), Some(42));
+        assert_eq!(parse_ddc_brightness("VCP 10 C 30 60\n"), Some(50));
+        assert_eq!(parse_ddc_brightness("Display not found\n"), None);
+        assert_eq!(parse_ddc_brightness("VCP 10 C 5 0\n"), None);
+    }
 
     #[test]
     fn wifi_and_radios() {

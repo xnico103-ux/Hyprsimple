@@ -109,7 +109,7 @@ fn refresh(w: slint::Weak<Panel>) {
         let tiles = read_tiles();
         let vol =
             out("pactl", &["get-sink-volume", "@DEFAULT_SINK@"]).and_then(|o| parse_volume(&o));
-        let br = out("brightnessctl", &["-m"]).and_then(|o| parse_brightness(&o));
+        let br = read_brightness();
         let _ = slint::invoke_from_event_loop(move || {
             let Some(ui) = w.upgrade() else { return };
             // Une lecture lancée plus tard a déjà (ou va) tout remplacer : celle-ci est périmée.
@@ -306,7 +306,7 @@ fn main() {
         let _ = vol_tx.send(v as u32);
     });
     let br_tx = latest_value_worker(|v| {
-        run("brightnessctl", &["set", &format!("{}%", v.max(1))]);
+        set_brightness(v);
     });
     let w = ui.as_weak();
     ui.on_set_brightness(move |v| {
