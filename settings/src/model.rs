@@ -234,7 +234,7 @@ pub struct Draft {
 
 /// Modules proposables dans la barre : (identifiant, titre, description).
 /// `widget:*` sont des widgets Hyprsimple (démarrés dès qu'ils sont dans la barre).
-pub const CATALOG: [(&str, &str, &str); 10] = [
+pub const CATALOG: [(&str, &str, &str); 13] = [
     (
         "workspaces",
         "Espaces de travail",
@@ -246,6 +246,13 @@ pub const CATALOG: [(&str, &str, &str); 10] = [
         "Charge système",
         "Processeur et mémoire, toutes les 5 s",
     ),
+    (
+        "workspaces",
+        "Bureaux virtuels",
+        "Les bureaux d'Hyprland, cliquables",
+    ),
+    ("clock", "Horloge (Ironbar)", "Heure et date, module natif"),
+    ("tray", "Zone de notification", "Icônes des applications en arrière-plan"),
     (
         "widget:cpu",
         "Processeur (CPU)",
@@ -297,6 +304,58 @@ impl Draft {
             }
             self.set(&key, &items.join(", "));
         }
+    }
+
+    /// Nom du bureau `n` (vide = aucun), lu dans `hyprland.workspace_names`.
+    pub fn ws_name(&self, n: u32) -> String {
+        protocols::config::workspace_names(self.get("hyprland.workspace_names"))
+            .unwrap_or_default()
+            .into_iter()
+            .find(|(i, _)| *i == n)
+            .map(|(_, name)| name)
+            .unwrap_or_default()
+    }
+
+    /// Nomme le bureau `n` ; un nom vide retire le sien. Les autres noms sont conservés.
+    pub fn set_ws_name(&mut self, n: u32, name: &str) {
+        let mut names = protocols::config::workspace_names(self.get("hyprland.workspace_names"))
+            .unwrap_or_default();
+        names.retain(|(i, _)| *i != n);
+        let name = name.trim().replace([',', '='], " ");
+        if !name.trim().is_empty() {
+            names.push((n, name.trim().to_string()));
+        }
+        names.sort();
+        let text = names.iter().map(|(i, v)| format!("{i}={v}")).collect::<Vec<_>>().join(", ");
+        self.set("hyprland.workspace_names", &text);
+    }
+
+    /// Modules de la barre dans l'ordre d'affichage : (zone, id).
+    pub fn bar_items(&self) -> Vec<(&'static str, String)> {
+        let mut out = Vec::new();
+        for z in ["left", "center", "right"] {
+            for m in list(self.get(&format!("bar.{z}"))) {
+                out.push((z, m));
+            }
+        }
+        out
+    }
+
+    /// Décale un module dans sa zone (-1 = plus tôt, +1 = plus tard) ; sans effet aux bords.
+    pub fn bar_move(&mut self, id: &str, delta: i32) {
+        let z = self.bar_zone(id);
+        if z.is_empty() {
+            return;
+        }
+        let key = format!("bar.{z}");
+        let mut items = list(self.get(&key));
+        let Some(i) = items.iter().position(|m| m == id) else { return };
+        let j = i as i32 + delta;
+        if j < 0 || j as usize >= items.len() {
+            return;
+        }
+        items.swap(i, j as usize);
+        self.set(&key, &items.join(", "));
     }
 
     pub fn from_configs(
@@ -717,6 +776,35 @@ mod tests {
             &HyprlandCfg::default(),
             &CoreCfg::default(),
         )
+    }
+
+    #[test]
+    fn workspace_names_edit_one_by_one() {
+        let mut se = session();
+        se.draft.set_ws_name(2, "Code");
+        se.draft.set_ws_name(1, " Web, ");
+        assert_eq!(se.draft.get("hyprland.workspace_names"), "1=Web, 2=Code");
+        assert_eq!(se.draft.ws_name(2), "Code");
+        se.draft.set_ws_name(1, "");
+        assert_eq!(se.draft.get("hyprland.workspace_names"), "2=Code");
+        assert!(se.draft.build_hyprland().is_ok());
+    }
+
+    #[test]
+    fn bar_modules_can_be_reordered_and_removed() {
+        let mut se = session();
+        se.draft.set("bar.right", "tray, widget:cpu, widget:clock");
+        se.draft.bar_move("widget:clock", -1);
+        assert_eq!(se.draft.get("bar.right"), "tray, widget:clock, widget:cpu");
+        se.draft.bar_move("tray", -1); // déjà en tête : rien
+        se.draft.bar_move("widget:cpu", 1); // déjà en queue : rien
+        assert_eq!(se.draft.get("bar.right"), "tray, widget:clock, widget:cpu");
+        se.draft.bar_place("clock", ""); // l'horloge native se retire comme les autres
+        assert!(se.draft.bar_zone("clock").is_empty());
+        se.draft.bar_place("widget:cpu", "");
+        se.draft.set("bar.center", "");
+        let b = se.draft.build_bar().unwrap();
+        assert!(b.center.is_empty() && b.right == ["tray", "widget:clock"]);
     }
 
     #[test]

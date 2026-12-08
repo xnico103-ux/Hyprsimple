@@ -63,7 +63,7 @@ pub fn config(t: &ThemeCfg) -> String {
     }
     let _ = writeln!(
         o,
-        "input-field {{\n    monitor =\n    size = 280, 52\n    outline_thickness = {}\n    rounding = {}\n    inner_color = {}\n    outer_color = {}\n    check_color = {}\n    fail_color = {}\n    capslock_color = {}\n    font_color = {}\n    font_family = {}\n    dots_spacing = 0.3\n    fade_on_empty = false\n    placeholder_text = <span foreground=\"#{}\">Mot de passe</span>\n    fail_text = $FAIL\n    position = {}, {}\n    halign = {}\n    valign = {}\n}}",
+        "input-field {{\n    monitor =\n    size = 280, 52\n    outline_thickness = {}\n    rounding = {}\n    inner_color = {}\n    outer_color = {}\n    check_color = {}\n    fail_color = {}\n    capslock_color = {}\n    font_color = {}\n    font_family = {}\n    dots_spacing = 0.3\n    fade_on_empty = false\n    placeholder_text = <span foreground=\"{}\">Mot de passe</span>\n    fail_text = $FAIL\n    position = {}, {}\n    halign = {}\n    valign = {}\n}}",
         t.border_size.max(1),
         t.rounding,
         color(&t.surface),
@@ -85,6 +85,18 @@ pub fn config(t: &ThemeCfg) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hash_signs_in_values_are_escaped() {
+        // Dans un fichier Hyprlang, un « # » seul commence un commentaire : la valeur serait
+        // tronquée (balise pango non fermée → champ de mot de passe cassé).
+        let s = config(&ThemeCfg::default());
+        let l = s.lines().find(|l| l.contains("placeholder_text")).unwrap();
+        assert!(l.contains("foreground=\"##") && !l.contains("###"), "{l}");
+        for l in s.lines().filter(|l| l.contains('#') && !l.starts_with('#')) {
+            assert!(!l.replace("##", "").contains('#'), "# non échappé : {l}");
+        }
+    }
 
     #[test]
     fn follows_theme() {

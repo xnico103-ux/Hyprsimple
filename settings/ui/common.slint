@@ -16,6 +16,8 @@ export struct Form {
     co-lock: string, co-screen-off: string, co-suspend: string, co-lid: string, co-lid-external: bool,
 }
 export struct CatalogRow { id: string, title: string, desc: string, zone: string }
+export struct BarRow { id: string, title: string, zone: string, first: bool, last: bool }
+export struct WsRow { n: int, name: string }
 export struct BindRow { mods: string, key: string, action: string, arg: string }
 export struct MonitorRow { name: string, mode: string, position: string, scale: string, disabled: bool }
 export struct OutputRow { name: string, path: string, fps: string }
@@ -79,7 +81,11 @@ export global Backend {
     callback theme-delete(string);
     callback theme-save(string);
     in property <[CatalogRow]> catalog;
+    in property <[BarRow]> bar-rows;
     callback bar-place(string, string);
+    callback bar-move(string, int);
+    in property <[WsRow]> ws-rows;
+    callback ws-name(int, string);
     callback edit(string, string);
     callback browse(string, int);
     callback row-edit(string, int, int, string);

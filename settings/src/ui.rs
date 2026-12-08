@@ -373,7 +373,31 @@ fn push_profiles(b: &Backend, st: &State) {
     b.set_active_profile(ss(&st.session.profile));
 }
 
+fn bar_title(id: &str) -> String {
+    crate::model::CATALOG
+        .iter()
+        .find(|(i, _, _)| *i == id)
+        .map_or_else(|| id.to_string(), |(_, t, _)| (*t).to_string())
+}
+
+fn push_bar_rows(b: &Backend, d: &Draft) {
+    let items = d.bar_items();
+    let rows: Vec<BarRow> = items
+        .iter()
+        .enumerate()
+        .map(|(i, (z, id))| BarRow {
+            id: ss(id),
+            title: ss(&bar_title(id)),
+            zone: ss(z),
+            first: i == 0 || items[i - 1].0 != *z,
+            last: i + 1 == items.len() || items[i + 1].0 != *z,
+        })
+        .collect();
+    b.set_bar_rows(ModelRc::new(VecModel::from(rows)));
+}
+
 fn push_catalog(b: &Backend, d: &Draft) {
+    push_bar_rows(b, d);
     b.set_catalog(ModelRc::new(VecModel::from(
         crate::model::CATALOG
             .iter()
@@ -387,7 +411,32 @@ fn push_catalog(b: &Backend, d: &Draft) {
     )));
 }
 
+/// Rafraîchit la page Barre au tour suivant de la boucle d'événements : la liste est reconstruite
+/// alors que le bouton cliqué n'est plus en cours d'exécution (il disparaît avec sa ligne).
+fn refresh_bar_later(w: slint::Weak<App>, s: Rc<RefCell<State>>) {
+    slint::Timer::single_shot(std::time::Duration::from_millis(0), move || {
+        let Some(ui) = w.upgrade() else { return };
+        let Ok(st) = s.try_borrow() else { return };
+        let b = ui.global::<Backend>();
+        b.set_toast(ss(""));
+        push_catalog(&b, &st.session.draft);
+        b.set_form(form_from(&st.session.draft));
+        push_flags(&b, &st);
+    });
+}
+
+fn push_ws_rows(b: &Backend, d: &Draft) {
+    let rows: Vec<WsRow> = (1..=9)
+        .map(|n| WsRow {
+            n,
+            name: ss(&d.ws_name(n as u32)),
+        })
+        .collect();
+    b.set_ws_rows(ModelRc::new(VecModel::from(rows)));
+}
+
 fn push_all(b: &Backend, st: &State) {
+    push_ws_rows(b, &st.session.draft);
     push_catalog(b, &st.session.draft);
     b.set_form(form_from(&st.session.draft));
     push_rows(b, &st.session.draft);
@@ -717,14 +766,24 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
 
     let (w, s) = (ui.as_weak(), state.clone());
     b.on_bar_place(move |id, zone| {
+        if let Ok(mut st) = s.try_borrow_mut() {
+            st.session.draft.bar_place(&id, &zone);
+        }
+        refresh_bar_later(w.clone(), s.clone());
+    });
+    let (w, s) = (ui.as_weak(), state.clone());
+    b.on_ws_name(move |n, name| {
         let Some(ui) = w.upgrade() else { return };
-        let mut st = s.borrow_mut();
-        st.session.draft.bar_place(&id, &zone);
-        let b = ui.global::<Backend>();
-        b.set_toast(ss(""));
-        push_catalog(&b, &st.session.draft);
-        b.set_form(form_from(&st.session.draft));
-        push_flags(&b, &st);
+        let Ok(mut st) = s.try_borrow_mut() else { return };
+        st.session.draft.set_ws_name(n as u32, &name);
+        push_flags(&ui.global::<Backend>(), &st);
+    });
+    let (w, s) = (ui.as_weak(), state.clone());
+    b.on_bar_move(move |id, delta| {
+        if let Ok(mut st) = s.try_borrow_mut() {
+            st.session.draft.bar_move(&id, delta);
+        }
+        refresh_bar_later(w.clone(), s.clone());
     });
 
     STATE.with(|c| *c.borrow_mut() = Some(state.clone()));

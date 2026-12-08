@@ -561,6 +561,24 @@ export component BarPage inherits VerticalLayout {
         }
     }
     Card {
+        title: "Dans la barre";
+        Hint { text: "Ordre d'affichage dans chaque zone, de gauche à droite. ◀ ▶ changent l'ordre, ✕ retire le module (horloge comprise)."; }
+        for row in Backend.bar-rows: HorizontalLayout {
+            spacing: 6px;
+            Text {
+                width: 64px;
+                vertical-alignment: center;
+                text: row.zone == "left" ? "Gauche" : row.zone == "center" ? "Centre" : "Droite";
+                color: Pal.muted;
+                font-size: 11px;
+            }
+            Text { horizontal-stretch: 1; vertical-alignment: center; text: row.title; color: Pal.text; font-size: 14px; overflow: elide; }
+            Btn { text: "◀"; enabled: !row.first; clicked => { Backend.bar-move(row.id, -1); } }
+            Btn { text: "▶"; enabled: !row.last; clicked => { Backend.bar-move(row.id, 1); } }
+            Btn { text: "✕"; danger: true; clicked => { Backend.bar-place(row.id, ""); } }
+        }
+    }
+    Card {
         title: "Ajouter un module";
         Hint { text: "Choisissez où placer chaque module ; un nouveau clic sur la zone active le retire. Les widgets démarrent dès qu'ils sont dans la barre."; }
         for row in Backend.catalog: HorizontalLayout {
@@ -729,18 +747,18 @@ export component HyprlandPage inherits VerticalLayout {
             spacing: 12px;
             Field {
                 label: "Bureaux toujours présents (0 à 20)";
-                hint: "0 : créés à l'usage.";
+                hint: "0 : créés à l'usage, comme par défaut.";
                 text <=> Backend.form.hy-ws-count;
                 edited(t) => { Backend.edit("hyprland.workspace_count", t); }
             }
-            Field {
-                label: "Noms";
-                hint: "numéro=nom, séparés par des virgules.";
-                text <=> Backend.form.hy-ws-names;
-                edited(t) => { Backend.edit("hyprland.workspace_names", t); }
-            }
         }
-        Hint { text: "Exemple : 1=Web, 2=Code, 3=Jeux. Super + 1…9 change de bureau, Super + Maj + 1…9 y envoie la fenêtre (modifiable dans Raccourcis). Les noms apparaissent dans les espaces de travail de la barre."; }
+        Hint { text: "Super + 1…9 change de bureau, Super + Maj + 1…9 y envoie la fenêtre (modifiable dans Raccourcis). Un bureau « toujours présent » apparaît dans la barre même vide ; les autres naissent quand on y va et disparaissent vides. Nom facultatif, affiché dans la barre :"; }
+        for ws in Backend.ws-rows: Field {
+            label: "Bureau " + ws.n;
+            placeholder: "(sans nom)";
+            text: ws.name;
+            edited(t) => { Backend.ws-name(ws.n, t); }
+        }
     }
     Card {
         title: "Thème des applications";
