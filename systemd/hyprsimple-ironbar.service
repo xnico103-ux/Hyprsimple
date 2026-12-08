@@ -3,7 +3,7 @@ Description=Hyprsimple : barre Ironbar
 PartOf=hyprsimple.target
 # Pas de redémarrage en boucle si le compositeur a disparu.
 StartLimitIntervalSec=60
-StartLimitBurst=5
+StartLimitBurst=30
 After=graphical-session.target
 
 [Service]

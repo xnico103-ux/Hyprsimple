@@ -140,10 +140,13 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
     let op = theme.opacity.clamp(0.3, 1.0);
     let _ = writeln!(w, "  decoration = {{");
     let _ = writeln!(w, "    rounding = {},", theme.rounding);
-    // La fenêtre active reste lisible (≥ 0,85) ; les autres suivent la transparence du thème.
-    let _ = writeln!(w, "    active_opacity = {:.2},", op.max(0.85));
-    let _ = writeln!(w, "    inactive_opacity = {op:.2},");
-    let _ = writeln!(w, "    blur = {{ enabled = {} }},", theme.blur);
+    // Au-dessus de 0,95 la différence est invisible mais le GPU doit mélanger chaque fenêtre :
+    // on ne touche aux fenêtres que pour une vraie transparence (sinon rendu opaque, gratuit).
+    let (act, inact) = if op >= 0.95 { (1.0, 1.0) } else { (op.max(0.85), op) };
+    let _ = writeln!(w, "    active_opacity = {act:.2},");
+    let _ = writeln!(w, "    inactive_opacity = {inact:.2},");
+    // xray : le flou ne traite que le fond d'écran (bien moins coûteux pour le GPU).
+    let _ = writeln!(w, "    blur = {{ enabled = {}, xray = true }},", theme.blur);
     let _ = writeln!(w, "  }},");
     let _ = writeln!(w, "}})\n");
 
@@ -345,7 +348,9 @@ mod tests {
         );
         assert!(s.contains("hl.dsp.exit()"));
         assert!(s.contains("hyprland.start"));
-        assert!(s.contains("inactive_opacity = 0.95") && s.contains("\n    active_opacity = 0.95"));
+        // Opacité par défaut (0,95) : fenêtres opaques, donc aucun surcoût GPU.
+        assert!(s.contains("inactive_opacity = 1.00") && s.contains("\n    active_opacity = 1.00"));
+        assert!(s.contains("xray = true"));
     }
 
     #[test]

@@ -212,6 +212,12 @@ impl Engine {
 
     fn restart_unit(&self, unit: &str) {
         if self.restart_bar {
+            // Chaque redémarrage compte pour la limite de démarrages d'systemd (5 par minute) :
+            // en réglant un curseur, l'unité passait en échec et la barre disparaissait.
+            let _ = protocols::proc::status(
+                std::process::Command::new("systemctl").args(["--user", "reset-failed", unit]),
+                Duration::from_secs(5),
+            );
             match protocols::proc::status(
                 std::process::Command::new("systemctl").args(["--user", "restart", unit]),
                 Duration::from_secs(15),
