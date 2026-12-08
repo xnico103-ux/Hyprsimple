@@ -33,6 +33,17 @@ fn color(c: &str) -> String {
 
 fn bind_keys(mods: &str, key: &str) -> String {
     let mut parts: Vec<&str> = mods.split_whitespace().collect();
+    // Un chiffre devient un code de touche (1→10 … 9→18, 0→19) : en AZERTY, la rangée du haut
+    // donne `&é"'(…` sans Maj, donc « SUPER + 1 » ne se déclencherait jamais (wiki Hyprland,
+    // « Workspace bindings on non-QWERTY layouts »). Le code désigne la position physique.
+    let code;
+    let key = match key.as_bytes() {
+        [d @ b'0'..=b'9'] => {
+            code = format!("code:{}", if *d == b'0' { 19 } else { 9 + (*d - b'0') as u32 });
+            code.as_str()
+        }
+        _ => key,
+    };
     parts.push(key);
     parts.join(" + ")
 }
@@ -147,6 +158,9 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
     let _ = writeln!(w, "    inactive_opacity = {inact:.2},");
     // xray : les fenêtres flottantes ignorent les tuilées dans leur flou (moins de travail pour le GPU).
     let _ = writeln!(w, "    blur = {{ enabled = {}, xray = true }},", theme.blur);
+    // Les ombres portées sont actives par défaut dans Hyprland (wiki, decoration.shadow) : un rendu
+    // supplémentaire derrière chaque fenêtre, à chaque image. Purement décoratif, donc coupé.
+    let _ = writeln!(w, "    shadow = {{ enabled = false }},");
     let _ = writeln!(w, "  }},");
     let _ = writeln!(w, "}})\n");
 
@@ -344,13 +358,15 @@ mod tests {
         assert!(s.contains("kb_layout = \""));
         assert!(s.contains("hl.bind(\"SUPER + Return\", hl.dsp.exec_cmd(terminal))"));
         assert!(
-            s.contains("hl.bind(\"SUPER + SHIFT + 3\", hl.dsp.window.move({ workspace = \"3\" }))")
+            s.contains("hl.bind(\"SUPER + SHIFT + code:12\", hl.dsp.window.move({ workspace = \"3\" }))")
         );
         assert!(s.contains("hl.dsp.exit()"));
         assert!(s.contains("hyprland.start"));
         // Opacité par défaut (0,95) : fenêtres opaques, donc aucun surcoût GPU.
         assert!(s.contains("inactive_opacity = 1.00") && s.contains("\n    active_opacity = 1.00"));
         assert!(s.contains("xray = true"));
+        assert!(s.contains("shadow = { enabled = false }"));
+        assert!(s.contains("hl.bind(\"SUPER + code:10\", hl.dsp.focus({ workspace = \"1\" }))"), "{s}");
     }
 
     #[test]
