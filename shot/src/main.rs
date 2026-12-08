@@ -130,7 +130,11 @@ fn run() -> Result<(), String> {
         std::thread::sleep(std::time::Duration::from_secs(delay));
     }
 
-    let mons = monitors();
+    let mut mons = monitors();
+    if mons.is_empty() {
+        // Pas de hyprctl (autre compositeur) : le premier écran, échelle 1.
+        mons.push(Monitor { id: 0, name: String::new(), x: 0.0, y: 0.0, scale: 1.0, focused: true });
+    }
     let mon = mons
         .iter()
         .find(|m| m.focused)
@@ -192,6 +196,11 @@ fn run() -> Result<(), String> {
 }
 
 fn main() {
+    // Lancé par un raccourci, personne ne lit le terminal : une panique doit au moins se voir.
+    std::panic::set_hook(Box::new(|info| {
+        eprintln!("{info}");
+        notify(&format!("plantage : {info}"));
+    }));
     if let Err(e) = run() {
         eprintln!("{e}");
         notify(&e.lines().next().unwrap_or("erreur").to_string());

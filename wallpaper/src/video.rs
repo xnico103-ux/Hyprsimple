@@ -29,6 +29,8 @@ struct Shared {
     sample: Mutex<Option<gst::Sample>>,
     new_frame: AtomicBool,
     eos: AtomicBool,
+    /// Lecture par segment (boucle sans coupure) : sinon, repli sur EOS + retour avec vidage.
+    segment: AtomicBool,
     /// Erreur GStreamer sur le bus (déclenche le repli logiciel en mode DMA-BUF).
     failed: AtomicBool,
 }
@@ -87,6 +89,25 @@ fn apply_hw_policy(hw: bool) {
     }
 }
 
+/// Boucle sans coupure : une lecture « par segment » prévient à la fin (SegmentDone) sans arrêter le
+/// flux ; on relance alors sans vider les tampons. Avec un vidage (FLUSH), chaque tour de boucle
+/// figeait l'image le temps de tout réinitialiser — gênant surtout sur une vidéo courte.
+fn start_segment_loop(p: &gst::Pipeline, shared: &Arc<Shared>) {
+    // Le pipeline doit avoir fini son préroll (état Paused) pour accepter le déplacement.
+    let _ = p.state(gst::ClockTime::from_seconds(4));
+    let ok = p
+        .seek(
+            1.0,
+            gst::SeekFlags::FLUSH | gst::SeekFlags::SEGMENT,
+            gst::SeekType::Set,
+            gst::ClockTime::ZERO,
+            gst::SeekType::None,
+            gst::ClockTime::NONE,
+        )
+        .is_ok();
+    shared.segment.store(ok, Ordering::Release);
+}
+
 /// Construit le pipeline ; `dmabuf` choisit le chemin zéro-copie.
 fn build_pipeline(
     uri: &str,
@@ -136,7 +157,7 @@ fn build_pipeline(
         .ok_or("pas de bus")?
         .set_sync_handler(move |_, msg| {
             match msg.view() {
-                gst::MessageView::Eos(_) => {
+                gst::MessageView::SegmentDone(_) | gst::MessageView::Eos(_) => {
                     s3.eos.store(true, Ordering::Release);
                     if let Some(w) = &w3 {
                         w.ping();
@@ -220,6 +241,7 @@ impl VideoContent {
                 p
             }
         };
+        start_segment_loop(&pipeline, &shared);
         pipeline
             .set_state(gst::State::Playing)
             .map_err(|e| e.to_string())?;
@@ -375,11 +397,22 @@ impl Content for VideoContent {
             return None;
         }
         if self.shared.eos.swap(false, Ordering::AcqRel) {
-            // Boucle : retour au début.
-            let _ = self.pipeline.seek_simple(
-                gst::SeekFlags::FLUSH | gst::SeekFlags::KEY_UNIT,
-                gst::ClockTime::ZERO,
-            );
+            // Boucle : retour au début, sans vidage si la lecture est par segment.
+            if self.shared.segment.load(Ordering::Acquire) {
+                let _ = self.pipeline.seek(
+                    1.0,
+                    gst::SeekFlags::SEGMENT,
+                    gst::SeekType::Set,
+                    gst::ClockTime::ZERO,
+                    gst::SeekType::None,
+                    gst::ClockTime::NONE,
+                );
+            } else {
+                let _ = self.pipeline.seek_simple(
+                    gst::SeekFlags::FLUSH | gst::SeekFlags::KEY_UNIT,
+                    gst::ClockTime::ZERO,
+                );
+            }
         }
         self.shared.new_frame.load(Ordering::Acquire).then_some(now)
     }

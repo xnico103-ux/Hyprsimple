@@ -13,9 +13,12 @@ pub trait Component: Sized + Default + Serialize + for<'de> Deserialize<'de> {
     /// Nom du fichier sans extension (`wallpaper` → `wallpaper.toml`).
     const FILE: &'static str;
     fn validate(&self) -> Result<(), String>;
+    /// Ajoute les réglages apparus depuis l'écriture du fichier (par défaut : rien).
+    fn migrate(&mut self) {}
 
     fn parse(text: &str) -> Result<Self, String> {
-        let v: Self = toml::from_str(text).map_err(|e| format!("{}.toml: {e}", Self::FILE))?;
+        let mut v: Self = toml::from_str(text).map_err(|e| format!("{}.toml: {e}", Self::FILE))?;
+        v.migrate();
         v.validate()
             .map_err(|e| format!("{}.toml: {e}", Self::FILE))?;
         Ok(v)
@@ -666,6 +669,25 @@ pub fn workspace_names(text: &str) -> Result<Vec<(u32, String)>, String> {
 
 impl Component for HyprlandCfg {
     const FILE: &'static str = "hyprland";
+    /// Un fichier écrit avant `hyprsimple-shot` n'a pas les raccourcis de capture : on les ajoute
+    /// (seulement si aucune touche Impr. écran n'est déjà utilisée).
+    fn migrate(&mut self) {
+        if self.binds.iter().any(|b| b.key == "Print") {
+            return;
+        }
+        for (mods, arg) in [
+            ("", "hyprsimple-shot region"),
+            ("SHIFT", "hyprsimple-shot screen"),
+            ("SUPER", "hyprsimple-shot window"),
+        ] {
+            self.binds.push(Bind {
+                mods: mods.into(),
+                key: "Print".into(),
+                action: BindAction::Exec,
+                arg: arg.into(),
+            });
+        }
+    }
     fn validate(&self) -> Result<(), String> {
         if !(1..=50).contains(&self.animations.speed) {
             return Err("animations.speed doit être entre 1 et 50".into());
@@ -786,6 +808,14 @@ impl Component for BarCfg {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn old_hyprland_file_gets_screenshot_binds() {
+        let h = HyprlandCfg::parse("binds = []\n").unwrap();
+        assert!(h.binds.iter().any(|b| b.key == "Print" && b.arg == "hyprsimple-shot region"));
+        let again = HyprlandCfg::parse(&h.render().unwrap()).unwrap();
+        assert_eq!(again.binds.iter().filter(|b| b.key == "Print").count(), 3);
+    }
+
     #[test]
     fn workspace_names_parse_and_reject() {
         assert_eq!(

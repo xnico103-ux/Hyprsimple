@@ -210,7 +210,7 @@ impl Dispatch<ZwlrScreencopyFrameV1, ()> for St {
 }
 
 wayland_client::delegate_noop!(St: ZwlrScreencopyManagerV1);
-wayland_client::delegate_noop!(St: wl_shm::WlShm);
+wayland_client::delegate_noop!(St: ignore wl_shm::WlShm);
 wayland_client::delegate_noop!(St: wl_shm_pool::WlShmPool);
 wayland_client::delegate_noop!(St: ignore wl_buffer::WlBuffer);
 
