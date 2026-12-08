@@ -429,7 +429,7 @@ export component ThemePage inherits HorizontalLayout {
                 spacing: 4px;
                 Text { text: "Transparence : \{Math.round(Backend.form.th-opacity * 100)} % d'opacité"; color: Pal.muted; font-size: 12px; }
                 Slider {
-                    minimum: 0;
+                    minimum: 0.3;
                     maximum: 1;
                     value <=> Backend.form.th-opacity;
                     changed(v) => { Backend.edit("theme.opacity", "\{Math.round(v * 100) / 100}"); }

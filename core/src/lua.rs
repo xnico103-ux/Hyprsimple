@@ -136,10 +136,13 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
         q(&crate::system::keyboard(&h.keyboard_layout)),
         q(&h.keyboard_variant)
     );
+    // Plancher à 0,3 : en dessous, une fenêtre est invisible (anciens réglages compris).
+    let op = theme.opacity.clamp(0.3, 1.0);
     let _ = writeln!(w, "  decoration = {{");
     let _ = writeln!(w, "    rounding = {},", theme.rounding);
-    let _ = writeln!(w, "    active_opacity = {:.2},", theme.opacity);
-    let _ = writeln!(w, "    inactive_opacity = {:.2},", theme.opacity);
+    // La fenêtre active reste lisible (≥ 0,85) ; les autres suivent la transparence du thème.
+    let _ = writeln!(w, "    active_opacity = {:.2},", op.max(0.85));
+    let _ = writeln!(w, "    inactive_opacity = {op:.2},");
     let _ = writeln!(w, "    blur = {{ enabled = {} }},", theme.blur);
     let _ = writeln!(w, "  }},");
     let _ = writeln!(w, "}})\n");
@@ -358,6 +361,16 @@ mod tests {
         assert!(s.contains("hl.workspace_rule({ workspace = \"5\", default_name = \"Jeux\" })"));
         let d = generate(&ThemeCfg::default(), &HyprlandCfg::default(), &BarCfg::default());
         assert!(!d.contains("workspace_rule"));
+    }
+
+    #[test]
+    fn transparency_never_makes_windows_invisible() {
+        let t = ThemeCfg {
+            opacity: 0.05,
+            ..Default::default()
+        };
+        let s = generate(&t, &HyprlandCfg::default(), &BarCfg::default());
+        assert!(s.contains("inactive_opacity = 0.30") && s.contains("active_opacity = 0.85"));
     }
 
     #[test]
