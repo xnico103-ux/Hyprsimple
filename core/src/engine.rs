@@ -250,8 +250,10 @@ impl Engine {
                 self.generate_locked()?;
                 self.reload_hypr()?;
                 if c == Comp::Theme {
-                    crate::appearance::apply_now(protocols::palette::is_dark(
-                        &self.load().theme.background,
+                    let cfg = self.load();
+                    crate::appearance::apply_now(crate::appearance::wants_dark(
+                        &cfg.hyprland.app_scheme,
+                        &cfg.theme.background,
                     ));
                     self.restart_bar();
                 }
@@ -294,6 +296,14 @@ impl Engine {
         let target = dir.join(format!("{}.toml", c.file()));
         let before_cfg = self.load().hyprland;
         let before = before_cfg.window_mode;
+        // Le fond d'écran est lu depuis une copie dans le dossier de données, pas depuis l'original.
+        let prepared;
+        let text = if c == Comp::Wallpaper {
+            prepared = crate::wallpaper_store::prepare(text, &self.load().wallpaper)?;
+            prepared.as_str()
+        } else {
+            text
+        };
         store::apply(
             &target,
             text,
@@ -311,6 +321,12 @@ impl Engine {
                 != (before_cfg.cursor_theme.as_str(), before_cfg.cursor_size)
             {
                 crate::cursor::apply_now(&now.cursor_theme, now.cursor_size);
+            }
+            if now.app_scheme != before_cfg.app_scheme {
+                crate::appearance::apply_now(crate::appearance::wants_dark(
+                    &now.app_scheme,
+                    &self.load().theme.background,
+                ));
             }
             let after = now.window_mode;
             if after != before {

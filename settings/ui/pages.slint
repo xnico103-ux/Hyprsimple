@@ -723,6 +723,16 @@ export component HyprlandPage inherits VerticalLayout {
         Hint { text: "Appliqué tout de suite à Hyprland, à Xwayland et aux applications GTK ; les programmes déjà ouverts peuvent garder l'ancien curseur jusqu'à leur redémarrage. Thèmes lus dans ~/.local/share/icons, ~/.icons et /usr/share/icons."; }
     }
     Card {
+        title: "Thème des applications";
+        Choice {
+            label: "Clair ou sombre";
+            options: Backend.app-schemes;
+            value <=> Backend.form.hy-scheme;
+            selected(v) => { Backend.edit("hyprland.app_scheme", v); }
+        }
+        Hint { text: "auto : suit la couleur de fond du thème Hyprsimple ; dark ou light : choix manuel. Appliqué aux applications GTK, libadwaita, Electron (Discord…), Flutter et Qt via le portail ; les programmes déjà ouverts le prennent souvent à chaud, sinon au prochain lancement."; }
+    }
+    Card {
         title: "Fenêtres et programmes";
         Toggle {
             text: "Fenêtres flottantes (comme Windows), au lieu de la mosaïque";

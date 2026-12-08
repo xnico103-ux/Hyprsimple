@@ -575,6 +575,9 @@ pub struct HyprlandCfg {
     /// Thème de curseur (nom du dossier d'icônes) ; vide = ne rien imposer, thème du système.
     pub cursor_theme: String,
     pub cursor_size: u32,
+    /// Thème clair/sombre annoncé aux applications : `auto` (suit la couleur de fond du thème),
+    /// `dark` ou `light`.
+    pub app_scheme: String,
 }
 impl Default for HyprlandCfg {
     fn default() -> Self {
@@ -619,6 +622,7 @@ impl Default for HyprlandCfg {
             titlebars: true,
             cursor_theme: String::new(),
             cursor_size: 24,
+            app_scheme: "auto".into(),
         }
     }
 }
@@ -657,6 +661,9 @@ impl Component for HyprlandCfg {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
         {
             return Err("cursor_theme : lettres, chiffres, _ - . uniquement".into());
+        }
+        if !matches!(self.app_scheme.as_str(), "auto" | "dark" | "light") {
+            return Err("app_scheme : auto, dark ou light".into());
         }
         if !(8..=128).contains(&self.cursor_size) {
             return Err("cursor_size doit être entre 8 et 128".into());

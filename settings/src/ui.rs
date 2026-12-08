@@ -105,6 +105,7 @@ fn form_from(d: &Draft) -> Form {
         hy_keyboard: g("hyprland.keyboard_layout"),
         hy_shortcuts: window_shortcuts(d).into(),
         hy_cursor_size: g("hyprland.cursor_size"),
+        hy_scheme: g("hyprland.app_scheme"),
         co_backups: g("core.backups_kept"),
         co_widgets: g("core.widgets"),
         co_lock: g("core.lock_after"),
@@ -671,6 +672,7 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
         b.set_fits(strs(&FITS));
         b.set_positions(strs(&POSITIONS));
         b.set_layouts(strs(&LAYOUTS));
+        b.set_app_schemes(strs(&["auto", "dark", "light"]));
         b.set_lid_actions(strs(&LID_ACTIONS));
         b.set_actions(strs(&ACTIONS));
         b.set_widget_styles(strs(&WIDGET_STYLES));

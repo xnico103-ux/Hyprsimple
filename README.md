@@ -44,6 +44,10 @@ reconstruction de l'initramfs). Le clavier est en AZERTY (`fr`) par défaut ; ch
 
 **Lanceur** : `fuzzel` suit le thème (couleurs, police, arrondi, bordure : `generated/fuzzel.ini`). La liste est construite par `hyprsimple-core launcher` : uniquement les applications ayant un fichier `.desktop` (XDG, KDE, Flatpak, Snap), sans doublon, sans les exécutables du PATH ni les processus. `~/.local/bin` est ajouté au PATH de la session Hyprland.
 
+**Thème des applications** : page « Hyprland » des réglages, carte « Thème des applications » : `auto` (suit la couleur de fond du thème), `dark` ou `light` (`app_scheme` dans `hyprland.toml`). Annoncé via gsettings/portail aux applications GTK, libadwaita, Electron (Discord…), Flutter et Qt ; remis comme avant en fin de session.
+
+**Fond d'écran** : le fichier choisi (image, vidéo, shader) est copié dans `~/.local/share/hyprsimple/wallpapers/` et lu depuis cette copie : l'original peut être déplacé ou supprimé. Seuls le fond actuel et le précédent (retour en arrière) sont gardés, les autres copies sont supprimées.
+
 **Alimentation** : page « Alimentation » des réglages (veille et capot). Délais de verrouillage, d'extinction des écrans et de mise en veille (hypridle, service `hyprsimple-idle`, config `generated/hypridle.conf`), et action à la fermeture du capot : `suspend`, `screen-off` (PC allumé, écran du portable éteint), `lock` ou `nothing`. Avec un écran externe branché, la veille peut être remplacée par l'extinction de l'écran du portable. Dès que le réglage diffère de la veille d'origine, Hyprsimple retient la gestion du capot de logind (`systemd-inhibit`, relâché si le cœur s'arrête) ; l'état du capot est lu dans `/proc/acpi/button/lid`, donc rien sur un PC de bureau.
 
 **Fin de session** : quand Hyprland quitte, le cœur arrête tous les services Hyprsimple (barre, fond d'écran, veille), retire du gestionnaire systemd les variables d'Hyprland et arrête le portail Hyprland : la session suivante (KDE…) repart propre. `hyprsimple-core session-end` fait la même chose à la main ; `hyprsimple-core memory` affiche la mémoire de chaque processus du bureau.

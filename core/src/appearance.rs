@@ -2,6 +2,16 @@
 //! Qt (via le portail) lisent `org.freedesktop.appearance` ; le portail GTK le tire de gsettings.
 //! Sans cela, elles restent claires même sur un thème sombre.
 
+/// Sombre ou clair pour les applications : le choix manuel (`dark`, `light`), sinon la couleur
+/// de fond du thème (`auto`).
+pub fn wants_dark(app_scheme: &str, background: &str) -> bool {
+    match app_scheme {
+        "dark" => true,
+        "light" => false,
+        _ => protocols::palette::is_dark(background),
+    }
+}
+
 /// Commandes shell, indépendantes les unes des autres (meilleur effort).
 pub fn commands(dark: bool) -> Vec<String> {
     let scheme = if dark { "prefer-dark" } else { "prefer-light" };
@@ -109,6 +119,14 @@ pub fn apply_now(dark: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manual_scheme_overrides_theme() {
+        assert!(wants_dark("dark", "#ffffff"));
+        assert!(!wants_dark("light", "#000000"));
+        assert!(wants_dark("auto", "#101010"));
+        assert!(!wants_dark("auto", "#f0f0f0"));
+    }
 
     #[test]
     fn dark_and_light_differ() {

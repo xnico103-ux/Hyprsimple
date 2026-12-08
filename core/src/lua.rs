@@ -233,7 +233,8 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
     // ensuite seulement appliquer le curseur et le thème (sinon on noterait nos propres valeurs).
     let mut start = vec!["PATH=$HOME/.local/bin:$PATH hyprsimple-core gsettings-save".to_string()];
     start.extend(crate::cursor::commands(&h.cursor_theme, h.cursor_size));
-    start.extend(crate::appearance::commands(protocols::palette::is_dark(
+    start.extend(crate::appearance::commands(crate::appearance::wants_dark(
+        &h.app_scheme,
         &theme.background,
     )));
     let _ = writeln!(

@@ -365,6 +365,7 @@ impl Draft {
         put("hyprland.keyboard_variant", h.keyboard_variant.clone());
         put("hyprland.cursor_theme", h.cursor_theme.clone());
         put("hyprland.cursor_size", s(h.cursor_size));
+        put("hyprland.app_scheme", h.app_scheme.clone());
         put("core.backups_kept", s(c.backups_kept));
         put("core.widgets", c.widgets.join(", "));
         put("core.lock_after", s(c.lock_after));
@@ -573,6 +574,7 @@ impl Draft {
             titlebars: parse_bool(self.get("hyprland.titlebars")),
             cursor_theme: self.get("hyprland.cursor_theme").trim().to_string(),
             cursor_size: self.num("hyprland.cursor_size")?,
+            app_scheme: self.get("hyprland.app_scheme").trim().to_string(),
             window_mode: protocols::config::WindowMode::from_name(self.get("hyprland.window_mode"))
                 .ok_or("window_mode: tiling ou floating")?,
         };

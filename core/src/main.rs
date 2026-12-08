@@ -21,6 +21,7 @@ mod session;
 mod store;
 mod supervisor;
 mod system;
+mod wallpaper_store;
 
 use engine::Engine;
 use protocols::{Request, Response, WallpaperCmd};
