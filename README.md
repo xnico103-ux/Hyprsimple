@@ -15,8 +15,17 @@ integrations/ notes sur Hyprland ; config/ exemples ; systemd/ unités ; tests/ 
 
 ## Installation complète (Hyprland + Hyprlock + Hypridle + Ironbar + Hyprsimple)
 
-    git clone https://github.com/xnico103-ux/hyprsimple && cd hyprsimple
+    git clone https://github.com/xnico103-ux/Hyprsimple ~/Hyprsimple && cd ~/Hyprsimple
     ./install-all.sh            # --dry-run pour voir sans rien exécuter, --yes sans confirmation
+
+## Mise à jour
+
+    cd ~/Hyprsimple && git pull && ./install-all.sh --yes
+    hyprsimple-core generate    # réécrit les configs générées (raccourcis, lanceur, thème)
+
+Tes réglages (`~/.config/hyprsimple/`) et ta config Hyprland ne sont jamais écrasés. Pour ne mettre à jour
+que Hyprsimple sans toucher aux paquets système : `git pull && ./install.sh --from-source`.
+`hyprsimple-core reload` recharge la config ; reconnecte-toi pour relancer les services mis à jour.
 
 Le script détecte la distribution (Arch/CachyOS, Fedora, Debian/Ubuntu), installe les paquets
 (sudo), compile Ironbar s'il n'a pas de paquet, met à jour le dépôt, compile Hyprsimple, copie la
@@ -33,7 +42,7 @@ reconstruction de l'initramfs). Le clavier est en AZERTY (`fr`) par défaut ; ch
 
 **Modules de la barre** : page « Barre » des réglages, section « Ajouter un module ». Un widget placé dans la barre est démarré par le cœur, et arrêté quand on le retire.
 
-**Lanceur** : `fuzzel` suit le thème (couleurs, police, arrondi, bordure : `generated/fuzzel.ini`) et est appelé avec la liste des exécutables du PATH, donc les applications en ligne de commande et `hyprsimple-settings` se lancent aussi ; `~/.local/bin` est ajouté au PATH de la session Hyprland.
+**Lanceur** : `fuzzel` suit le thème (couleurs, police, arrondi, bordure : `generated/fuzzel.ini`). La liste est construite par `hyprsimple-core launcher` : uniquement les applications ayant un fichier `.desktop` (XDG, KDE, Flatpak, Snap), sans doublon, sans les exécutables du PATH ni les processus. `~/.local/bin` est ajouté au PATH de la session Hyprland.
 
 **Alimentation** : page « Alimentation » des réglages (veille et capot). Délais de verrouillage, d'extinction des écrans et de mise en veille (hypridle, service `hyprsimple-idle`, config `generated/hypridle.conf`), et action à la fermeture du capot : `suspend`, `screen-off` (PC allumé, écran du portable éteint), `lock` ou `nothing`. Avec un écran externe branché, la veille peut être remplacée par l'extinction de l'écran du portable. Dès que le réglage diffère de la veille d'origine, Hyprsimple retient la gestion du capot de logind (`systemd-inhibit`, relâché si le cœur s'arrête) ; l'état du capot est lu dans `/proc/acpi/button/lid`, donc rien sur un PC de bureau.
 
