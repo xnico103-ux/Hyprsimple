@@ -70,55 +70,71 @@ fn tile(id: &str, title: &str, on: Option<bool>, on_text: &str, off_text: &str) 
 }
 
 /// Lit l'état courant ; un outil absent fait simplement disparaître sa tuile.
-fn read_tiles() -> Vec<Tile> {
-    let radios = out("rfkill", &["-n", "-r"]).unwrap_or_default();
-    let wifi = out("nmcli", &["radio", "wifi"])
-        .and_then(|o| parse_wifi(&o))
-        .or_else(|| parse_radio(&radios, "wlan"));
-    let mute = out("pactl", &["get-sink-mute", "@DEFAULT_SINK@"]).and_then(|o| parse_mute(&o));
-    // Radio débloquée ET adaptateur allumé côté BlueZ.
-    // Une erreur de `bluetoothctl` (« No default controller ») veut dire éteint, pas allumé ;
-    // seul l'outil absent laisse la radio décider.
-    let bluetooth = parse_radio(&radios, "bluetooth").map(|unblocked| {
-        unblocked
-            && out("bluetoothctl", &["show"])
-                .is_none_or(|o| devices::parse_bt_powered(&o).unwrap_or(false))
-    });
-    let mut wifi_tile = tile("wifi", "Wi-Fi", wifi, "Activé", "Désactivé");
-    // Allumé et déjà connecté : on montre le nom du réseau à la place de « Activé ».
-    if let Some(t) = wifi_tile.as_mut().filter(|t| t.on) {
-        if let Some(ssid) = out("nmcli", &["-t", "-f", "ACTIVE,SSID", "device", "wifi"])
+/// Chaque outil système met plusieurs dizaines de ms : tous partent en même temps (le panneau
+/// attend le plus lent, pas la somme), et le nom du réseau est lu avec le reste.
+fn read_state() -> (Vec<Tile>, Option<u32>) {
+    std::thread::scope(|s| {
+        let radios = s.spawn(|| out("rfkill", &["-n", "-r"]).unwrap_or_default());
+        let wifi = s.spawn(|| out("nmcli", &["radio", "wifi"]).and_then(|o| parse_wifi(&o)));
+        let ssid = s.spawn(|| {
+            out(
+                "nmcli",
+                &["-t", "-f", "ACTIVE,SSID", "device", "wifi", "list", "--rescan", "no"],
+            )
             .and_then(|o| devices::active_ssid(&o))
+        });
+        let mute = s.spawn(|| {
+            out("pactl", &["get-sink-mute", "@DEFAULT_SINK@"]).and_then(|o| parse_mute(&o))
+        });
+        let btc = s.spawn(|| out("bluetoothctl", &["show"]));
+        let vol = s.spawn(|| {
+            out("pactl", &["get-sink-volume", "@DEFAULT_SINK@"]).and_then(|o| parse_volume(&o))
+        });
+        let radios = radios.join().unwrap_or_default();
+        let wifi = wifi
+            .join()
+            .ok()
+            .flatten()
+            .or_else(|| parse_radio(&radios, "wlan"));
+        // Radio débloquée ET adaptateur allumé côté BlueZ.
+        // Une erreur de `bluetoothctl` (« No default controller ») veut dire éteint, pas allumé ;
+        // seul l'outil absent laisse la radio décider.
+        let btc = btc.join().ok().flatten();
+        let bluetooth = parse_radio(&radios, "bluetooth").map(|unblocked| {
+            unblocked && btc.is_none_or(|o| devices::parse_bt_powered(&o).unwrap_or(false))
+        });
+        let mut wifi_tile = tile("wifi", "Wi-Fi", wifi, "Activé", "Désactivé");
+        // Allumé et déjà connecté : on montre le nom du réseau à la place de « Activé ».
+        if let (Some(t), Some(ssid)) = (wifi_tile.as_mut().filter(|t| t.on), ssid.join().ok().flatten())
         {
             t.sub = ssid.into();
         }
-    }
-    [
-        wifi_tile,
-        tile("bluetooth", "Bluetooth", bluetooth, "Activé", "Désactivé"),
-        tile(
-            "airplane",
-            "Mode avion",
-            parse_airplane(&radios),
-            "Activé",
-            "Désactivé",
-        ),
-        tile("mute", "Son coupé", mute, "Oui", "Non"),
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
+        let mute = mute.join().ok().flatten();
+        let tiles = [
+            wifi_tile,
+            tile("bluetooth", "Bluetooth", bluetooth, "Activé", "Désactivé"),
+            tile(
+                "airplane",
+                "Mode avion",
+                parse_airplane(&radios),
+                "Activé",
+                "Désactivé",
+            ),
+            tile("mute", "Son coupé", mute, "Oui", "Non"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        (tiles, vol.join().ok().flatten().map(|v| v.min(100)))
+    })
 }
 
-/// Lit tout l'état (outils système : plusieurs dizaines de ms chacun) dans un fil à part et le
-/// montre ensuite : le panneau s'affiche tout de suite au lieu d'attendre `nmcli` et `pactl`.
+/// Lit tout l'état dans un fil à part et le montre ensuite : le panneau s'affiche tout de suite.
 fn refresh(w: slint::Weak<Panel>) {
+    let w2 = w.clone();
     let gen = next_generation(&REFRESH_GEN);
     std::thread::spawn(move || {
-        let tiles = read_tiles();
-        let vol =
-            out("pactl", &["get-sink-volume", "@DEFAULT_SINK@"]).and_then(|o| parse_volume(&o));
-        let br = read_brightness();
+        let (tiles, vol) = read_state();
         let _ = slint::invoke_from_event_loop(move || {
             let Some(ui) = w.upgrade() else { return };
             // Une lecture lancée plus tard a déjà (ou va) tout remplacer : celle-ci est périmée.
@@ -127,7 +143,17 @@ fn refresh(w: slint::Weak<Panel>) {
             }
             ui.set_tiles(ModelRc::new(VecModel::from(tiles)));
             if !recently_touched() {
-                ui.set_volume(vol.map_or(-1.0, |v| v.min(100) as f32));
+                ui.set_volume(vol.map_or(-1.0, |v| v as f32));
+            }
+        });
+    });
+    // La luminosité peut passer par `ddcutil` (plusieurs secondes sur un écran externe) : elle
+    // arrive à part pour ne pas retarder le reste du panneau.
+    std::thread::spawn(move || {
+        let br = read_brightness();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = w2.upgrade() else { return };
+            if gen == REFRESH_GEN.load(Ordering::SeqCst) && !recently_touched() {
                 ui.set_brightness(br.map_or(-1.0, |v| v as f32));
             }
         });

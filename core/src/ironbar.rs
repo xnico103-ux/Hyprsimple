@@ -94,7 +94,7 @@ button {{ background-color: transparent; color: {fg}; min-height: 0; min-width: 
 #bar .label, #bar .clock {{ font-family: \"{mono}\"; font-size: 12px; letter-spacing: 0.3px; color: {fg}; }}\n\
 #bar .label.urgent {{ color: {danger}; }}\n\
 #bar .label.muted {{ color: {muted}; }}\n\
-.workspaces .item {{ color: {muted}; padding: 0 8px; border-radius: {rad}px; }}\n\
+.workspaces .item {{ color: {muted}; min-width: 24px; min-height: 24px; padding: 0; margin: 3px 2px; border-radius: {rad}px; }}\n\
 .workspaces .item.focused {{ color: {accent}; }}\n\
 #hs-panel button {{ background: transparent; color: {fg}; padding: 0 10px; margin: 0 3px; min-height: 0; }}\n",
         font = t.font,
