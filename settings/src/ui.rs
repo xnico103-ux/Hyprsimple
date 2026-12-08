@@ -833,6 +833,13 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
         match res {
             Ok(via) => {
                 st.session.mark_applied(comp);
+                // Le fichier écrit pointe vers la copie : le champ affiche ce qui est réellement lu.
+                if comp == Comp::Wallpaper {
+                    let l = store::load_as(&st.env.root, Some(&st.session.profile));
+                    let fresh = Session::new(&l.wallpaper, &l.theme, &l.bar, &l.hyprland, &l.core);
+                    st.session.revert_component(comp, &fresh);
+                    push_all(&b, &st);
+                }
                 if comp == Comp::Theme && st.skin {
                     if let Ok(t) = st.session.draft.build_theme() {
                         apply_skin(&ui, &t);

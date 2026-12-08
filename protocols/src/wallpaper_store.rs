@@ -1,7 +1,7 @@
 //! Copie des fonds d'écran dans le dossier de données de Hyprsimple : le fond est lu depuis la
 //! copie, donc déplacer, renommer ou supprimer l'original (clé USB, Téléchargements) ne casse rien.
 
-use protocols::config::WallpaperCfg;
+use crate::config::WallpaperCfg;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -111,7 +111,7 @@ pub fn prune(dir: &Path, keep: &[PathBuf]) {
 
 /// Étape de `apply` : copie les fonds hors du dossier de données, renvoie le texte à écrire.
 pub fn prepare(text: &str, previous: &WallpaperCfg) -> Result<String, String> {
-    use protocols::config::Component;
+    use crate::config::Component;
     let mut cfg = WallpaperCfg::parse(text)?;
     let (dir, root) = (store_dir(), data_root());
     import_all(&mut cfg, &dir, &root)?;

@@ -5,7 +5,45 @@ use std::io::Write;
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
-const NAME: &str = "sysinfo";
+/// Ce qu'affiche le widget : `hyprsimple-widget-sysinfo` (CPU et RAM), `… cpu` ou `… ram`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Mode {
+    Both,
+    Cpu,
+    Ram,
+}
+
+impl Mode {
+    fn from_arg(a: Option<&str>) -> Mode {
+        match a {
+            Some("cpu") => Mode::Cpu,
+            Some("ram") => Mode::Ram,
+            _ => Mode::Both,
+        }
+    }
+    /// Nom du widget côté cœur (`widget:cpu`, `widget:ram`, `widget:sysinfo`).
+    fn name(self) -> &'static str {
+        match self {
+            Mode::Both => "sysinfo",
+            Mode::Cpu => "cpu",
+            Mode::Ram => "ram",
+        }
+    }
+    fn text(self, cpu: u32, mem: u32) -> String {
+        match self {
+            Mode::Both => format!("CPU {cpu}% · RAM {mem}%"),
+            Mode::Cpu => format!("CPU {cpu}%"),
+            Mode::Ram => format!("RAM {mem}%"),
+        }
+    }
+    fn urgent(self, cpu: u32, mem: u32) -> bool {
+        match self {
+            Mode::Both => cpu > 90 || mem > 90,
+            Mode::Cpu => cpu > 90,
+            Mode::Ram => mem > 90,
+        }
+    }
+}
 
 /// (temps total, temps inactif) cumulés, depuis la ligne « cpu » de /proc/stat.
 fn parse_cpu(stat: &str) -> Option<(u64, u64)> {
@@ -60,12 +98,12 @@ fn send(s: &mut UnixStream, m: &Message) -> std::io::Result<()> {
     s.write_all(line.as_bytes())
 }
 
-fn session() -> std::io::Result<()> {
+fn session(mode: Mode) -> std::io::Result<()> {
     let mut s = UnixStream::connect(socket_path())?;
     send(
         &mut s,
         &Message::Hello {
-            widget: NAME.into(),
+            widget: mode.name().into(),
             api: API_VERSION,
         },
     )?;
@@ -82,12 +120,12 @@ fn session() -> std::io::Result<()> {
             .ok()
             .and_then(|i| parse_mem(&i))
             .unwrap_or(0);
-        let urgent = cpu > 90 || mem > 90;
+        let urgent = mode.urgent(cpu, mem);
         send(
             &mut s,
             &Message::Update {
-                widget: NAME.into(),
-                text: format!("CPU {cpu}% · RAM {mem}%"),
+                widget: mode.name().into(),
+                text: mode.text(cpu, mem),
                 class: urgent.then(|| "urgent".to_string()),
             },
         )?;
@@ -96,7 +134,8 @@ fn session() -> std::io::Result<()> {
 
 fn main() {
     // Un seul exemplaire : pas de doublon si le cœur redémarre.
-    let _lock = match protocols::single_instance("widget-sysinfo") {
+    let mode = Mode::from_arg(std::env::args().nth(1).as_deref());
+    let _lock = match protocols::single_instance(&format!("widget-{}", mode.name())) {
         Ok(Some(l)) => Some(l),
         Ok(None) => {
             eprintln!("sysinfo: déjà lancé, je quitte");
@@ -108,7 +147,7 @@ fn main() {
         }
     };
     loop {
-        if let Err(e) = session() {
+        if let Err(e) = session(mode) {
             eprintln!("sysinfo: {e}");
         }
         std::thread::sleep(Duration::from_secs(2));
@@ -132,6 +171,14 @@ mod tests {
         // total +300, inactif +100 → 66 %
         assert_eq!(cpu_percent(a, b), 66);
         assert_eq!(cpu_percent(a, a), 0);
+    }
+
+    #[test]
+    fn modes_show_only_what_they_name() {
+        assert_eq!(Mode::from_arg(Some("cpu")).text(12, 41), "CPU 12%");
+        assert_eq!(Mode::from_arg(Some("ram")).text(12, 41), "RAM 41%");
+        assert_eq!(Mode::from_arg(None).text(12, 41), "CPU 12% · RAM 41%");
+        assert!(!Mode::Cpu.urgent(10, 95) && Mode::Ram.urgent(10, 95));
     }
 
     #[test]

@@ -441,7 +441,7 @@ pub fn save(name: &str, theme: &ThemeCfg) -> Result<(), String> {
 pub fn glyph(widget: &str) -> &'static str {
     match widget {
         "clock" => "◷",
-        "sysinfo" => "▤",
+        "sysinfo" | "cpu" | "ram" => "▤",
         "battery" => "▮",
         "volume" => "◖",
         _ => "●",

@@ -299,7 +299,7 @@ impl Engine {
         // Le fond d'écran est lu depuis une copie dans le dossier de données, pas depuis l'original.
         let prepared;
         let text = if c == Comp::Wallpaper {
-            prepared = crate::wallpaper_store::prepare(text, &self.load().wallpaper)?;
+            prepared = protocols::wallpaper_store::prepare(text, &self.load().wallpaper)?;
             prepared.as_str()
         } else {
             text

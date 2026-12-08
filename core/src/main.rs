@@ -21,7 +21,6 @@ mod session;
 mod store;
 mod supervisor;
 mod system;
-mod wallpaper_store;
 
 use engine::Engine;
 use protocols::{Request, Response, WallpaperCmd};
@@ -58,6 +57,12 @@ composants : core wallpaper theme hyprland bar";
 
 /// Commande de lancement d'un widget (binaire `hyprsimple-widget-<nom>` à côté du cœur).
 pub fn widget_command(name: &str) -> Command {
+    // `cpu` et `ram` sont deux affichages du même binaire que `sysinfo`.
+    if matches!(name, "cpu" | "ram") {
+        let mut c = Command::new(sibling("hyprsimple-widget-sysinfo"));
+        c.arg(name);
+        return c;
+    }
     Command::new(sibling(&format!("hyprsimple-widget-{name}")))
 }
 

@@ -8,7 +8,7 @@ processus indépendants (services systemd utilisateur).
 core/        gestionnaire central : config, sauvegarde, rollback, génération Lua/Ironbar/Hyprlock, widgets
 wallpaper/   fond d'écran : layer-shell + EGL/GLES (image, WebP animé, shader GLSL, vidéo GStreamer)
 settings/    interface de personnalisation Slint (ne tourne que lorsqu'elle est ouverte)
-widgets/     widgets (un binaire par widget) ; clock (heure), sysinfo (CPU/RAM), battery (batterie), volume (audio)
+widgets/     widgets (un binaire par widget) ; clock (heure), sysinfo (CPU et RAM, ou `cpu` / `ram` séparés), battery (batterie), volume (audio)
 protocols/   API commune (JSON par ligne sur sockets Unix) + schéma de config TOML
 integrations/ notes sur Hyprland ; config/ exemples ; systemd/ unités ; tests/ bout en bout
 ```

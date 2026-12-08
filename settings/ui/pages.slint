@@ -361,6 +361,7 @@ export component ThemePage inherits HorizontalLayout {
                 text <=> Backend.form.th-description;
                 edited(t) => { Backend.edit("theme.description", t); }
             }
+            Hint { text: "Le mode clair ou sombre des autres applications (GTK, Qt, Discord…) se règle dans la page Hyprland, carte « Thème des applications » : auto suit la couleur de fond de ce thème."; }
         }
         Card {
             title: "Couleurs";

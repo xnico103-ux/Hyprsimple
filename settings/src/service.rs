@@ -60,6 +60,15 @@ impl Env {
             Err(ClientError::Failed(e)) => Err(format!("gestionnaire: {e}")),
             Err(ClientError::Unreachable(_)) => {
                 let dir = store::dir_for(&self.root, comp, profile);
+                // Même copie du fond que le cœur : sans lui, le fichier d'origine serait lu.
+                let prepared;
+                let toml = if comp == Comp::Wallpaper {
+                    let prev = <protocols::config::WallpaperCfg as protocols::config::Component>::load_from(&dir).unwrap_or_default();
+                    prepared = protocols::wallpaper_store::prepare(toml, &prev)?;
+                    prepared.as_str()
+                } else {
+                    toml
+                };
                 store::write_component(&dir, comp, toml, self.keep_backups)?;
                 Ok(Via::Disk)
             }

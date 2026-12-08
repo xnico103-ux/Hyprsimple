@@ -10,6 +10,7 @@ pub mod config;
 pub mod palette;
 pub mod proc;
 pub mod themes;
+pub mod wallpaper_store;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;

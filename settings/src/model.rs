@@ -234,7 +234,7 @@ pub struct Draft {
 
 /// Modules proposables dans la barre : (identifiant, titre, description).
 /// `widget:*` sont des widgets Hyprsimple (démarrés dès qu'ils sont dans la barre).
-pub const CATALOG: [(&str, &str, &str); 8] = [
+pub const CATALOG: [(&str, &str, &str); 10] = [
     (
         "workspaces",
         "Espaces de travail",
@@ -245,6 +245,16 @@ pub const CATALOG: [(&str, &str, &str); 8] = [
         "widget:sysinfo",
         "Charge système",
         "Processeur et mémoire, toutes les 5 s",
+    ),
+    (
+        "widget:cpu",
+        "Processeur (CPU)",
+        "Charge du processeur seule, toutes les 5 s",
+    ),
+    (
+        "widget:ram",
+        "Mémoire (RAM)",
+        "Mémoire utilisée seule, toutes les 5 s",
     ),
     ("widget:battery", "Batterie", "Niveau et état de charge"),
     (
