@@ -14,6 +14,14 @@ pub struct Row {
     pub active: bool,
 }
 
+/// Nom du réseau Wi-Fi auquel on est connecté, d'après `nmcli -t -f ACTIVE,SSID device wifi`.
+pub fn active_ssid(text: &str) -> Option<String> {
+    text.lines().find_map(|l| {
+        let f = split_terse(l);
+        (f.len() >= 2 && f[0] == "yes" && !f[1].is_empty()).then(|| f[1].clone())
+    })
+}
+
 /// Découpe une ligne de `nmcli -t` : séparateur `:`, avec `\:` et `\\` échappés.
 pub fn split_terse(line: &str) -> Vec<String> {
     let mut fields = vec![String::new()];
@@ -516,6 +524,12 @@ mod tests {
             split_terse(r"*:Box\:5G:80:WPA2"),
             ["*", "Box:5G", "80", "WPA2"]
         );
+    }
+
+    #[test]
+    fn active_ssid_is_found() {
+        assert_eq!(active_ssid("no:Autre\nyes:Maison\\:5G\n").as_deref(), Some("Maison:5G"));
+        assert_eq!(active_ssid("no:Autre\n"), None);
     }
 
     #[test]

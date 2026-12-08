@@ -140,6 +140,8 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
     let _ = writeln!(w, "    layout = {},", q(&h.layout));
     // Redimensionner une fenêtre flottante en saisissant son bord.
     let _ = writeln!(w, "    resize_on_border = true,");
+    // Zone de saisie des bords élargie (15 px par défaut) : plus facile à attraper à la souris.
+    let _ = writeln!(w, "    extend_border_grab_area = 20,");
     let _ = writeln!(w, "  }},");
     let _ = writeln!(
         w,
@@ -215,6 +217,16 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
         w,
         "hl.bind(\"SUPER + mouse:273\", hl.dsp.window.resize(), {{ mouse = true }})"
     );
+
+    // Mode redimensionnement au clavier : Super + R, puis les flèches (ou h/j/k/l), Échap pour sortir.
+    let _ = writeln!(w, "hl.bind(\"SUPER + R\", hl.dsp.submap(\"resize\"))");
+    let _ = writeln!(w, "hl.define_submap(\"resize\", function()");
+    for (k, x, y) in [("right", 20, 0), ("left", -20, 0), ("up", 0, -20), ("down", 0, 20), ("l", 20, 0), ("h", -20, 0), ("k", 0, -20), ("j", 0, 20)] {
+        let _ = writeln!(w, "  hl.bind(\"{k}\", hl.dsp.window.resize({{ x = {x}, y = {y}, relative = true }}), {{ repeating = true }})");
+    }
+    let _ = writeln!(w, "  hl.bind(\"Escape\", hl.dsp.submap(\"reset\"))");
+    let _ = writeln!(w, "  hl.bind(\"Return\", hl.dsp.submap(\"reset\"))");
+    let _ = writeln!(w, "end)\n");
 
     // Les sélecteurs de fichiers (zenity, kdialog) s'ouvrent sans fenêtre parente : flottants.
     let _ = writeln!(

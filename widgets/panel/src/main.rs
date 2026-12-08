@@ -84,8 +84,17 @@ fn read_tiles() -> Vec<Tile> {
             && out("bluetoothctl", &["show"])
                 .is_none_or(|o| devices::parse_bt_powered(&o).unwrap_or(false))
     });
+    let mut wifi_tile = tile("wifi", "Wi-Fi", wifi, "Activé", "Désactivé");
+    // Allumé et déjà connecté : on montre le nom du réseau à la place de « Activé ».
+    if let Some(t) = wifi_tile.as_mut().filter(|t| t.on) {
+        if let Some(ssid) = out("nmcli", &["-t", "-f", "ACTIVE,SSID", "device", "wifi"])
+            .and_then(|o| devices::active_ssid(&o))
+        {
+            t.sub = ssid.into();
+        }
+    }
     [
-        tile("wifi", "Wi-Fi", wifi, "Activé", "Désactivé"),
+        wifi_tile,
         tile("bluetooth", "Bluetooth", bluetooth, "Activé", "Désactivé"),
         tile(
             "airplane",

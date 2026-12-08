@@ -607,6 +607,10 @@ impl Default for HyprlandCfg {
             b("SUPER", "A", BindAction::Exec, "hyprsimple-panel"),
             b("SUPER", "L", BindAction::Exec, "hyprsimple-panel lock"),
             b("SUPER SHIFT", "E", BindAction::Exit, ""),
+            // Captures d'écran : zone, écran entier, fenêtre active (voir `hyprsimple-shot`).
+            b("", "Print", BindAction::Exec, "hyprsimple-shot region"),
+            b("SHIFT", "Print", BindAction::Exec, "hyprsimple-shot screen"),
+            b("SUPER", "Print", BindAction::Exec, "hyprsimple-shot window"),
         ];
         for i in 1..=9 {
             let k = i.to_string();

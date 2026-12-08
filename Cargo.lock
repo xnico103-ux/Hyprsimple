@@ -1701,6 +1701,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "hyprsimple-shot"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "libc",
+ "memmap2",
+ "serde_json",
+ "smithay-client-toolkit 0.21.1",
+ "wayland-client",
+ "wayland-protocols-wlr",
+]
+
+[[package]]
 name = "hyprsimple-wallpaper"
 version = "0.1.0"
 dependencies = [
