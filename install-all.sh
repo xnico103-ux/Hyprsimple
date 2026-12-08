@@ -18,6 +18,9 @@
 # Rien n'est supprimé ; ta config Hyprland existante n'est jamais écrasée.
 set -euo pipefail
 
+# Compilation sur tous les cœurs (valeur modifiable : CARGO_BUILD_JOBS=4 ./install-all.sh).
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$(nproc 2>/dev/null || echo 2)}"
+
 REPO="${HYPRSIMPLE_REPO:-xnico103-ux/Hyprsimple}"
 BRANCH="${HYPRSIMPLE_BRANCH:-main}"
 SRC="${HYPRSIMPLE_SRC:-$HOME/.local/src/hyprsimple}"

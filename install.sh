@@ -3,6 +3,8 @@
 #   ./install.sh --from-source   compile ici (Rust requis) et installe dans ~/.local
 #   ./install.sh                 télécharge la dernière version publiée (vérifie le SHA-256)
 set -eu
+# Compilation sur tous les cœurs (modifiable : CARGO_BUILD_JOBS=4).
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$(nproc 2>/dev/null || echo 2)}"
 BIN="$HOME/.local/bin"
 CFG="${XDG_CONFIG_HOME:-$HOME/.config}"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
