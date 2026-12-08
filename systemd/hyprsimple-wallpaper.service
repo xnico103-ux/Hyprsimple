@@ -16,6 +16,8 @@ Environment=MALLOC_ARENA_MAX=2
 # Les gros blocs (image décodée, tampons) sont rendus au système dès leur libération.
 Environment=MALLOC_MMAP_THRESHOLD_=65536
 Environment=MALLOC_TRIM_THRESHOLD_=131072
+# Priorité un peu plus basse : un fond animé ne doit jamais prendre le CPU d'un jeu ou d'une application.
+Nice=10
 ExecStart=%h/.local/bin/hyprsimple-wallpaper
 Restart=on-failure
 RestartSec=2
