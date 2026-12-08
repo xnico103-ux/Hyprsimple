@@ -44,6 +44,8 @@ reconstruction de l'initramfs). Le clavier est en AZERTY (`fr`) par défaut ; ch
 
 **Lanceur** : `fuzzel` suit le thème (couleurs, police, arrondi, bordure : `generated/fuzzel.ini`). La liste est construite par `hyprsimple-core launcher` : uniquement les applications ayant un fichier `.desktop` (XDG, KDE, Flatpak, Snap), sans doublon, sans les exécutables du PATH ni les processus. `~/.local/bin` est ajouté au PATH de la session Hyprland.
 
+**Hyprset** (ex-« Réglages ») : la commande est `hyprset` ; `install.sh` supprime l'ancien `hyprsimple-settings`. **Bureaux virtuels** : page « Hyprland », carte « Bureaux virtuels » (nombre de bureaux toujours présents, noms `1=Web, 2=Code`). **Widgets** : seuls ceux placés dans la barre sont lancés (`widget:cpu`, `widget:ram`, `widget:clock`…) ; l'ancien réglage `widgets` de `core.toml` est ignoré. **Transparence** : l'opacité du thème s'applique à toutes les fenêtres, y compris la fenêtre active ; le flou ne se voit que si l'opacité est inférieure à 100 %.
+
 **Thème des applications** : page « Hyprland » des réglages, carte « Thème des applications » : `auto` (suit la couleur de fond du thème), `dark` ou `light` (`app_scheme` dans `hyprland.toml`). Annoncé via gsettings/portail aux applications GTK, libadwaita, Electron (Discord…), Flutter et Qt ; remis comme avant en fin de session.
 
 **Fond d'écran** : le fichier choisi (image, vidéo, shader) est copié dans `~/.local/share/hyprsimple/wallpapers/` et lu depuis cette copie : l'original peut être déplacé ou supprimé. Seuls le fond actuel et le précédent (retour en arrière) sont gardés, les autres copies sont supprimées.
@@ -70,7 +72,7 @@ Puis suivre les deux étapes affichées (ligne `require` dans `hyprland.lua`, ac
 
 ## Utilisation
 
-    hyprsimple-settings                       # interface graphique
+    hyprset                                   # interface graphique
     hyprsimple-core status                    # état
     hyprsimple-core apply theme theme.toml    # valide → sauvegarde → applique → rollback si échec
     hyprsimple-core rollback theme

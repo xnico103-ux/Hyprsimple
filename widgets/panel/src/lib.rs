@@ -99,7 +99,7 @@ pub fn set_brightness(percent: u32) -> bool {
 
 /// Raccourcis vers les autres applications Hyprsimple : (identifiant, titre, programme).
 pub const LAUNCH: [(&str, &str, &str); 2] = [
-    ("settings", "Réglages", "hyprsimple-settings"),
+    ("settings", "Hyprset", "hyprset"),
     ("monitor", "Moniteur", "hyprsimple-monitor"),
 ];
 

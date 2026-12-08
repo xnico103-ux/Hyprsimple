@@ -106,6 +106,8 @@ fn form_from(d: &Draft) -> Form {
         hy_shortcuts: window_shortcuts(d).into(),
         hy_cursor_size: g("hyprland.cursor_size"),
         hy_scheme: g("hyprland.app_scheme"),
+        hy_ws_count: g("hyprland.workspace_count"),
+        hy_ws_names: g("hyprland.workspace_names"),
         co_backups: g("core.backups_kept"),
         co_widgets: g("core.widgets"),
         co_lock: g("core.lock_after"),

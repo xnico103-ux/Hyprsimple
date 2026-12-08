@@ -724,6 +724,25 @@ export component HyprlandPage inherits VerticalLayout {
         Hint { text: "Appliqué tout de suite à Hyprland, à Xwayland et aux applications GTK ; les programmes déjà ouverts peuvent garder l'ancien curseur jusqu'à leur redémarrage. Thèmes lus dans ~/.local/share/icons, ~/.icons et /usr/share/icons."; }
     }
     Card {
+        title: "Bureaux virtuels";
+        HorizontalLayout {
+            spacing: 12px;
+            Field {
+                label: "Bureaux toujours présents (0 à 20)";
+                hint: "0 : créés à l'usage.";
+                text <=> Backend.form.hy-ws-count;
+                edited(t) => { Backend.edit("hyprland.workspace_count", t); }
+            }
+            Field {
+                label: "Noms";
+                hint: "numéro=nom, séparés par des virgules.";
+                text <=> Backend.form.hy-ws-names;
+                edited(t) => { Backend.edit("hyprland.workspace_names", t); }
+            }
+        }
+        Hint { text: "Exemple : 1=Web, 2=Code, 3=Jeux. Super + 1…9 change de bureau, Super + Maj + 1…9 y envoie la fenêtre (modifiable dans Raccourcis). Les noms apparaissent dans les espaces de travail de la barre."; }
+    }
+    Card {
         title: "Thème des applications";
         Choice {
             label: "Clair ou sombre";
@@ -824,12 +843,7 @@ export component ProfilesPage inherits VerticalLayout {
             text <=> Backend.form.co-backups;
             edited(t) => { Backend.edit("core.backups_kept", t); }
         }
-        Field {
-            label: "Widgets lancés au démarrage";
-            hint: "Noms séparés par des virgules.";
-            text <=> Backend.form.co-widgets;
-            edited(t) => { Backend.edit("core.widgets", t); }
-        }
+        Hint { text: "Les widgets (horloge, CPU, batterie…) ne tournent que s'ils sont placés dans la barre (page Barre) ; retirés de la barre, ils s'arrêtent."; }
     }
 }
 

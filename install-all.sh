@@ -283,4 +283,4 @@ else
     echo "   \$ systemctl --user daemon-reload  (le target est lancé par hyprland.lua)"
 fi
 
-say "Terminé. Ferme ta session, relance-la sous Hyprland, puis ouvre : hyprsimple-settings"
+say "Terminé. Ferme ta session, relance-la sous Hyprland, puis ouvre : hyprset"

@@ -376,6 +376,8 @@ impl Draft {
         put("hyprland.cursor_theme", h.cursor_theme.clone());
         put("hyprland.cursor_size", s(h.cursor_size));
         put("hyprland.app_scheme", h.app_scheme.clone());
+        put("hyprland.workspace_count", s(h.workspace_count));
+        put("hyprland.workspace_names", h.workspace_names.clone());
         put("core.backups_kept", s(c.backups_kept));
         put("core.widgets", c.widgets.join(", "));
         put("core.lock_after", s(c.lock_after));
@@ -585,6 +587,8 @@ impl Draft {
             cursor_theme: self.get("hyprland.cursor_theme").trim().to_string(),
             cursor_size: self.num("hyprland.cursor_size")?,
             app_scheme: self.get("hyprland.app_scheme").trim().to_string(),
+            workspace_count: self.num("hyprland.workspace_count")?,
+            workspace_names: self.get("hyprland.workspace_names").trim().to_string(),
             window_mode: protocols::config::WindowMode::from_name(self.get("hyprland.window_mode"))
                 .ok_or("window_mode: tiling ou floating")?,
         };

@@ -19,7 +19,7 @@ jobs:
       - name: Archive
         run: |
           d=$(mktemp -d)
-          cp target/release/hyprsimple-* "$d"/ 2>/dev/null || true
+          cp target/release/hyprsimple-* target/release/hyprset "$d"/ 2>/dev/null || true
           rm -f "$d"/*.d
           cp -r systemd integrations themes "$d"/
           tar -czf hyprsimple-x86_64.tar.gz -C "$d" .

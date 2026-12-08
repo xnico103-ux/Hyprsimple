@@ -79,7 +79,7 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
         ))
     );
     // Une session lancée depuis un gestionnaire de connexion n'a souvent pas ~/.local/bin dans son PATH :
-    // sans cela ni le lanceur ni les raccourcis ne trouvent hyprsimple-settings, hyprsimple-monitor…
+    // sans cela ni le lanceur ni les raccourcis ne trouvent hyprset, hyprsimple-monitor…
     // (gardé par un test pour ne pas empiler le dossier à chaque rechargement).
     let _ = writeln!(
         w,
@@ -138,11 +138,28 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
     );
     let _ = writeln!(w, "  decoration = {{");
     let _ = writeln!(w, "    rounding = {},", theme.rounding);
-    let _ = writeln!(w, "    active_opacity = 1.0,");
+    let _ = writeln!(w, "    active_opacity = {:.2},", theme.opacity);
     let _ = writeln!(w, "    inactive_opacity = {:.2},", theme.opacity);
     let _ = writeln!(w, "    blur = {{ enabled = {} }},", theme.blur);
     let _ = writeln!(w, "  }},");
     let _ = writeln!(w, "}})\n");
+
+    // Bureaux virtuels : persistants (toujours présents) et/ou nommés.
+    {
+        let names = protocols::config::workspace_names(&h.workspace_names).unwrap_or_default();
+        let mut ids: Vec<u32> = (1..=h.workspace_count).collect();
+        ids.extend(names.iter().map(|(i, _)| *i).filter(|i| *i > h.workspace_count));
+        for id in ids {
+            let mut rule = format!("workspace = {}", q(&id.to_string()));
+            if id <= h.workspace_count {
+                rule.push_str(", persistent = true");
+            }
+            if let Some((_, n)) = names.iter().find(|(i, _)| *i == id) {
+                rule.push_str(&format!(", default_name = {}", q(n)));
+            }
+            let _ = writeln!(w, "hl.workspace_rule({{ {rule} }})");
+        }
+    }
 
     if h.animations.enabled {
         let _ = writeln!(
@@ -325,7 +342,22 @@ mod tests {
         );
         assert!(s.contains("hl.dsp.exit()"));
         assert!(s.contains("hyprland.start"));
-        assert!(s.contains("inactive_opacity = 0.95"));
+        assert!(s.contains("inactive_opacity = 0.95") && s.contains("\n    active_opacity = 0.95"));
+    }
+
+    #[test]
+    fn workspaces_are_persistent_and_named() {
+        let h = HyprlandCfg {
+            workspace_count: 2,
+            workspace_names: "1=Web, 5=Jeux".into(),
+            ..Default::default()
+        };
+        let s = generate(&ThemeCfg::default(), &h, &BarCfg::default());
+        assert!(s.contains("hl.workspace_rule({ workspace = \"1\", persistent = true, default_name = \"Web\" })"));
+        assert!(s.contains("hl.workspace_rule({ workspace = \"2\", persistent = true })"));
+        assert!(s.contains("hl.workspace_rule({ workspace = \"5\", default_name = \"Jeux\" })"));
+        let d = generate(&ThemeCfg::default(), &HyprlandCfg::default(), &BarCfg::default());
+        assert!(!d.contains("workspace_rule"));
     }
 
     #[test]

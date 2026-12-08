@@ -77,7 +77,7 @@ pub struct CoreCfg {
     pub profile: String,
     /// Nombre de sauvegardes conservées par fichier.
     pub backups_kept: usize,
-    /// Widgets lancés automatiquement (nom du binaire sans préfixe `hyprsimple-widget-`).
+    /// Ancien réglage, ignoré : seuls les widgets placés dans la barre sont lancés.
     pub widgets: Vec<String>,
     /// Veille : minutes d'inactivité avant le verrouillage (0 = jamais).
     pub lock_after: u32,
@@ -578,6 +578,10 @@ pub struct HyprlandCfg {
     /// Thème clair/sombre annoncé aux applications : `auto` (suit la couleur de fond du thème),
     /// `dark` ou `light`.
     pub app_scheme: String,
+    /// Bureaux virtuels toujours présents (1 à N) ; 0 = dynamiques, créés à l'usage (Hyprland).
+    pub workspace_count: u32,
+    /// Noms des bureaux : `1=Web, 2=Code`. Un bureau sans nom garde son numéro.
+    pub workspace_names: String,
 }
 impl Default for HyprlandCfg {
     fn default() -> Self {
@@ -623,9 +627,39 @@ impl Default for HyprlandCfg {
             cursor_theme: String::new(),
             cursor_size: 24,
             app_scheme: "auto".into(),
+            workspace_count: 0,
+            workspace_names: String::new(),
         }
     }
 }
+/// Lit `1=Web, 2=Code` en (numéro, nom) ; une erreur dit quel élément est faux.
+pub fn workspace_names(text: &str) -> Result<Vec<(u32, String)>, String> {
+    let mut out: Vec<(u32, String)> = Vec::new();
+    for part in text.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let (n, name) = part
+            .split_once('=')
+            .ok_or_else(|| format!("bureau « {part} » : écrire numéro=nom (1=Web)"))?;
+        let id: u32 = n
+            .trim()
+            .parse()
+            .ok()
+            .filter(|i| (1..=99).contains(i))
+            .ok_or_else(|| format!("bureau « {part} » : numéro de 1 à 99"))?;
+        let name = name.trim();
+        if name.is_empty()
+            || name.chars().count() > 24
+            || name.contains(['"', '\\', '\n', '\r', '\0', ',', '='])
+        {
+            return Err(format!("bureau « {part} » : nom de 1 à 24 caractères, sans guillemets"));
+        }
+        if out.iter().any(|(i, _)| *i == id) {
+            return Err(format!("bureau {id} nommé deux fois"));
+        }
+        out.push((id, name.to_string()));
+    }
+    Ok(out)
+}
+
 impl Component for HyprlandCfg {
     const FILE: &'static str = "hyprland";
     fn validate(&self) -> Result<(), String> {
@@ -662,6 +696,10 @@ impl Component for HyprlandCfg {
         {
             return Err("cursor_theme : lettres, chiffres, _ - . uniquement".into());
         }
+        if self.workspace_count > 20 {
+            return Err("workspace_count doit être entre 0 et 20".into());
+        }
+        workspace_names(&self.workspace_names)?;
         if !matches!(self.app_scheme.as_str(), "auto" | "dark" | "light") {
             return Err("app_scheme : auto, dark ou light".into());
         }
@@ -744,6 +782,20 @@ impl Component for BarCfg {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn workspace_names_parse_and_reject() {
+        assert_eq!(
+            workspace_names("1=Web, 3 = Code").unwrap(),
+            vec![(1, "Web".to_string()), (3, "Code".to_string())]
+        );
+        assert!(workspace_names("").unwrap().is_empty());
+        for bad in ["Web", "0=a", "100=a", "1=", "1=a,1=b", "1=a\"b"] {
+            assert!(workspace_names(bad).is_err(), "{bad}");
+        }
+        assert!(HyprlandCfg::parse("workspace_count = 21").is_err());
+        assert!(HyprlandCfg::parse("workspace_names = \"x\"").is_err());
+    }
+
     #[test]
     fn window_mode_defaults_to_tiling_and_roundtrips() {
         let h = HyprlandCfg::parse("").unwrap();

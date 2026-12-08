@@ -22,10 +22,11 @@ pub struct Loaded {
 }
 
 impl Loaded {
-    /// Widgets à faire tourner : ceux de `core.toml` et ceux que la barre affiche (`widget:<nom>`).
-    /// Ajouter un widget à la barre suffit donc à le démarrer, et le retirer l'arrête.
+    /// Widgets à faire tourner : uniquement ceux que la barre affiche (`widget:<nom>`).
+    /// Ajouter un widget à la barre suffit à le démarrer, et le retirer l'arrête ; `widgets` de
+    /// `core.toml` (ancien réglage) n'est plus lu, pour ne rien lancer d'inutilisé.
     pub fn wanted_widgets(&self) -> Vec<String> {
-        let mut v = self.core.widgets.clone();
+        let mut v: Vec<String> = Vec::new();
         for m in self
             .bar
             .left
@@ -421,7 +422,8 @@ mod tests {
         l.core.widgets = vec!["clock".into()];
         l.bar.left = vec!["workspaces".into(), "widget:battery".into(), "panel".into()];
         l.bar.right = vec!["widget:clock".into()];
-        assert_eq!(l.wanted_widgets(), ["clock", "battery"]);
+        // `core.widgets` (ancien réglage) est ignoré : rien ne tourne hors de la barre.
+        assert_eq!(l.wanted_widgets(), ["battery", "clock"]);
     }
 
     use super::*;

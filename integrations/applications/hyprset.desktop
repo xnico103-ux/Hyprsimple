@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Hyprset
+Comment=Réglages Hyprsimple : thèmes, barre, bureaux virtuels, raccourcis, fond d'écran
+Exec=hyprset
+Icon=preferences-desktop
+Categories=Settings;DesktopSettings;
+Terminal=false
