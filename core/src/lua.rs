@@ -145,7 +145,7 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
     let (act, inact) = if op >= 0.95 { (1.0, 1.0) } else { (op.max(0.85), op) };
     let _ = writeln!(w, "    active_opacity = {act:.2},");
     let _ = writeln!(w, "    inactive_opacity = {inact:.2},");
-    // xray : le flou ne traite que le fond d'écran (bien moins coûteux pour le GPU).
+    // xray : les fenêtres flottantes ignorent les tuilées dans leur flou (moins de travail pour le GPU).
     let _ = writeln!(w, "    blur = {{ enabled = {}, xray = true }},", theme.blur);
     let _ = writeln!(w, "  }},");
     let _ = writeln!(w, "}})\n");
