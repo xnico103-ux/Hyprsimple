@@ -24,7 +24,9 @@ fn list(key: &str, items: &[String]) -> String {
     format!("{key} = [\n{}\n]\n", body.join("\n"))
 }
 
-pub fn config(bar: &BarCfg, t: &ThemeCfg) -> String {
+/// `workspaces` : nombre de bureaux fixes (0 = dynamiques). Fixes, ils restent tous affichés,
+/// vides ou non, dans un ordre stable (sinon la rangée change de taille à chaque fenêtre).
+pub fn config(bar: &BarCfg, t: &ThemeCfg, workspaces: u32) -> String {
     let mut o = String::new();
     let pos = match bar.position {
         BarPosition::Top => "top",
@@ -67,6 +69,16 @@ pub fn config(bar: &BarCfg, t: &ThemeCfg) -> String {
     o.push_str(&list("center", &keep(&bar.center)));
     o.push('\n');
     o.push_str(&list("end", &keep(&bar.right)));
+    if workspaces > 0 {
+        let fav: Vec<String> = (1..=workspaces).map(|i| format!("\"{i}\"")).collect();
+        o = o.replace(
+            "{ type = \"workspaces\" }",
+            &format!(
+                "{{ type = \"workspaces\", favorites = [{}] }}",
+                fav.join(", ")
+            ),
+        );
+    }
     o
 }
 
@@ -76,7 +88,10 @@ fn rgb(c: &str) -> (u8, u8, u8) {
     (p(0), p(2), p(4))
 }
 
-pub fn css(t: &ThemeCfg) -> String {
+/// `bar_height` : hauteur de la barre, pour que les cases des bureaux soient de vrais carrés.
+pub fn css(t: &ThemeCfg, bar_height: u32) -> String {
+    // Case de 24 px (bordure de 2 px comprise) centrée dans la barre : largeur = hauteur.
+    let ws_margin = bar_height.saturating_sub(24) / 2;
     let (r, g, b) = rgb(&t.background);
     let (sr, sg, sb) = rgb(&t.surface);
     let (fg, accent, muted, surface) = (
@@ -94,19 +109,22 @@ button {{ background-color: transparent; color: {fg}; min-height: 0; min-width: 
 #bar .label, #bar .clock {{ font-family: \"{mono}\"; font-size: 12px; letter-spacing: 0.3px; color: {fg}; }}\n\
 #bar .label.urgent {{ color: {danger}; }}\n\
 #bar .label.muted {{ color: {muted}; }}\n\
-.workspaces .item {{ color: {muted}; min-width: 24px; min-height: 24px; padding: 0; margin: 3px 2px; border-radius: {rad}px; }}\n\
-.workspaces .item.focused {{ color: {accent}; }}\n\
+.workspaces .item {{ color: {muted}; min-width: 20px; min-height: 20px; padding: 0; margin: {wsm}px 2px; border: 2px solid transparent; border-radius: {rad}px; }}\n\
+.workspaces .item label {{ padding: 0; margin: 0; }}\n\
+.workspaces .item.inactive {{ opacity: 0.55; }}\n\
+.workspaces .item.focused {{ color: {accent}; opacity: 1; }}\n\
 #hs-panel button {{ background: transparent; color: {fg}; padding: 0 10px; margin: 0 3px; min-height: 0; }}\n",
         font = t.font,
         mono = t.font_mono,
         op = t.opacity,
         danger = &t.danger[..7],
+        wsm = ws_margin,
     );
     // Forme des widgets et de l'espace de travail actif.
     o.push_str(&match t.widget_style {
         // Style par défaut : le même trait d'accent que les fenêtres, sous l'espace actif.
         WidgetStyle::Plain => format!(
-            ".workspaces .item.focused {{ border-bottom: 2px solid {accent}; }}\n"
+            ".workspaces .item.focused {{ border-bottom-color: {accent}; }}\n"
         ),
         WidgetStyle::Pill => format!(
             "#bar .label, #bar .clock {{ background-color: {surface}; border-radius: 999px; padding: 2px 12px; margin: 4px 3px; }}\n\
@@ -117,11 +135,11 @@ button {{ background-color: transparent; color: {fg}; min-height: 0; min-width: 
         WidgetStyle::Outline => format!(
             "#bar .label, #bar .clock {{ border: 1px solid {muted}; border-radius: {rad}px; padding: 1px 10px; margin: 4px 3px; }}\n\
 #hs-panel button {{ border: 1px solid {accent}; color: {accent}; border-radius: {rad}px; margin: 4px 3px; }}\n\
-.workspaces .item.focused {{ border: 1px solid {accent}; }}\n"
+.workspaces .item.focused {{ border-color: {accent}; }}\n"
         ),
         WidgetStyle::Underline => format!(
             "#bar .label, #bar .clock {{ border-bottom: 2px solid {muted}; padding: 0 8px; margin: 0 3px; }}\n\
-.workspaces .item.focused {{ border-bottom: 2px solid {accent}; }}\n"
+.workspaces .item.focused {{ border-bottom-color: {accent}; }}\n"
         ),
     });
     o.push_str("#bar .clock .label { background: none; border: none; padding: 0; margin: 0; }\n");
@@ -146,7 +164,7 @@ mod tests {
     fn config_contains_modules_and_is_valid_toml() {
         let mut b = BarCfg::default();
         b.right.push("widget:clock".into());
-        let s = config(&b, &ThemeCfg::default());
+        let s = config(&b, &ThemeCfg::default(), 0);
         assert!(s.contains("position = \"top\""));
         assert!(s.contains("{ type = \"workspaces\" }"));
         assert!(s.contains("{{watch:hyprsimple-core watch clock}}"));
@@ -159,11 +177,11 @@ mod tests {
     fn only_one_clock_is_shown() {
         let mut b = BarCfg::default(); // horloge native au centre
         b.right.push("widget:clock".into());
-        let s = config(&b, &ThemeCfg::default());
+        let s = config(&b, &ThemeCfg::default(), 0);
         assert!(!s.contains("type = \"clock\""), "{s}");
         assert!(s.contains("watch:hyprsimple-core watch clock"));
         // Sans le widget, l'horloge native reste.
-        let s = config(&BarCfg::default(), &ThemeCfg::default());
+        let s = config(&BarCfg::default(), &ThemeCfg::default(), 0);
         assert!(s.contains("type = \"clock\""));
     }
 
@@ -173,31 +191,57 @@ mod tests {
             bar_margin: 10,
             ..Default::default()
         };
-        let s = config(&BarCfg::default(), &t);
+        let s = config(&BarCfg::default(), &t, 0);
         let v: toml::Value = toml::from_str(&s).expect("TOML valide");
         assert_eq!(v["margin"]["top"].as_integer(), Some(10));
         assert_eq!(v["margin"]["left"].as_integer(), Some(10));
-        assert!(
-            toml::from_str::<toml::Value>(&config(&BarCfg::default(), &ThemeCfg::default()))
-                .unwrap()
-                .get("margin")
-                .is_none()
-        );
+        assert!(toml::from_str::<toml::Value>(&config(
+            &BarCfg::default(),
+            &ThemeCfg::default(),
+            0
+        ))
+        .unwrap()
+        .get("margin")
+        .is_none());
     }
 
     #[test]
     fn widget_styles_change_css() {
         use protocols::config::WidgetStyle::*;
         let css = |w| {
-            css(&ThemeCfg {
-                widget_style: w,
-                ..Default::default()
-            })
+            css(
+                &ThemeCfg {
+                    widget_style: w,
+                    ..Default::default()
+                },
+                32,
+            )
         };
         assert!(css(Pill).contains("border-radius: 999px"));
         assert!(css(Outline).contains("border: 1px solid"));
         assert!(css(Underline).contains("border-bottom: 2px solid"));
         assert!(!css(Plain).contains("999px"));
+        // Le bureau actif ne change que de couleur : la case garde sa taille.
+        for w in [Plain, Pill, Outline, Underline] {
+            let c = css(w);
+            assert!(
+                c.contains(".workspaces .item {") && c.contains("border: 2px solid transparent")
+            );
+            assert!(
+                !c.contains(".workspaces .item.focused { border-bottom: 2px"),
+                "{c}"
+            );
+        }
+    }
+
+    #[test]
+    fn fixed_workspaces_become_favorites() {
+        let s = config(&BarCfg::default(), &ThemeCfg::default(), 3);
+        assert!(
+            s.contains("{ type = \"workspaces\", favorites = [\"1\", \"2\", \"3\"] }"),
+            "{s}"
+        );
+        toml::from_str::<toml::Value>(&s).expect("TOML valide");
     }
 
     #[test]
@@ -205,18 +249,18 @@ mod tests {
         let mut t = ThemeCfg::default();
         t.widget_colors.insert("clock".into(), "#ff7a1a".into());
         t.extra_css = "#bar { letter-spacing: 1px; }".into();
-        let s = css(&t);
+        let s = css(&t, 32);
         let (a, b) = (
             s.find("#hs-clock { color: #ff7a1a; }"),
             s.find("#bar { letter-spacing: 1px; }"),
         );
         assert!(a.is_some() && b.is_some() && a < b);
-        assert!(!css(&ThemeCfg::default()).contains("extra_css"));
+        assert!(!css(&ThemeCfg::default(), 32).contains("extra_css"));
     }
 
     #[test]
     fn css_uses_theme() {
-        let s = css(&ThemeCfg::default());
+        let s = css(&ThemeCfg::default(), 32);
         assert!(s.contains("rgba(17, 17, 27, 0.95)"));
         assert!(s.contains("#89b4fa"));
         assert!(s.contains("border-radius: 10px"));

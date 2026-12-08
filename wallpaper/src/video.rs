@@ -31,6 +31,10 @@ struct Shared {
     eos: AtomicBool,
     /// Lecture par segment (boucle sans coupure) : sinon, repli sur EOS + retour avec vidage.
     segment: AtomicBool,
+    /// Instant de la dernière image reçue, pour repérer les à-coups du décodage (diagnostic).
+    last_sample: Mutex<Option<Instant>>,
+    /// Pause en cours : une attente longue entre deux images est alors normale.
+    paused: AtomicBool,
     /// Erreur GStreamer sur le bus (déclenche le repli logiciel en mode DMA-BUF).
     failed: AtomicBool,
 }
@@ -140,6 +144,16 @@ fn build_pipeline(
         gst_app::AppSinkCallbacks::builder()
             .new_sample(move |sink| {
                 if let Ok(sample) = sink.pull_sample() {
+                    // Plus de 150 ms entre deux images d'une vidéo en lecture = à-coup visible :
+                    // on l'écrit dans le journal (la boucle, le décodage ou la copie en sont la cause).
+                    let now = Instant::now();
+                    let prev = s2.last_sample.lock().unwrap().replace(now);
+                    if let Some(p) = prev {
+                        let gap = now.duration_since(p);
+                        if gap.as_millis() > 150 && !s2.paused.load(Ordering::Relaxed) {
+                            eprintln!("vidéo: à-coup, {} ms sans image décodée", gap.as_millis());
+                        }
+                    }
                     *s2.sample.lock().unwrap() = Some(sample);
                     s2.new_frame.store(true, Ordering::Release);
                     if let Some(w) = &w2 {
@@ -419,6 +433,10 @@ impl Content for VideoContent {
 
     fn set_paused(&mut self, paused: bool, _: Instant) {
         self.paused = paused;
+        self.shared.paused.store(paused, Ordering::Relaxed);
+        if !paused {
+            *self.shared.last_sample.lock().unwrap() = None;
+        }
         let _ = self.pipeline.set_state(if paused {
             gst::State::Paused
         } else {
