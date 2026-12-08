@@ -1,3 +1,7 @@
 [Unit]
 Description=Bureau Hyprsimple
 Wants=hyprsimple-core.service hyprsimple-wallpaper.service hyprsimple-ironbar.service hyprsimple-idle.service
+# Active graphical-session.target (sans UWSM personne ne le fait) : le portail de partage d'écran,
+# PipeWire et les applications qui en dépendent l'attendent. Il s'arrête seul avec ce target.
+Wants=graphical-session.target
+After=graphical-session.target
