@@ -1,0 +1,75 @@
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> primary: false;
+    callback clicked();
+    min-height: root.primary ? 72px : 52px;
+    border-radius: 10px;
+    background: root.primary
+        ? (ta.has-hover ? Palette.accent-background.brighter(0.1) : Palette.accent-background)
+        : (ta.has-hover ? Palette.alternate-background.brighter(0.15) : Palette.alternate-background);
+    animate background { duration: 120ms; }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.label;
+            horizontal-alignment: center;
+            font-size: root.primary ? 18px : 15px;
+            font-weight: 700;
+            color: root.primary ? Palette.accent-foreground : Palette.foreground;
+        }
+        Text {
+            text: root.hint;
+            horizontal-alignment: center;
+            font-size: 11px;
+            color: root.primary ? Palette.accent-foreground.with-alpha(0.8) : Palette.foreground.with-alpha(0.6);
+        }
+    }
+}
+
+export component CaptureWindow inherits Window {
+    title: "Capture d'écran";
+    preferred-width: 340px;
+    preferred-height: 250px;
+    min-width: 300px;
+    background: Palette.background;
+    callback capture(string);
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 10px;
+        Action {
+            primary: true;
+            label: "Plein écran";
+            hint: "L'écran actif en entier";
+            clicked => { root.capture("screen"); }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            Action {
+                label: "Zone";
+                hint: "Choisir à la souris";
+                clicked => { root.capture("region"); }
+            }
+            Action {
+                label: "Fenêtre";
+                hint: "La fenêtre active";
+                clicked => { root.capture("window"); }
+            }
+        }
+        Text {
+            text: "Enregistré dans Images/Captures et copié dans le presse-papiers.";
+            wrap: word-wrap;
+            font-size: 11px;
+            horizontal-alignment: center;
+            color: Palette.foreground.with-alpha(0.55);
+        }
+    }
+}

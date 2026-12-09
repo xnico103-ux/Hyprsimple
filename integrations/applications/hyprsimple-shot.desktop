@@ -1,16 +1,20 @@
 [Desktop Entry]
 Type=Application
-Name=Capture d'écran Hyprsimple
-Comment=Capturer une zone, l'écran ou la fenêtre active
-Exec=hyprsimple-shot region
+Name=Capture d'écran
+Comment=Capturer l'écran, une zone ou la fenêtre active
+Exec=hyprsimple-capture
 Icon=applets-screenshooter
 Categories=Utility;
 Terminal=false
-Actions=screen;window;
+Actions=screen;region;window;
 
 [Desktop Action screen]
-Name=Écran entier
+Name=Plein écran (immédiat)
 Exec=hyprsimple-shot screen
+
+[Desktop Action region]
+Name=Zone
+Exec=hyprsimple-shot region
 
 [Desktop Action window]
 Name=Fenêtre active

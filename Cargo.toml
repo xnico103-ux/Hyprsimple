@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["protocols", "core", "wallpaper", "settings", "widgets/clock", "widgets/sysinfo", "widgets/battery", "widgets/volume", "widgets/monitor", "widgets/panel", "shot"]
+members = ["protocols", "core", "wallpaper", "settings", "widgets/clock", "widgets/sysinfo", "widgets/battery", "widgets/volume", "widgets/monitor", "widgets/panel", "shot", "capture"]
 
 [workspace.package]
 version = "0.1.0"
