@@ -44,6 +44,7 @@ const USAGE: &str = "usage: hyprsimple-core [run]
        hyprsimple-core theme from-color #RRGGBB [dark|light]   palette dérivée d'une couleur
        hyprsimple-core wallpaper pause|resume|reload [écran]   (écran : pause/reprise d'un seul écran)
        hyprsimple-core windows tiling|floating|toggle   mosaïque ou fenêtres flottantes
+       hyprsimple-core kill-active              tue de force le processus de la fenêtre active (appli figée)
        hyprsimple-core dispatch close|fullscreen|exit   action de fenêtre ou de session
        hyprsimple-core launcher <terminal> <fuzzel.ini>   lanceur d'applications sans doublon (fuzzel)
        hyprsimple-core memory                   mémoire utilisée par chaque processus du bureau (Hyprsimple, barre…)
@@ -574,6 +575,26 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        ["kill-active"] => {
+            let r = hypr::socket_dir()
+                .ok_or("Hyprland ne tourne pas".to_string())
+                .and_then(|d| hypr::kill_active(&d));
+            match r {
+                Ok(n) => {
+                    let _ = std::process::Command::new("notify-send")
+                        .args(["Hyprsimple", &format!("{n} arrêté de force")])
+                        .status();
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("hyprsimple-core: {e}");
+                    let _ = std::process::Command::new("notify-send")
+                        .args(["Hyprsimple", &e])
+                        .status();
+                    ExitCode::FAILURE
+                }
+            }
+        }
         // Fin de session (appelé par le menu de session et à la sortie de Hyprland).
         ["session-end"] => {
             session::end();

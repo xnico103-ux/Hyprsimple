@@ -228,6 +228,31 @@ pub fn simple_dispatch(dir: &Path, action: &str) -> Result<(), String> {
     Err("Hyprland a refusé la commande".into())
 }
 
+/// Pid de la fenêtre active d'après la réponse JSON de `activewindow`.
+pub fn active_pid(json: &str) -> Option<i32> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let pid = v.get("pid")?.as_i64()?;
+    i32::try_from(pid).ok().filter(|p| *p > 1)
+}
+
+/// Tue (SIGKILL) le processus de la fenêtre active : pour un jeu ou une appli figée qui ne répond
+/// plus à la fermeture normale. Refuse Hyprland lui-même et ce processus. Renvoie le nom tué.
+pub fn kill_active(dir: &Path) -> Result<String, String> {
+    let json = request_at(dir, "j/activewindow").map_err(|e| e.to_string())?;
+    let pid = active_pid(&json).ok_or("aucune fenêtre active")?;
+    let comm = std::fs::read_to_string(format!("/proc/{pid}/comm"))
+        .map(|c| c.trim().to_string())
+        .unwrap_or_default();
+    if pid == std::process::id() as i32 || comm.to_lowercase().contains("hyprland") {
+        return Err("refus : ce processus fait tourner la session".into());
+    }
+    // SAFETY : appel système simple, sans pointeur.
+    if unsafe { libc::kill(pid, libc::SIGKILL) } != 0 {
+        return Err(format!("kill {pid} : {}", std::io::Error::last_os_error()));
+    }
+    Ok(if comm.is_empty() { pid.to_string() } else { comm })
+}
+
 fn valid_address(a: &str) -> bool {
     a.strip_prefix("0x")
         .is_some_and(|h| !h.is_empty() && h.len() <= 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -516,5 +541,16 @@ mod tests {
         events_with_tick(&dir, None, |e| got.push(e)).unwrap();
         t.join().unwrap();
         assert_eq!(got, vec![Event::Fullscreen(true), Event::Other]);
+    }
+}
+
+#[cfg(test)]
+mod kill_tests {
+    #[test]
+    fn active_pid_parses_and_rejects_bad_values() {
+        assert_eq!(super::active_pid(r#"{"pid": 4242, "class":"x"}"#), Some(4242));
+        assert_eq!(super::active_pid(r#"{"pid": 1}"#), None);
+        assert_eq!(super::active_pid("{}"), None);
+        assert_eq!(super::active_pid("pas du json"), None);
     }
 }

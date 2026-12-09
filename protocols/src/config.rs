@@ -610,6 +610,8 @@ impl Default for HyprlandCfg {
             b("SUPER", "A", BindAction::Exec, "hyprsimple-panel"),
             b("SUPER", "L", BindAction::Exec, "hyprsimple-panel lock"),
             b("SUPER SHIFT", "E", BindAction::Exit, ""),
+            // Appli figée (jeu qui ne répond plus) : tue le processus de la fenêtre active.
+            b("SUPER SHIFT", "Q", BindAction::Exec, "hyprsimple-core kill-active"),
             // Captures d'écran : zone, écran entier, fenêtre active (voir `hyprsimple-shot`).
             b("", "Print", BindAction::Exec, "hyprsimple-shot region"),
             b("SHIFT", "Print", BindAction::Exec, "hyprsimple-shot screen"),
@@ -672,6 +674,20 @@ impl Component for HyprlandCfg {
     /// Un fichier écrit avant `hyprsimple-shot` n'a pas les raccourcis de capture : on les ajoute
     /// (seulement si aucune touche Impr. écran n'est déjà utilisée).
     fn migrate(&mut self) {
+        // Raccourci « tuer la fenêtre figée » : ajouté seulement si la combinaison est libre.
+        let kill = "hyprsimple-core kill-active";
+        let taken = self
+            .binds
+            .iter()
+            .any(|b| b.arg == kill || (b.key.eq_ignore_ascii_case("Q") && b.mods == "SUPER SHIFT"));
+        if !taken {
+            self.binds.push(Bind {
+                mods: "SUPER SHIFT".into(),
+                key: "Q".into(),
+                action: BindAction::Exec,
+                arg: kill.into(),
+            });
+        }
         if self.binds.iter().any(|b| b.key == "Print") {
             return;
         }
