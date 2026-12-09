@@ -4,6 +4,8 @@
 //!   Le décodeur VA-API écrit dans un tampon GPU ; on l'importe tel quel en `EGLImage`
 //!   (`EGL_EXT_image_dma_buf_import`) attachée à une texture `GL_TEXTURE_EXTERNAL_OES`.
 //!   Aucune copie CPU, le pilote fait YUV→RGB.
+//! * **Conversion GPU** (intermédiaire) : `vapostproc ! RGBA ! appsink` ; le pilote décode et convertit,
+//!   seule la copie finale passe par le CPU. Utilisé quand le DMA-BUF ne se négocie pas.
 //! * **Logiciel** (repli) : `videoconvert ! RGBA ! appsink`, copie CPU puis `glTexSubImage2D`.
 //!
 //! Le repli est automatique : plugin `va`/`vapostproc` absent, `hw_decode = false`, extensions EGL
@@ -39,7 +41,26 @@ struct Shared {
     failed: AtomicBool,
 }
 
+/// Chemin de décodage actif, du plus au moins économe.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Path {
+    DmaBuf,
+    GpuConvert,
+    Software,
+}
+
+impl Path {
+    fn label(self) -> &'static str {
+        match self {
+            Path::DmaBuf => "DMA-BUF zéro-copie",
+            Path::GpuConvert => "conversion GPU (vapostproc)",
+            Path::Software => "logiciel",
+        }
+    }
+}
+
 pub struct VideoContent {
+    path: Path,
     pipeline: gst::Pipeline,
     shared: Arc<Shared>,
     /// Texture 2D (chemin logiciel).
@@ -112,19 +133,26 @@ fn start_segment_loop(p: &gst::Pipeline, shared: &Arc<Shared>) {
     shared.segment.store(ok, Ordering::Release);
 }
 
-/// Construit le pipeline ; `dmabuf` choisit le chemin zéro-copie.
+/// Construit le pipeline du chemin demandé.
 fn build_pipeline(
     uri: &str,
-    dmabuf: bool,
+    path: Path,
     shared: &Arc<Shared>,
     wake: &Option<Ping>,
 ) -> Result<gst::Pipeline, String> {
-    let desc = if dmabuf {
-        "uridecodebin name=src caps=video/x-raw(ANY) ! vapostproc ! \
-         video/x-raw(memory:DMABuf) ! appsink name=sink drop=true max-buffers=2 sync=true"
-    } else {
-        "uridecodebin name=src caps=video/x-raw ! videoconvert ! \
-         video/x-raw,format=RGBA ! appsink name=sink drop=true max-buffers=1 sync=true"
+    let desc = match path {
+        Path::DmaBuf => {
+            "uridecodebin name=src caps=video/x-raw(ANY) ! vapostproc ! \
+             video/x-raw(memory:DMABuf) ! appsink name=sink drop=true max-buffers=2 sync=true"
+        }
+        Path::GpuConvert => {
+            "uridecodebin name=src caps=video/x-raw(ANY) ! vapostproc ! \
+             video/x-raw,format=RGBA ! appsink name=sink drop=true max-buffers=1 sync=true"
+        }
+        Path::Software => {
+            "uridecodebin name=src caps=video/x-raw ! videoconvert ! \
+             video/x-raw,format=RGBA ! appsink name=sink drop=true max-buffers=1 sync=true"
+        }
     };
     let pipeline = gst::parse::launch(desc)
         .map_err(|e| e.to_string())?
@@ -179,7 +207,8 @@ fn build_pipeline(
                 }
                 gst::MessageView::Error(e) => {
                     s3.failed.store(true, Ordering::Release);
-                    eprintln!("vidéo: {} ({:?})", e.error(), e.debug());
+                    let detail = e.debug().map(|d| d.replace('\n', " ")).unwrap_or_default();
+                    eprintln!("vidéo: {} [{}]", e.error(), detail);
                     if let Some(w) = &w3 {
                         w.ping();
                     }
@@ -225,24 +254,38 @@ impl VideoContent {
         let mut shared = Arc::new(Shared::default());
         let mut pipeline = None;
         let mut importer = None;
+        let mut path = Path::Software;
+        let has_vapostproc = gst::ElementFactory::find("vapostproc").is_some();
+        let mut tries = Vec::new();
         if dmabuf_possible(env) {
-            // On préroule en pause : si le pipeline DMA-BUF ne se négocie pas, repli logiciel.
-            match build_pipeline(&uri, true, &shared, &env.wake).and_then(|p| {
+            tries.push(Path::DmaBuf);
+        }
+        if env.hw_decode && has_vapostproc {
+            tries.push(Path::GpuConvert);
+        }
+        for t in tries {
+            // On préroule en pause : si le pipeline ne se négocie pas, on passe au chemin suivant.
+            let attempt = build_pipeline(&uri, t, &shared, &env.wake).and_then(|p| {
                 p.set_state(gst::State::Paused).map_err(|e| e.to_string())?;
                 let (res, _, _) = p.state(gst::ClockTime::from_seconds(4));
                 if res.is_err() || shared.failed.load(Ordering::Acquire) {
                     let _ = p.set_state(gst::State::Null);
-                    return Err("préroll DMA-BUF impossible".to_string());
+                    return Err("préroll impossible".to_string());
                 }
                 Ok(p)
-            }) {
+            });
+            match attempt {
                 Ok(p) => {
-                    eprintln!("vidéo: chemin DMA-BUF zéro-copie actif");
+                    eprintln!("vidéo: chemin actif : {}", t.label());
                     pipeline = Some(p);
-                    importer = env.dmabuf;
+                    path = t;
+                    if t == Path::DmaBuf {
+                        importer = env.dmabuf;
+                    }
+                    break;
                 }
                 Err(e) => {
-                    eprintln!("vidéo: DMA-BUF indisponible ({e}), repli logiciel");
+                    eprintln!("vidéo: chemin « {} » indisponible ({e})", t.label());
                     shared = Arc::new(Shared::default());
                 }
             }
@@ -250,7 +293,8 @@ impl VideoContent {
         let pipeline = match pipeline {
             Some(p) => p,
             None => {
-                let p = build_pipeline(&uri, false, &shared, &env.wake)?;
+                eprintln!("vidéo: chemin actif : {}", Path::Software.label());
+                let p = build_pipeline(&uri, Path::Software, &shared, &env.wake)?;
                 p.set_state(gst::State::Paused).map_err(|e| e.to_string())?;
                 p
             }
@@ -260,6 +304,7 @@ impl VideoContent {
             .set_state(gst::State::Playing)
             .map_err(|e| e.to_string())?;
         Ok(Self {
+            path,
             pipeline,
             shared,
             tex: render::new_texture(gl)?,
@@ -286,10 +331,11 @@ impl VideoContent {
             unsafe { gl.delete_texture(t) };
         }
         self.importer = None;
+        self.path = Path::Software;
         self.held = None;
         self.has_frame = false;
         self.shared = Arc::new(Shared::default());
-        match build_pipeline(&self.uri, false, &self.shared, &self.wake) {
+        match build_pipeline(&self.uri, Path::Software, &self.shared, &self.wake) {
             Ok(p) => {
                 let _ = p.set_state(if self.paused {
                     gst::State::Paused
@@ -348,8 +394,8 @@ impl VideoContent {
 
     /// Envoie la dernière image décodée à la texture.
     fn upload_latest(&mut self, gl: &glow::Context) {
-        if self.shared.failed.load(Ordering::Acquire) && self.importer.is_some() {
-            self.fall_back_to_software(gl, "erreur du pipeline DMA-BUF");
+        if self.shared.failed.load(Ordering::Acquire) && self.path != Path::Software {
+            self.fall_back_to_software(gl, "erreur du pipeline matériel");
             return;
         }
         if !self.shared.new_frame.swap(false, Ordering::AcqRel) {
