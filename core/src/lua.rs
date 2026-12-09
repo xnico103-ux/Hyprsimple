@@ -149,17 +149,19 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
         q(&crate::system::keyboard(&h.keyboard_layout)),
         q(&h.keyboard_variant)
     );
-    // Plancher à 0,3 : en dessous, une fenêtre est invisible (anciens réglages compris).
-    let op = theme.opacity.clamp(0.3, 1.0);
     let _ = writeln!(w, "  decoration = {{");
     let _ = writeln!(w, "    rounding = {},", theme.rounding);
-    // Au-dessus de 0,95 la différence est invisible mais le GPU doit mélanger chaque fenêtre :
-    // on ne touche aux fenêtres que pour une vraie transparence (sinon rendu opaque, gratuit).
-    let (act, inact) = if op >= 0.95 { (1.0, 1.0) } else { (op.max(0.85), op) };
-    let _ = writeln!(w, "    active_opacity = {act:.2},");
-    let _ = writeln!(w, "    inactive_opacity = {inact:.2},");
+    // Les fenêtres restent à 100 % : `active_opacity` agit sur toute la fenêtre, texte compris.
+    // La transparence du fond est celle de chaque application (terminal, etc.) ; le flou, lui,
+    // ne s'applique que derrière les pixels réellement transparents (`ignore_opacity`).
+    let _ = writeln!(w, "    active_opacity = 1.0,");
+    let _ = writeln!(w, "    inactive_opacity = 1.0,");
     // xray : les fenêtres flottantes ignorent les tuilées dans leur flou (moins de travail pour le GPU).
-    let _ = writeln!(w, "    blur = {{ enabled = {}, xray = true }},", theme.blur);
+    let _ = writeln!(
+        w,
+        "    blur = {{ enabled = {}, xray = true, ignore_opacity = true }},",
+        theme.blur
+    );
     // Les ombres portées sont actives par défaut dans Hyprland (wiki, decoration.shadow) : un rendu
     // supplémentaire derrière chaque fenêtre, à chaque image. Purement décoratif, donc coupé.
     let _ = writeln!(w, "    shadow = {{ enabled = false }},");
@@ -374,8 +376,8 @@ mod tests {
         );
         assert!(s.contains("hl.dsp.exit()"));
         assert!(s.contains("hyprland.start"));
-        // Opacité par défaut (0,95) : fenêtres opaques, donc aucun surcoût GPU.
-        assert!(s.contains("inactive_opacity = 1.00") && s.contains("\n    active_opacity = 1.00"));
+        // Fenêtres toujours à 100 % : la transparence du fond est celle des applications.
+        assert!(s.contains("inactive_opacity = 1.0,") && s.contains("\n    active_opacity = 1.0,"));
         assert!(s.contains("xray = true"));
         assert!(s.contains("shadow = { enabled = false }"));
         assert!(s.contains("hl.bind(\"SUPER + code:10\", hl.dsp.focus({ workspace = \"1\" }))"), "{s}");
@@ -397,13 +399,15 @@ mod tests {
     }
 
     #[test]
-    fn transparency_never_makes_windows_invisible() {
+    fn transparency_never_fades_window_text() {
         let t = ThemeCfg {
-            opacity: 0.05,
+            opacity: 0.4,
+            blur: true,
             ..Default::default()
         };
         let s = generate(&t, &HyprlandCfg::default(), &BarCfg::default());
-        assert!(s.contains("inactive_opacity = 0.30") && s.contains("active_opacity = 0.85"));
+        assert!(s.contains("inactive_opacity = 1.0,") && s.contains("active_opacity = 1.0,"));
+        assert!(s.contains("blur = { enabled = true, xray = true, ignore_opacity = true }"));
     }
 
     #[test]
