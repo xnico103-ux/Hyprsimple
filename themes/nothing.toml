@@ -23,7 +23,7 @@ lock_clock_size = 120
 lock_show_date = true
 widget_labels = "glyph"
 
-extra_css = "#bar .label { letter-spacing: 1.5px; }\n.workspaces .item { font-family: \"Space Mono\"; letter-spacing: 1px; }\n.workspaces .item.focused { border-bottom-color: transparent; }"
+extra_css = "#bar .label { letter-spacing: 1.5px; }\n.workspaces .item { font-family: \"Space Mono\"; letter-spacing: 1px; }"
 
 [widget_colors]
 clock = "#d71921"
