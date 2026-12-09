@@ -69,16 +69,18 @@ pub fn config(bar: &BarCfg, t: &ThemeCfg, workspaces: u32) -> String {
     o.push_str(&list("center", &keep(&bar.center)));
     o.push('\n');
     o.push_str(&list("end", &keep(&bar.right)));
+    // Doc Ironbar (Workspaces) : `all_monitors` vaut false par défaut, donc chaque barre n'affiche que
+    // les bureaux de SON écran (les bureaux d'un autre écran « disparaissent ») ; `sort` vaut `label`
+    // par défaut (tri alphabétique : « 10 » avant « 2 »). On fixe tous les bureaux, dans l'ordre.
+    let mut opts = String::from("all_monitors = true, sort = \"index\"");
     if workspaces > 0 {
         let fav: Vec<String> = (1..=workspaces).map(|i| format!("\"{i}\"")).collect();
-        o = o.replace(
-            "{ type = \"workspaces\" }",
-            &format!(
-                "{{ type = \"workspaces\", favorites = [{}] }}",
-                fav.join(", ")
-            ),
-        );
+        opts.push_str(&format!(", favorites = [{}]", fav.join(", ")));
     }
+    o = o.replace(
+        "{ type = \"workspaces\" }",
+        &format!("{{ type = \"workspaces\", {opts} }}"),
+    );
     o
 }
 
@@ -166,7 +168,7 @@ mod tests {
         b.right.push("widget:clock".into());
         let s = config(&b, &ThemeCfg::default(), 0);
         assert!(s.contains("position = \"top\""));
-        assert!(s.contains("{ type = \"workspaces\" }"));
+        assert!(s.contains("{ type = \"workspaces\", all_monitors = true, sort = \"index\" }"));
         assert!(s.contains("{{watch:hyprsimple-core watch clock}}"));
         let v: toml::Value = toml::from_str(&s).expect("TOML valide");
         assert_eq!(v["end"].as_array().unwrap().len(), 2);
@@ -238,7 +240,7 @@ mod tests {
     fn fixed_workspaces_become_favorites() {
         let s = config(&BarCfg::default(), &ThemeCfg::default(), 3);
         assert!(
-            s.contains("{ type = \"workspaces\", favorites = [\"1\", \"2\", \"3\"] }"),
+            s.contains("{ type = \"workspaces\", all_monitors = true, sort = \"index\", favorites = [\"1\", \"2\", \"3\"] }"),
             "{s}"
         );
         toml::from_str::<toml::Value>(&s).expect("TOML valide");

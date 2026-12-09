@@ -369,4 +369,20 @@ mod tests {
         assert_eq!(d.iter().filter(|p| p.starts_with(&t)).count(), 1, "{d:?}");
         let _ = fs::remove_dir_all(&t);
     }
+
+    #[test]
+    fn shipped_desktop_entries_are_listed() {
+        // Les entrées livrées dans integrations/applications doivent apparaître dans le lanceur.
+        let l = locale_keys("fr_FR.UTF-8");
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../integrations/applications");
+        let mut n = 0;
+        for e in fs::read_dir(dir).unwrap().flatten() {
+            let text = fs::read_to_string(e.path()).unwrap();
+            let app = parse_entry(&text, &l, "Hyprland")
+                .unwrap_or_else(|| panic!("{} ignorée par le lanceur", e.path().display()));
+            assert!(!app.name.is_empty() && !app.exec.is_empty());
+            n += 1;
+        }
+        assert!(n >= 2);
+    }
 }

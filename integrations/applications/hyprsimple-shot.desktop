@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Capture d'écran
+Name=Hyprsimple Shot (capture d'écran)
 Comment=Capturer l'écran, une zone ou la fenêtre active
 Exec=hyprsimple-capture
 Icon=applets-screenshooter
