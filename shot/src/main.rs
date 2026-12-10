@@ -16,7 +16,7 @@ const USAGE: &str = "hyprsimple-shot — capture d'écran
   hyprsimple-shot window    la fenêtre active
 
 options : --delay <secondes>   attendre avant de capturer (menus, infobulles)
-          --dir <dossier>      où enregistrer (défaut : ~/Images/Captures ou ~/Pictures/Captures)
+          --dir <dossier>      où enregistrer (défaut : dossier de Spectacle, sinon ~/Images ou ~/Pictures)
           --no-copy            ne pas copier dans le presse-papiers";
 
 struct Monitor {
@@ -76,14 +76,101 @@ fn crop(img: &Image, (x, y, w, h): (f64, f64, f64, f64), scale: f64) -> Result<I
     })
 }
 
+/// Dossier de destination, dans l'ordre : celui choisi dans Spectacle (`~/.config/spectaclerc`,
+/// clé `defaultSaveLocation`), puis le dossier Images de l'utilisateur (`user-dirs.dirs`), puis
+/// `~/Images` ou `~/Pictures`. Les captures vont directement dedans, comme Spectacle.
 fn pictures_dir() -> PathBuf {
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
-    let base = ["Images", "Pictures"]
+    let cfg = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home.join(".config"));
+    if let Some(d) = std::fs::read_to_string(cfg.join("spectaclerc"))
+        .ok()
+        .and_then(|t| parse_spectacle_dir(&t, &home))
+    {
+        return d;
+    }
+    if let Some(d) = std::fs::read_to_string(cfg.join("user-dirs.dirs"))
+        .ok()
+        .and_then(|t| parse_user_pictures(&t, &home))
+    {
+        return d;
+    }
+    ["Images", "Pictures"]
         .iter()
         .map(|d| home.join(d))
         .find(|p| p.is_dir())
-        .unwrap_or_else(|| home.join("Pictures"));
-    base.join("Captures")
+        .unwrap_or_else(|| home.join("Pictures"))
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// `defaultSaveLocation=file:///home/x/Images` (ou chemin simple, ou `~/…`).
+fn parse_spectacle_dir(text: &str, home: &std::path::Path) -> Option<PathBuf> {
+    let v = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("defaultSaveLocation="))?
+        .trim();
+    let v = percent_decode(v.strip_prefix("file://").unwrap_or(v));
+    let p = match v.strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None => PathBuf::from(&v),
+    };
+    (!v.is_empty() && p.is_absolute()).then_some(p)
+}
+
+/// `XDG_PICTURES_DIR="$HOME/Images"`.
+fn parse_user_pictures(text: &str, home: &std::path::Path) -> Option<PathBuf> {
+    let v = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("XDG_PICTURES_DIR="))?
+        .trim()
+        .trim_matches('"');
+    let p = match v.strip_prefix("$HOME/") {
+        Some(rest) => home.join(rest),
+        None => PathBuf::from(v),
+    };
+    (p.is_absolute() && p != home).then_some(p)
+}
+
+#[cfg(test)]
+mod dir_tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn spectacle_location_forms() {
+        let h = Path::new("/home/n");
+        assert_eq!(parse_spectacle_dir("[General]\ndefaultSaveLocation=file:///home/n/Mes%20Images\n", h), Some(PathBuf::from("/home/n/Mes Images")));
+        assert_eq!(parse_spectacle_dir("defaultSaveLocation=~/Images", h), Some(PathBuf::from("/home/n/Images")));
+        assert_eq!(parse_spectacle_dir("defaultSaveLocation=relatif", h), None);
+        assert_eq!(parse_spectacle_dir("rien=1", h), None);
+    }
+
+    #[test]
+    fn xdg_pictures_forms() {
+        let h = Path::new("/home/n");
+        assert_eq!(parse_user_pictures("XDG_PICTURES_DIR=\"$HOME/Images\"", h), Some(PathBuf::from("/home/n/Images")));
+        assert_eq!(parse_user_pictures("XDG_PICTURES_DIR=\"$HOME/\"", h), None);
+        assert_eq!(parse_user_pictures("# x", h), None);
+    }
 }
 
 /// « 2026-12-08_14-30-05 » en heure locale.
