@@ -21,11 +21,16 @@ fn read_battery(dir: &Path) -> Option<(u32, String)> {
         if kind.trim() != "Battery" {
             continue;
         }
-        let cap: u32 = std::fs::read_to_string(p.join("capacity"))
-            .ok()?
-            .trim()
-            .parse()
-            .ok()?;
+        // Batteries de périphériques (souris, manette…) : `scope = Device`, pas celle du PC.
+        if std::fs::read_to_string(p.join("scope")).is_ok_and(|s| s.trim() == "Device") {
+            continue;
+        }
+        let Some(cap) = std::fs::read_to_string(p.join("capacity"))
+            .ok()
+            .and_then(|c| c.trim().parse::<u32>().ok())
+        else {
+            continue;
+        };
         let status = std::fs::read_to_string(p.join("status")).unwrap_or_default();
         return Some((cap.min(100), status.trim().to_string()));
     }

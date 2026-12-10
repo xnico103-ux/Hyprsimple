@@ -334,14 +334,18 @@ impl VideoContent {
         self.path = Path::Software;
         self.held = None;
         self.has_frame = false;
+        // La texture externe disparaît : la taille mémorisée de l'ancien chemin ne vaut plus rien.
+        // Sinon la première image logicielle de même taille serait envoyée à une texture jamais allouée.
+        self.size = (0, 0);
         self.shared = Arc::new(Shared::default());
         match build_pipeline(&self.uri, Path::Software, &self.shared, &self.wake) {
             Ok(p) => {
-                let _ = p.set_state(if self.paused {
-                    gst::State::Paused
-                } else {
-                    gst::State::Playing
-                });
+                // Préroll, puis boucle sans coupure (sinon un seek avec vidage à chaque tour).
+                let _ = p.set_state(gst::State::Paused);
+                start_segment_loop(&p, &self.shared);
+                if !self.paused {
+                    let _ = p.set_state(gst::State::Playing);
+                }
                 self.pipeline = p;
             }
             Err(e) => eprintln!("vidéo: repli impossible: {e}"),

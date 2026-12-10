@@ -82,7 +82,16 @@ fn read_state() -> (Vec<Tile>, Option<u32>) {
         let ssid = s.spawn(|| {
             out(
                 "nmcli",
-                &["-t", "-f", "ACTIVE,SSID", "device", "wifi", "list", "--rescan", "no"],
+                &[
+                    "-t",
+                    "-f",
+                    "ACTIVE,SSID",
+                    "device",
+                    "wifi",
+                    "list",
+                    "--rescan",
+                    "no",
+                ],
             )
             .and_then(|o| devices::active_ssid(&o))
         });
@@ -108,8 +117,10 @@ fn read_state() -> (Vec<Tile>, Option<u32>) {
         });
         let mut wifi_tile = tile("wifi", "Wi-Fi", wifi, "Activé", "Désactivé");
         // Allumé et déjà connecté : on montre le nom du réseau à la place de « Activé ».
-        if let (Some(t), Some(ssid)) = (wifi_tile.as_mut().filter(|t| t.on), ssid.join().ok().flatten())
-        {
+        if let (Some(t), Some(ssid)) = (
+            wifi_tile.as_mut().filter(|t| t.on),
+            ssid.join().ok().flatten(),
+        ) {
             t.sub = ssid.into();
         }
         let mute = mute.join().ok().flatten();
@@ -482,32 +493,42 @@ fn main() {
     {
         let w = ui.as_weak();
         let hw_backlight = backlight_percent().is_some();
-        std::thread::spawn(move || loop {
-            std::thread::sleep(Duration::from_secs(2));
-            let vol = out("pactl", &["get-sink-volume", "@DEFAULT_SINK@"])
-                .and_then(|o| parse_volume(&o));
-            let br = if hw_backlight { None } else { read_brightness() };
-            let w = w.clone();
-            if slint::invoke_from_event_loop(move || {
-                let Some(ui) = w.upgrade() else { return };
-                if recently_touched() {
-                    return;
-                }
-                if let Some(v) = vol.map(|v| v.min(100) as f32) {
-                    if (ui.get_volume() - v).abs() >= 1.0 {
-                        ui.set_volume(v);
+        std::thread::spawn(move || {
+            let mut tick = 0u32;
+            loop {
+                std::thread::sleep(Duration::from_secs(2));
+                tick += 1;
+                let vol = out("pactl", &["get-sink-volume", "@DEFAULT_SINK@"])
+                    .and_then(|o| parse_volume(&o));
+                // DDC/CI : `ddcutil getvcp` occupe le bus I2C 1 à 2 s ; toutes les 10 s seulement, pour ne
+                // pas gêner un réglage en cours ni faire scintiller l'écran.
+                let br = if hw_backlight || tick % 5 != 0 {
+                    None
+                } else {
+                    read_brightness()
+                };
+                let w = w.clone();
+                if slint::invoke_from_event_loop(move || {
+                    let Some(ui) = w.upgrade() else { return };
+                    if recently_touched() {
+                        return;
                     }
-                }
-                // Un écran DDC/CI met ~1 s à appliquer un réglage : on lui laisse le temps.
-                if let Some(b) = br.map(|b| b as f32).filter(|_| !touched_within(4000)) {
-                    if (ui.get_brightness() - b).abs() >= 1.0 {
-                        ui.set_brightness(b);
+                    if let Some(v) = vol.map(|v| v.min(100) as f32) {
+                        if (ui.get_volume() - v).abs() >= 1.0 {
+                            ui.set_volume(v);
+                        }
                     }
+                    // Un écran DDC/CI met ~1 s à appliquer un réglage : on lui laisse le temps.
+                    if let Some(b) = br.map(|b| b as f32).filter(|_| !touched_within(4000)) {
+                        if (ui.get_brightness() - b).abs() >= 1.0 {
+                            ui.set_brightness(b);
+                        }
+                    }
+                })
+                .is_err()
+                {
+                    break;
                 }
-            })
-            .is_err()
-            {
-                break;
             }
         });
     }

@@ -228,8 +228,13 @@ if [ -f "$(dirname "$0")/Cargo.toml" ] && [ -f "$(dirname "$0")/install.sh" ] &&
 elif [ -d "$SRC/.git" ]; then
     say "Mise à jour de $SRC ($BRANCH)"
     run git -C "$SRC" fetch --depth 1 origin "$BRANCH"
-    run git -C "$SRC" checkout -q "$BRANCH"
-    run git -C "$SRC" reset --hard "origin/$BRANCH"
+    if [ -n "$(git -C "$SRC" status --porcelain 2>/dev/null)" ]; then
+        # reset --hard détruirait ces modifications : on ne le fait pas sans que tu l'aies demandé.
+        warn "modifications locales dans $SRC : mise à jour ignorée (rien n'est écrasé)."
+    else
+        run git -C "$SRC" checkout -q "$BRANCH"
+        run git -C "$SRC" reset --hard "origin/$BRANCH"
+    fi
 else
     say "Téléchargement de la dernière version : https://github.com/$REPO ($BRANCH)"
     run mkdir -p "$(dirname "$SRC")"

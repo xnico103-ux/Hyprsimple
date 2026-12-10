@@ -265,8 +265,10 @@ impl Engine {
                         &cfg.hyprland.app_scheme,
                         &cfg.theme.background,
                     ));
-                    self.restart_bar();
                 }
+                // La config d'Ironbar dépend aussi de Hyprland (nombre de bureaux fixes → favoris) :
+                // la barre est relancée dans les deux cas pour prendre le fichier régénéré.
+                self.restart_bar();
                 Ok(())
             }
             Comp::Bar => {
