@@ -1,5 +1,6 @@
 //! Capture d'un écran par `wlr-screencopy` (Hyprland, Sway…) : une image RGBA en mémoire.
 //! Une connexion Wayland courte, fermée dès que l'image est copiée : aucun service en arrière-plan.
+use wayland_client::Proxy as _;
 use memmap2::MmapMut;
 use std::os::fd::{AsFd, FromRawFd, OwnedFd};
 use wayland_client::{
@@ -71,7 +72,8 @@ pub fn capture_output(name: &str) -> Result<Image, String> {
         .ok_or("aucun écran")?;
 
     let frame = manager.capture_output(0, &output, &qh, ());
-    while !st.buffer_done && !st.failed {
+    // `buffer_done` n'existe qu'à partir de la v3 ; avant, le tampon annoncé suffit.
+    while !st.buffer_done && !st.failed && !(manager.version() < 3 && st.buf.is_some()) {
         queue
             .blocking_dispatch(&mut st)
             .map_err(|e| format!("Wayland: {e}"))?;
@@ -127,6 +129,12 @@ pub fn convert(
     stride: u32,
     y_invert: bool,
 ) -> Result<Image, String> {
+    if w == 0 || h == 0 || u64::from(stride) < u64::from(w) * 4 {
+        return Err(format!("tampon de capture invalide ({w}×{h}, pas {stride})"));
+    }
+    if (src.len() as u64) < u64::from(stride) * u64::from(h) {
+        return Err("tampon de capture trop court".into());
+    }
     // Ordre des octets en mémoire (little-endian) : Argb8888 = B,G,R,A ; Abgr8888 = R,G,B,A.
     let bgr = match format {
         wl_shm::Format::Argb8888 | wl_shm::Format::Xrgb8888 => true,

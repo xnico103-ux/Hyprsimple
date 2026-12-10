@@ -107,7 +107,7 @@ fn timestamp() -> String {
 
 fn notify(text: &str) {
     let _ = Command::new("notify-send")
-        .args(["-a", "Hyprsimple", "Capture d'écran", text])
+        .args(["-a", "Hyprsimple", "--", "Capture d'écran", text])
         .status();
 }
 
@@ -170,9 +170,19 @@ fn run() -> Result<(), String> {
     };
 
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let path = dir.join(format!("Capture_{}.png", timestamp()));
-    image::save_buffer(&path, &img.rgba, img.w, img.h, image::ColorType::Rgba8)
+    // Nom jamais écrasé (deux captures dans la même seconde), écriture dans un fichier temporaire
+    // puis renommage : une interruption ne laisse pas de PNG tronqué.
+    let stamp = timestamp();
+    let mut path = dir.join(format!("Capture_{stamp}.png"));
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("Capture_{stamp}_{n}.png"));
+        n += 1;
+    }
+    let tmp = dir.join(format!(".capture-{}.tmp.png", std::process::id()));
+    image::save_buffer(&tmp, &img.rgba, img.w, img.h, image::ColorType::Rgba8)
         .map_err(|e| format!("{}: {e}", path.display()))?;
+    std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {e}", path.display()))?;
     println!("{}", path.display());
 
     let mut copied = false;

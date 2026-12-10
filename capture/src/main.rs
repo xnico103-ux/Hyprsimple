@@ -42,5 +42,18 @@ fn main() -> Result<(), slint::PlatformError> {
             let _ = slint::quit_event_loop();
         });
     });
-    win.run()
+    // Test sans souris : `--click screen|region|window` déclenche le bouton après 1 s.
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(mode) = args.iter().position(|a| a == "--click").and_then(|i| args.get(i + 1)) {
+        let (weak, mode) = (win.as_weak(), mode.clone());
+        slint::Timer::single_shot(Duration::from_secs(1), move || {
+            if let Some(w) = weak.upgrade() {
+                w.invoke_capture(mode.clone().into());
+            }
+        });
+    }
+    // `run()` s'arrêterait dès que la fenêtre est masquée, avant la capture : on garde la boucle
+    // jusqu'à `quit_event_loop`, appelé une fois `hyprsimple-shot` terminé.
+    win.show()?;
+    slint::run_event_loop_until_quit()
 }
