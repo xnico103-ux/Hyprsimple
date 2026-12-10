@@ -44,6 +44,9 @@ struct App {
     /// Image à la taille logique de l'écran, clair puis assombri (0xAARRGGBB).
     bg: Vec<u32>,
     dim: Vec<u32>,
+    /// Couleur (0xAARRGGBB) et épaisseur du contour de sélection : accent du thème actif.
+    accent: u32,
+    border: u32,
     start: Option<(f64, f64)>,
     cur: (f64, f64),
     configured: bool,
@@ -99,6 +102,8 @@ pub fn select_region(output: &str, img: Image, logical: (u32, u32)) -> Result<Op
         size: logical,
         bg: vec![],
         dim: vec![],
+        accent: theme_accent().0,
+        border: theme_accent().1,
         start: None,
         cur: (0.0, 0.0),
         configured: false,
@@ -164,16 +169,16 @@ impl App {
                 let n = rw as usize;
                 px[row..row + n].copy_from_slice(&self.bg[row..row + n]);
             }
-            // Contour blanc de 2 pixels.
-            for t in 0..2u32 {
+            // Contour aux couleurs du thème.
+            for t in 0..self.border {
                 for x in rx.saturating_sub(t)..(rx + rw + t).min(w) {
                     for y in [ry.saturating_sub(t + 1), (ry + rh + t).min(h - 1)] {
-                        px[(y * w + x) as usize] = 0xFFFF_FFFF;
+                        px[(y * w + x) as usize] = self.accent;
                     }
                 }
                 for y in ry.saturating_sub(t)..(ry + rh + t).min(h) {
                     for x in [rx.saturating_sub(t + 1), (rx + rw + t).min(w - 1)] {
-                        px[(y * w + x) as usize] = 0xFFFF_FFFF;
+                        px[(y * w + x) as usize] = self.accent;
                     }
                 }
             }
@@ -319,5 +324,19 @@ mod tests {
     fn rect_is_ordered_and_clamped() {
         assert_eq!(rect_of((50.0, 40.0), (10.0, 5.0), (100, 100)), (10, 5, 40, 35));
         assert_eq!(rect_of((-20.0, 90.0), (150.0, 200.0), (100, 100)), (0, 90, 100, 10));
+    }
+}
+
+/// Couleur d'accent du thème actif (0xFFRRGGBB) et épaisseur de bordure (2 à 6 px). Thème illisible :
+/// blanc, 2 px (comportement d'origine).
+fn theme_accent() -> (u32, u32) {
+    use protocols::config::{Component, ThemeCfg};
+    let Ok(t) = ThemeCfg::load() else {
+        return (0xFFFF_FFFF, 2);
+    };
+    let h = t.accent.trim_start_matches('#');
+    match u32::from_str_radix(h, 16) {
+        Ok(v) if h.len() == 6 => (0xFF00_0000 | v, t.border_size.clamp(2, 6)),
+        _ => (0xFFFF_FFFF, 2),
     }
 }

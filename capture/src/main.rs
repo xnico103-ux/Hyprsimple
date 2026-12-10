@@ -9,6 +9,26 @@ use std::time::Duration;
 
 slint::include_modules!();
 
+fn color(s: &str) -> slint::Color {
+    let h = s.trim_start_matches('#');
+    let p = |i: usize| u8::from_str_radix(h.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0);
+    slint::Color::from_rgb_u8(p(0), p(2), p(4))
+}
+
+/// Applique le thème Hyprsimple actif (couleurs, police, arrondi, style des contours).
+fn apply_theme(win: &CaptureWindow) {
+    let t = <protocols::config::ThemeCfg as protocols::config::Component>::load().unwrap_or_default();
+    let g = win.global::<Theme>();
+    g.set_bg(color(&t.background));
+    g.set_surface(color(&t.surface));
+    g.set_text(color(&t.foreground));
+    g.set_accent(color(&t.accent));
+    g.set_on_accent(color(&t.background));
+    g.set_radius(t.rounding.min(16) as f32);
+    g.set_font(t.font.as_str().into());
+    g.set_outline(matches!(t.widget_style, protocols::config::WidgetStyle::Outline));
+}
+
 /// `hyprsimple-shot` à côté de ce binaire s'il y est, sinon dans le PATH.
 fn shot_binary() -> PathBuf {
     std::env::current_exe()
@@ -19,8 +39,14 @@ fn shot_binary() -> PathBuf {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
-    let _ = slint::set_xdg_app_id("hyprsimple-capture");
+    // La plateforme doit exister avant de définir l'identifiant : sans lui, la règle Hyprland
+    // « popup flottant » ne reconnaît pas la fenêtre.
+    slint::BackendSelector::new().backend_name("winit".into()).select()?;
+    if let Err(e) = slint::set_xdg_app_id("hyprsimple-capture") {
+        eprintln!("hyprshot : identifiant d application non défini : {e}");
+    }
     let win = CaptureWindow::new()?;
+    apply_theme(&win);
     let weak = win.as_weak();
     win.on_capture(move |mode| {
         let mode = mode.to_string();

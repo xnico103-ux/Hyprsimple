@@ -1,4 +1,14 @@
-import { Palette } from "std-widgets.slint";
+// Couleurs du thème Hyprsimple, remplies par le programme au démarrage.
+export global Theme {
+    in property <color> bg: #1a1a1a;
+    in property <color> surface: #2a2a2a;
+    in property <color> text: #f0f0f0;
+    in property <color> accent: #d71921;
+    in property <color> on-accent: #ffffff;
+    in property <length> radius: 10px;
+    in property <string> font;
+    in property <bool> outline: false;
+}
 
 component Action inherits Rectangle {
     in property <string> label;
@@ -6,10 +16,12 @@ component Action inherits Rectangle {
     in property <bool> primary: false;
     callback clicked();
     min-height: root.primary ? 72px : 52px;
-    border-radius: 10px;
+    border-radius: Theme.radius;
     background: root.primary
-        ? (ta.has-hover ? Palette.accent-background.brighter(0.1) : Palette.accent-background)
-        : (ta.has-hover ? Palette.alternate-background.brighter(0.15) : Palette.alternate-background);
+        ? (Theme.outline ? (ta.has-hover ? Theme.accent.with-alpha(0.18) : Theme.bg) : (ta.has-hover ? Theme.accent.brighter(0.1) : Theme.accent))
+        : (ta.has-hover ? Theme.surface.brighter(0.15) : (Theme.outline ? Theme.bg : Theme.surface));
+    border-width: Theme.outline ? 2px : 0px;
+    border-color: root.primary ? Theme.accent : Theme.text.with-alpha(0.25);
     animate background { duration: 120ms; }
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -23,13 +35,13 @@ component Action inherits Rectangle {
             horizontal-alignment: center;
             font-size: root.primary ? 18px : 15px;
             font-weight: 700;
-            color: root.primary ? Palette.accent-foreground : Palette.foreground;
+            color: root.primary ? (Theme.outline ? Theme.accent : Theme.on-accent) : Theme.text;
         }
         Text {
             text: root.hint;
             horizontal-alignment: center;
             font-size: 11px;
-            color: root.primary ? Palette.accent-foreground.with-alpha(0.8) : Palette.foreground.with-alpha(0.6);
+            color: root.primary ? (Theme.outline ? Theme.accent : Theme.on-accent).with-alpha(0.8) : Theme.text.with-alpha(0.6);
         }
     }
 }
@@ -39,7 +51,8 @@ export component CaptureWindow inherits Window {
     preferred-width: 340px;
     preferred-height: 250px;
     min-width: 300px;
-    background: Palette.background;
+    background: Theme.bg;
+    default-font-family: Theme.font;
     callback capture(string);
 
     VerticalLayout {
@@ -65,11 +78,11 @@ export component CaptureWindow inherits Window {
             }
         }
         Text {
-            text: "Enregistré dans Images/Captures et copié dans le presse-papiers.";
+            text: "Enregistré dans ton dossier Images (comme Spectacle) et copié dans le presse-papiers.";
             wrap: word-wrap;
             font-size: 11px;
             horizontal-alignment: center;
-            color: Palette.foreground.with-alpha(0.55);
+            color: Theme.text.with-alpha(0.55);
         }
     }
 }

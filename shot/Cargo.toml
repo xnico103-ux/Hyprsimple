@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+protocols = { path = "../protocols" }
 libc = "0.2"
 serde_json.workspace = true
 wayland-client = "0.31"
