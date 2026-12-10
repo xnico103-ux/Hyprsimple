@@ -46,7 +46,8 @@ const USAGE: &str = "usage: hyprsimple-core [run]
        hyprsimple-core windows tiling|floating|toggle   mosaïque ou fenêtres flottantes
        hyprsimple-core kill-active              tue de force le processus de la fenêtre active (appli figée)
        hyprsimple-core dispatch close|fullscreen|exit   action de fenêtre ou de session
-       hyprsimple-core launcher <terminal> <fuzzel.ini>   lanceur d'applications sans doublon (fuzzel)
+       hyprsimple-core launcher <terminal> <fuzzel.ini> [--icons] [--descriptions]
+                                                          lanceur d'applications sans doublon (fuzzel)
        hyprsimple-core memory                   mémoire utilisée par chaque processus du bureau (Hyprsimple, barre…)
        hyprsimple-core session-end              arrête les services Hyprsimple et nettoie l'environnement systemd
        hyprsimple-core hyprland-alive           code 0 si Hyprland répond (pour les unités systemd)
@@ -628,7 +629,16 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         // Lanceur d'applications (appelé par le raccourci) : .desktop de tous les dossiers, sans doublon.
-        ["launcher", terminal, ini] => apps::run(terminal, ini),
+        ["launcher", terminal, ini, flags @ ..]
+            if flags.iter().all(|f| matches!(*f, "--icons" | "--descriptions")) =>
+        {
+            apps::run(
+                terminal,
+                ini,
+                flags.contains(&"--icons"),
+                flags.contains(&"--descriptions"),
+            )
+        }
         ["memory"] => {
             print!("{}", memory::report());
             ExitCode::SUCCESS

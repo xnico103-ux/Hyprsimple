@@ -143,6 +143,10 @@ button {{ background-color: transparent; color: {fg}; min-height: 0; min-width: 
         ),
     });
     o.push_str("#bar .clock .label { background: none; border: none; padding: 0; margin: 0; }\n");
+    // Le texte d'un carreau de bureau est aussi un `.label` : sans ceci, `#bar .label` (pilule,
+    // contour, souligné…) l'emporte sur `.workspaces .item label` et ajoute fond, bordure et marges
+    // dans le carreau, qui n'est alors plus carré. La couleur reste celle du carreau (actif/inactif).
+    o.push_str("#bar .workspaces .item label, #bar .workspaces .item .label { background: none; border: none; border-radius: 0; padding: 0; margin: 0; min-width: 0; min-height: 0; color: inherit; letter-spacing: 0; }\n");
     // Couleur propre à chaque widget (`#hs-<nom>` : voir `module`).
     for (w, c) in &t.widget_colors {
         let _ = writeln!(o, "#hs-{w} {{ color: {}; }}", &c[..7]);
@@ -231,6 +235,28 @@ mod tests {
                 !c.contains(".workspaces .item.focused { border-bottom: 2px"),
                 "{c}"
             );
+        }
+    }
+
+    #[test]
+    fn workspace_text_is_not_styled_as_a_bar_label_in_any_style() {
+        // Tous les styles de widget : la règle qui neutralise `#bar .label` dans un carreau doit
+        // exister et venir après les règles de style (à spécificité égale, la dernière gagne).
+        for style in [
+            WidgetStyle::Plain,
+            WidgetStyle::Pill,
+            WidgetStyle::Outline,
+            WidgetStyle::Underline,
+        ] {
+            let t = ThemeCfg {
+                widget_style: style,
+                ..Default::default()
+            };
+            let c = css(&t, 36);
+            let fix = c.find("#bar .workspaces .item label").expect("règle absente");
+            let last_label_rule = c.rfind("#bar .label, #bar .clock {").unwrap_or(0);
+            assert!(fix > last_label_rule, "{style:?}: la règle doit venir après");
+            assert!(c.contains("color: inherit"));
         }
     }
 

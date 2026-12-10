@@ -1,4 +1,4 @@
-//! Lanceur d'applications : `hyprsimple-core launcher <terminal> <fuzzel.ini>`.
+//! Lanceur d'applications : `hyprsimple-core launcher <terminal> <fuzzel.ini> [--icons] [--descriptions]`.
 //!
 //! Lit les fichiers .desktop de tous les dossiers d'applications (XDG, KDE, Flatpak, Snap), retire les
 //! doublons (même identifiant, même nom + commande),
@@ -16,6 +16,10 @@ pub struct App {
     pub name: String,
     pub exec: String,
     pub terminal: bool,
+    /// Clé `Icon` (nom du thème d'icônes ou chemin), si présente.
+    pub icon: Option<String>,
+    /// `Comment` (sinon `GenericName`), dans la langue de l'utilisateur si traduit.
+    pub comment: String,
 }
 
 /// Dossiers `applications/` à lire, par ordre de priorité, sans doublon (liens symboliques résolus).
@@ -83,6 +87,8 @@ pub fn parse_entry(text: &str, locale: &[String], desktop: &str) -> Option<App> 
     let mut in_entry = false;
     let (mut name, mut exec) = (None::<String>, None::<String>);
     let mut localized: Option<(usize, String)> = None;
+    let (mut icon, mut comment, mut generic) = (None::<String>, None::<String>, None::<String>);
+    let mut comment_l: Option<(usize, String)> = None;
     let (mut terminal, mut kind_ok, mut hidden) = (false, true, false);
     let (mut only, mut not) = (Vec::<String>::new(), Vec::<String>::new());
     let mut try_exec = None::<String>;
@@ -114,7 +120,17 @@ pub fn parse_entry(text: &str, locale: &[String], desktop: &str) -> Option<App> 
             "OnlyShowIn" => only = list(v),
             "NotShowIn" => not = list(v),
             "TryExec" => try_exec = Some(v.to_string()),
+            "Icon" => icon = Some(v.to_string()).filter(|i| !i.is_empty()),
+            "Comment" => comment = Some(v.to_string()),
+            "GenericName" => generic = Some(v.to_string()),
             _ => {
+                if let Some(l) = k.strip_prefix("Comment[").and_then(|r| r.strip_suffix(']')) {
+                    if let Some(rank) = locale.iter().position(|x| x == l) {
+                        if comment_l.as_ref().is_none_or(|(r, _)| rank < *r) {
+                            comment_l = Some((rank, v.to_string()));
+                        }
+                    }
+                }
                 if let Some(l) = k.strip_prefix("Name[").and_then(|r| r.strip_suffix(']')) {
                     // La première clé de la liste de locales qui existe gagne (plus précise d'abord).
                     if let Some(rank) = locale.iter().position(|x| x == l) {
@@ -151,6 +167,12 @@ pub fn parse_entry(text: &str, locale: &[String], desktop: &str) -> Option<App> 
             .filter(|n| !n.is_empty())?,
         exec,
         terminal,
+        icon,
+        comment: comment_l
+            .map(|(_, c)| c)
+            .or(comment)
+            .or(generic)
+            .unwrap_or_default(),
     })
 }
 
@@ -213,6 +235,41 @@ pub fn load_apps(dirs: &[PathBuf], locale: &[String], desktop: &str) -> Vec<App>
     apps
 }
 
+/// Texte d'une ligne de fuzzel : une seule ligne, sans octet de contrôle (le protocole d'icônes de
+/// Rofi utilise `\0` et `\x1f`). Avec les descriptions : « Nom — Description » (la description est
+/// aussi cherchée quand on tape) ; avec les icônes : suffixe `\0icon\x1f<icône>`.
+pub fn line_for(app: &App, icons: bool, descriptions: bool) -> String {
+    let clean = |t: &str| -> String {
+        t.chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let mut line = clean(&app.name);
+    if descriptions {
+        let d = clean(&app.comment);
+        if !d.is_empty() && d != line {
+            // Descriptions longues coupées : la fenêtre du lanceur a une largeur fixe.
+            let d: String = if d.chars().count() > 70 {
+                d.chars().take(69).chain(std::iter::once('…')).collect()
+            } else {
+                d
+            };
+            line = format!("{line}  —  {d}");
+        }
+    }
+    if icons {
+        let i = app.icon.as_deref().map(clean).filter(|i| !i.is_empty());
+        line.push_str(&format!(
+            "\0icon\x1f{}",
+            i.as_deref().unwrap_or("application-x-executable")
+        ));
+    }
+    line
+}
+
 /// Ligne de commande à lancer pour une application.
 fn command_for(app: &App, terminal: &str) -> String {
     if app.terminal {
@@ -239,7 +296,7 @@ fn spawn_detached(cmd: &str) {
     let _ = c.spawn();
 }
 
-pub fn run(terminal: &str, fuzzel_ini: &str) -> ExitCode {
+pub fn run(terminal: &str, fuzzel_ini: &str, icons: bool, descriptions: bool) -> ExitCode {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_default();
@@ -257,7 +314,7 @@ pub fn run(terminal: &str, fuzzel_ini: &str) -> ExitCode {
     let mut apps = load_apps(&dirs, &locale_keys(&lang), &desktop);
     apps.sort_by_key(|a| a.name.to_lowercase());
     // Les lignes sont des noms d'une seule ligne ; l'index renvoyé par fuzzel retrouve l'entrée.
-    let lines: Vec<String> = apps.iter().map(|a| a.name.replace('\n', " ")).collect();
+    let lines: Vec<String> = apps.iter().map(|a| line_for(a, icons, descriptions)).collect();
 
     let Ok(mut child) = Command::new("fuzzel")
         .args(["--config", fuzzel_ini, "--dmenu", "--index"])
@@ -313,6 +370,38 @@ mod tests {
         assert!(parse_entry(&entry("OnlyShowIn=KDE;\n"), &l, "KDE").is_some());
         assert!(parse_entry(&entry("NotShowIn=Hyprland;\n"), &l, "Hyprland").is_none());
         assert!(parse_entry(&entry("TryExec=/nonexistent/zz\n"), &l, "Hyprland").is_none());
+    }
+
+    #[test]
+    fn icon_and_description_lines() {
+        let l = locale_keys("fr_FR.UTF-8");
+        let a = parse_entry(
+            &entry("Icon=org.kde.dolphin\nComment=File manager\nComment[fr]=Gestionnaire de fichiers\n"),
+            &l,
+            "Hyprland",
+        )
+        .unwrap();
+        assert_eq!(a.icon.as_deref(), Some("org.kde.dolphin"));
+        assert_eq!(a.comment, "Gestionnaire de fichiers");
+        // Réglages par défaut : exactement l'ancien affichage (le nom seul).
+        assert_eq!(line_for(&a, false, false), "Dolphin");
+        assert_eq!(
+            line_for(&a, true, true),
+            "Dolphin  —  Gestionnaire de fichiers\0icon\x1forg.kde.dolphin"
+        );
+        // Sans Comment : GenericName ; sans icône : icône générique ; octets de contrôle neutralisés.
+        let b = parse_entry(&entry("GenericName=Fichiers\n"), &l, "Hyprland").unwrap();
+        assert_eq!(b.comment, "Fichiers");
+        assert!(line_for(&b, true, false).ends_with("\0icon\x1fapplication-x-executable"));
+        let c = App {
+            name: "A\x1fB\0C".into(),
+            comment: "x\ny".into(),
+            ..b.clone()
+        };
+        let line = line_for(&c, false, true);
+        assert!(!line.contains(['\0', '\x1f', '\n']), "{line:?}");
+        let long = App { comment: "é".repeat(200), ..b };
+        assert!(line_for(&long, false, true).chars().count() < 90);
     }
 
     #[test]

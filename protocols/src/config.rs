@@ -566,6 +566,10 @@ pub struct HyprlandCfg {
     pub animations: Animations,
     pub terminal: String,
     pub launcher: String,
+    /// Lanceur fuzzel : affiche l'icône de chaque application.
+    pub launcher_icons: bool,
+    /// Lanceur fuzzel : ajoute la description (`Comment` du .desktop) après le nom.
+    pub launcher_descriptions: bool,
     pub layout: String,
     /// Disposition du clavier : `auto` (déduite de la langue du système), `fr`, `us`… et variante éventuelle.
     pub keyboard_layout: String,
@@ -628,6 +632,8 @@ impl Default for HyprlandCfg {
             animations: Animations::default(),
             terminal: "foot".into(),
             launcher: "fuzzel".into(),
+            launcher_icons: false,
+            launcher_descriptions: false,
             layout: "dwindle".into(),
             keyboard_layout: "auto".into(),
             keyboard_variant: String::new(),

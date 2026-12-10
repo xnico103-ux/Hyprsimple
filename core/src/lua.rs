@@ -57,11 +57,13 @@ fn shell_quote(s: &str) -> String {
 /// sans doublon (pas de liste de processus ni d'exécutables), et le terminal pour les applications qui
 /// en demandent un. Une commande personnalisée est laissée telle quelle.
 /// Il suit aussi le thème : `generated/fuzzel.ini` (voir `fuzzel.rs`).
-fn launcher_command(launcher: &str, terminal: &str) -> String {
+fn launcher_command(launcher: &str, terminal: &str, icons: bool, descriptions: bool) -> String {
     if launcher.trim() == "fuzzel" {
         format!(
-            "hyprsimple-core launcher {} \"${{XDG_CONFIG_HOME:-$HOME/.config}}/hyprsimple/generated/fuzzel.ini\"",
-            shell_quote(terminal)
+            "hyprsimple-core launcher {} \"${{XDG_CONFIG_HOME:-$HOME/.config}}/hyprsimple/generated/fuzzel.ini\"{}{}",
+            shell_quote(terminal),
+            if icons { " --icons" } else { "" },
+            if descriptions { " --descriptions" } else { "" }
         )
     } else {
         launcher.to_string()
@@ -86,7 +88,9 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
         "local launcher = {}\n",
         q(&launcher_command(
             &h.launcher,
-            &crate::system::terminal(&h.terminal)
+            &crate::system::terminal(&h.terminal),
+            h.launcher_icons,
+            h.launcher_descriptions
         ))
     );
     // Une session lancée depuis un gestionnaire de connexion n'a souvent pas ~/.local/bin dans son PATH :
@@ -342,8 +346,19 @@ mod tests {
 
     #[test]
     fn terminal_name_cannot_inject_shell_commands() {
-        let c = launcher_command("fuzzel", "foot'; touch /tmp/x; echo '");
+        let c = launcher_command("fuzzel", "foot'; touch /tmp/x; echo '", false, false);
         assert!(c.contains(r"'foot'\''; touch /tmp/x; echo '\''"), "{c}");
+    }
+
+    #[test]
+    fn launcher_flags_follow_settings() {
+        let c = launcher_command("fuzzel", "foot", true, true);
+        assert!(c.ends_with(" --icons --descriptions"), "{c}");
+        let c = launcher_command("fuzzel", "foot", false, true);
+        assert!(c.ends_with("fuzzel.ini\" --descriptions"), "{c}");
+        assert!(!launcher_command("fuzzel", "foot", false, false).contains("--"));
+        // Lanceur personnalisé : laissé tel quel, sans options ajoutées.
+        assert_eq!(launcher_command("wofi", "foot", true, true), "wofi");
     }
 
     #[test]

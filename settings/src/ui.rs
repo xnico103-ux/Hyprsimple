@@ -102,6 +102,8 @@ fn form_from(d: &Draft) -> Form {
         hy_floating: d.get("hyprland.window_mode") == "floating",
         hy_terminal: g("hyprland.terminal"),
         hy_launcher: g("hyprland.launcher"),
+        hy_launcher_icons: b("hyprland.launcher_icons"),
+        hy_launcher_desc: b("hyprland.launcher_descriptions"),
         hy_keyboard: g("hyprland.keyboard_layout"),
         hy_shortcuts: window_shortcuts(d).into(),
         hy_cursor_size: g("hyprland.cursor_size"),

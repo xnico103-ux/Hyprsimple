@@ -430,6 +430,8 @@ impl Draft {
         put("hyprland.window_mode", h.window_mode.name().to_string());
         put("hyprland.terminal", h.terminal.clone());
         put("hyprland.launcher", h.launcher.clone());
+        put("hyprland.launcher_icons", s(h.launcher_icons));
+        put("hyprland.launcher_descriptions", s(h.launcher_descriptions));
         put("hyprland.keyboard_layout", h.keyboard_layout.clone());
         put("hyprland.keyboard_variant", h.keyboard_variant.clone());
         put("hyprland.cursor_theme", h.cursor_theme.clone());
@@ -639,6 +641,8 @@ impl Draft {
             },
             terminal: self.get("hyprland.terminal").trim().to_string(),
             launcher: self.get("hyprland.launcher").trim().to_string(),
+            launcher_icons: parse_bool(self.get("hyprland.launcher_icons")),
+            launcher_descriptions: parse_bool(self.get("hyprland.launcher_descriptions")),
             layout: self.get("hyprland.layout").to_string(),
             keyboard_layout: self.get("hyprland.keyboard_layout").trim().to_string(),
             keyboard_variant: self.get("hyprland.keyboard_variant").trim().to_string(),

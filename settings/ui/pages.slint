@@ -799,6 +799,17 @@ export component HyprlandPage inherits VerticalLayout {
             text <=> Backend.form.hy-launcher;
             edited(t) => { Backend.edit("hyprland.launcher", t); }
         }
+        Toggle {
+            text: "Lanceur : afficher l'icône de chaque application";
+            checked <=> Backend.form.hy-launcher-icons;
+            flipped(c) => { Backend.edit("hyprland.launcher_icons", c ? "true" : "false"); }
+        }
+        Toggle {
+            text: "Lanceur : afficher la description de chaque application";
+            checked <=> Backend.form.hy-launcher-desc;
+            flipped(c) => { Backend.edit("hyprland.launcher_descriptions", c ? "true" : "false"); }
+        }
+        Hint { text: "Valable pour le lanceur par défaut (fuzzel). Les icônes viennent de ton thème d'icônes ; la description (ligne Comment du .desktop) s'ajoute après le nom et sert aussi à la recherche."; }
         Field {
             label: "Clavier (auto = selon la langue du système, fr, us…)";
             text <=> Backend.form.hy-keyboard;

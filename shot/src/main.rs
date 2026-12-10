@@ -1,5 +1,5 @@
 //! hyprsimple-shot : capture d'écran (équivalent de Spectacle). Un programme qui s'exécute puis
-//! se termine : aucun service. Image PNG dans le dossier Images, copiée dans le presse-papiers
+//! se termine : aucun service. Image PNG dans le dossier de Spectacle, copiée dans le presse-papiers
 //! (si `wl-copy` est installé) et notification (si `notify-send` est installé).
 mod capture;
 mod select;
@@ -16,7 +16,7 @@ const USAGE: &str = "hyprsimple-shot — capture d'écran
   hyprsimple-shot window    la fenêtre active
 
 options : --delay <secondes>   attendre avant de capturer (menus, infobulles)
-          --dir <dossier>      où enregistrer (défaut : dossier de Spectacle, sinon ~/Images ou ~/Pictures)
+          --dir <dossier>      où enregistrer (défaut : dossier de Spectacle, sinon Images/Screenshots)
           --no-copy            ne pas copier dans le presse-papiers";
 
 struct Monitor {
@@ -77,8 +77,9 @@ fn crop(img: &Image, (x, y, w, h): (f64, f64, f64, f64), scale: f64) -> Result<I
 }
 
 /// Dossier de destination, dans l'ordre : celui choisi dans Spectacle (`~/.config/spectaclerc`,
-/// clé `defaultSaveLocation`), puis le dossier Images de l'utilisateur (`user-dirs.dirs`), puis
-/// `~/Images` ou `~/Pictures`. Les captures vont directement dedans, comme Spectacle.
+/// clé `defaultSaveLocation`) ; à défaut, `Screenshots` dans le dossier Images de l'utilisateur
+/// (`user-dirs.dirs`, puis `~/Images` ou `~/Pictures`), qui est le défaut de Spectacle depuis la
+/// 24.02 (KDE bug 474594).
 fn pictures_dir() -> PathBuf {
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
     let cfg = std::env::var_os("XDG_CONFIG_HOME")
@@ -91,17 +92,17 @@ fn pictures_dir() -> PathBuf {
     {
         return d;
     }
-    if let Some(d) = std::fs::read_to_string(cfg.join("user-dirs.dirs"))
+    let base = std::fs::read_to_string(cfg.join("user-dirs.dirs"))
         .ok()
         .and_then(|t| parse_user_pictures(&t, &home))
-    {
-        return d;
-    }
-    ["Images", "Pictures"]
-        .iter()
-        .map(|d| home.join(d))
-        .find(|p| p.is_dir())
-        .unwrap_or_else(|| home.join("Pictures"))
+        .or_else(|| {
+            ["Images", "Pictures"]
+                .iter()
+                .map(|d| home.join(d))
+                .find(|p| p.is_dir())
+        })
+        .unwrap_or_else(|| home.join("Pictures"));
+    base.join("Screenshots")
 }
 
 fn percent_decode(s: &str) -> String {

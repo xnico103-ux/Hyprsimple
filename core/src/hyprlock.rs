@@ -49,9 +49,18 @@ pub fn config(t: &ThemeCfg) -> String {
         clock.1
     );
     if t.lock_show_date {
-        // Juste sous l'horloge (y positif = vers le haut dans Hyprlock).
-        let gap = i32::try_from(size).unwrap_or(72) * 7 / 10;
-        let (x, y) = (clock.2, clock.3 - gap);
+        // Juste sous l'horloge (y positif = vers le haut dans Hyprlock). Hyprlock ancre la boîte du
+        // texte par son bord : centré → on décale du centre ; en haut → la date démarre sous toute
+        // la hauteur de la boîte de l'horloge (~1,15 × la taille) ; en bas → sa boîte (~24 px) se
+        // termine sur le bord bas de celle de l'horloge. Le x est décalé de la marge interne de la
+        // grosse police (le chiffre le plus à gauche ne touche pas le bord de sa boîte).
+        let s = i32::try_from(size).unwrap_or(72);
+        let (dx, y) = match clock.1 {
+            "top" => (s / 20, clock.3 - s * 115 / 100),
+            "bottom" => (0, clock.3 - 24),
+            _ => (0, clock.3 - s * 7 / 10),
+        };
+        let x = clock.2 + if clock.0 == "left" { dx } else { 0 };
         let _ = writeln!(
             o,
             "label {{\n    monitor =\n    text = cmd[update:60000] date +'%A %-d %B'\n    color = {}\n    font_size = 16\n    font_family = {}\n    position = {x}, {y}\n    halign = {}\n    valign = {}\n}}\n",
@@ -129,6 +138,33 @@ mod tests {
         assert!(at(LockLayout::Center, "position = 0, 160"));
         assert!(at(LockLayout::Left, "halign = left"));
         assert!(at(LockLayout::Bottom, "valign = bottom"));
+    }
+
+    #[test]
+    fn date_sits_below_the_clock_box_in_every_layout() {
+        // Position (y) de la date, lue dans la config générée : toujours plus bas que l'horloge, et
+        // en haut de l'écran (Left) elle ne doit plus chevaucher la boîte de l'horloge.
+        let ys = |l| {
+            let t = ThemeCfg {
+                lock_layout: l,
+                lock_show_date: true,
+                lock_clock_size: 120,
+                ..Default::default()
+            };
+            let s = config(&t);
+            let v: Vec<i32> = s
+                .lines()
+                .filter(|l| l.trim().starts_with("position = "))
+                .filter_map(|l| l.trim()[11..].split(',').nth(1)?.trim().parse().ok())
+                .collect();
+            (v[0], v[1])
+        };
+        for l in [LockLayout::Center, LockLayout::Left, LockLayout::Bottom] {
+            let (clock, date) = ys(l);
+            assert!(date < clock, "date sous l'horloge");
+        }
+        let (c, d) = ys(LockLayout::Left);
+        assert!(c - d >= 120, "pas de chevauchement : {c} → {d}");
     }
 
     #[test]
