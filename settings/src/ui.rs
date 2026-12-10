@@ -701,7 +701,7 @@ pub fn parse_args(args: &[String]) -> Args {
             _ => {}
         }
     }
-    a.page = a.page.clamp(0, 10);
+    a.page = a.page.clamp(0, 13);
     a
 }
 

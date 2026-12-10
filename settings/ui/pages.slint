@@ -707,6 +707,55 @@ export component HyprlandPage inherits VerticalLayout {
         }
     }
     Card {
+        title: "Fenêtres";
+        Toggle {
+            text: "Fenêtres flottantes (comme Windows), au lieu de la mosaïque";
+            checked <=> Backend.form.hy-floating;
+            flipped(c) => { Backend.edit("hyprland.window_mode", c ? "floating" : "tiling"); }
+        }
+        Toggle {
+            text: "Barre de titre (plugin hyprbars) : fermer, agrandir, double-clic";
+            checked <=> Backend.form.hy-titlebars;
+            flipped(c) => { Backend.edit("hyprland.titlebars", c ? "true" : "false"); }
+        }
+        Hint { text: "Ce réglage est le mode par défaut. Chaque fenêtre peut ensuite être basculée à la main sans conflit. " + Backend.form.hy-shortcuts + ". Les touches se changent dans la page Raccourcis."; }
+        Choice {
+            label: "Disposition";
+            options: Backend.layouts;
+            value <=> Backend.form.hy-layout;
+            selected(v) => { Backend.edit("hyprland.layout", v); }
+        }
+    }
+}
+
+export component WorkspacesPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
+        title: "Bureaux virtuels";
+        HorizontalLayout {
+            spacing: 12px;
+            Field {
+                label: "Bureaux toujours présents (0 à 20)";
+                hint: "0 : créés à l'usage, comme par défaut.";
+                text <=> Backend.form.hy-ws-count;
+                edited(t) => { Backend.edit("hyprland.workspace_count", t); }
+            }
+        }
+        Hint { text: "Super + 1…9 change de bureau, Super + Maj + 1…9 y envoie la fenêtre (modifiable dans Raccourcis). Un bureau « toujours présent » apparaît dans la barre même vide ; les autres naissent quand on y va et disparaissent vides. Nom facultatif, affiché dans la barre :"; }
+        for ws in Backend.ws-rows: Field {
+            label: "Bureau " + ws.n;
+            placeholder: "(sans nom)";
+            text: ws.name;
+            edited(t) => { Backend.ws-name(ws.n, t); }
+        }
+    }
+}
+
+export component InputPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
         title: "Curseur de la souris";
         for t in Backend.cursor-themes: HorizontalLayout {
             spacing: 12px;
@@ -742,53 +791,20 @@ export component HyprlandPage inherits VerticalLayout {
         Hint { text: "Appliqué tout de suite à Hyprland, à Xwayland et aux applications GTK ; les programmes déjà ouverts peuvent garder l'ancien curseur jusqu'à leur redémarrage. Thèmes lus dans ~/.local/share/icons, ~/.icons et /usr/share/icons."; }
     }
     Card {
-        title: "Bureaux virtuels";
-        HorizontalLayout {
-            spacing: 12px;
-            Field {
-                label: "Bureaux toujours présents (0 à 20)";
-                hint: "0 : créés à l'usage, comme par défaut.";
-                text <=> Backend.form.hy-ws-count;
-                edited(t) => { Backend.edit("hyprland.workspace_count", t); }
-            }
-        }
-        Hint { text: "Super + 1…9 change de bureau, Super + Maj + 1…9 y envoie la fenêtre (modifiable dans Raccourcis). Un bureau « toujours présent » apparaît dans la barre même vide ; les autres naissent quand on y va et disparaissent vides. Nom facultatif, affiché dans la barre :"; }
-        for ws in Backend.ws-rows: Field {
-            label: "Bureau " + ws.n;
-            placeholder: "(sans nom)";
-            text: ws.name;
-            edited(t) => { Backend.ws-name(ws.n, t); }
+        title: "Clavier";
+        Field {
+            label: "Clavier (auto = selon la langue du système, fr, us…)";
+            text <=> Backend.form.hy-keyboard;
+            edited(t) => { Backend.edit("hyprland.keyboard_layout", t); }
         }
     }
+}
+
+export component AppsPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
     Card {
-        title: "Thème des applications";
-        Choice {
-            label: "Clair ou sombre";
-            options: Backend.app-schemes;
-            value <=> Backend.form.hy-scheme;
-            selected(v) => { Backend.edit("hyprland.app_scheme", v); }
-        }
-        Hint { text: "auto : suit la couleur de fond du thème Hyprsimple ; dark ou light : choix manuel. Appliqué aux applications GTK, libadwaita, Electron (Discord…), Flutter et Qt via le portail ; les programmes déjà ouverts le prennent souvent à chaud, sinon au prochain lancement."; }
-    }
-    Card {
-        title: "Fenêtres et programmes";
-        Toggle {
-            text: "Fenêtres flottantes (comme Windows), au lieu de la mosaïque";
-            checked <=> Backend.form.hy-floating;
-            flipped(c) => { Backend.edit("hyprland.window_mode", c ? "floating" : "tiling"); }
-        }
-        Toggle {
-            text: "Barre de titre (plugin hyprbars) : fermer, agrandir, double-clic";
-            checked <=> Backend.form.hy-titlebars;
-            flipped(c) => { Backend.edit("hyprland.titlebars", c ? "true" : "false"); }
-        }
-        Hint { text: "Ce réglage est le mode par défaut. Chaque fenêtre peut ensuite être basculée à la main sans conflit. " + Backend.form.hy-shortcuts + ". Les touches se changent dans la page Raccourcis."; }
-        Choice {
-            label: "Disposition";
-            options: Backend.layouts;
-            value <=> Backend.form.hy-layout;
-            selected(v) => { Backend.edit("hyprland.layout", v); }
-        }
+        title: "Programmes";
         Field {
             label: "Terminal";
             text <=> Backend.form.hy-terminal;
@@ -810,11 +826,16 @@ export component HyprlandPage inherits VerticalLayout {
             flipped(c) => { Backend.edit("hyprland.launcher_descriptions", c ? "true" : "false"); }
         }
         Hint { text: "Valable pour le lanceur par défaut (fuzzel). Les icônes viennent de ton thème d'icônes ; la description (ligne Comment du .desktop) s'ajoute après le nom et sert aussi à la recherche."; }
-        Field {
-            label: "Clavier (auto = selon la langue du système, fr, us…)";
-            text <=> Backend.form.hy-keyboard;
-            edited(t) => { Backend.edit("hyprland.keyboard_layout", t); }
+    }
+    Card {
+        title: "Thème des applications";
+        Choice {
+            label: "Clair ou sombre";
+            options: Backend.app-schemes;
+            value <=> Backend.form.hy-scheme;
+            selected(v) => { Backend.edit("hyprland.app_scheme", v); }
         }
+        Hint { text: "auto : suit la couleur de fond du thème Hyprsimple ; dark ou light : choix manuel. Appliqué aux applications GTK, libadwaita, Electron (Discord…), Flutter et Qt via le portail ; les programmes déjà ouverts le prennent souvent à chaud, sinon au prochain lancement."; }
     }
 }
 

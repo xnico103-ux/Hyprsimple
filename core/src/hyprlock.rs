@@ -38,9 +38,27 @@ pub fn config(t: &ThemeCfg) -> String {
         LockLayout::Left => (("left", "top", 80, -80), ("left", "bottom", 80, 80)),
         LockLayout::Bottom => (("center", "bottom", 0, 90), ("center", "center", 0, 0)),
     };
+    // Heure seule : le `$TIME` de Hyprlock. Avec la date : UN seul label sur deux lignes (heure en
+    // grand, date en petit via le balisage pango), aligné par `text_align`. Deux labels séparés
+    // ne s'alignaient jamais bien : Hyprlock ancre chaque boîte de texte par son bord, et la
+    // marge interne d'une police de 120 px n'est pas celle d'une police de 16 px.
+    let text_align = match clock.0 {
+        "left" => "left",
+        _ => "center",
+    };
+    let text = if t.lock_show_date {
+        // Taille en 1024e de point, comme celle de la police du label (même unité).
+        let small = 16 * 1024;
+        format!(
+            "cmd[update:1000] printf '%s\\n<span size=\"{small}\" foreground=\"{}\">%s</span>' \"$(date +%H:%M)\" \"$(date +'%A %-d %B')\"",
+            pango(&t.muted)
+        )
+    } else {
+        "$TIME".to_string()
+    };
     let _ = writeln!(
         o,
-        "label {{\n    monitor =\n    text = $TIME\n    color = {}\n    font_size = {size}\n    font_family = {}\n    position = {}, {}\n    halign = {}\n    valign = {}\n}}\n",
+        "label {{\n    monitor =\n    text = {text}\n    text_align = {text_align}\n    color = {}\n    font_size = {size}\n    font_family = {}\n    position = {}, {}\n    halign = {}\n    valign = {}\n}}\n",
         color(&t.foreground),
         t.font_mono,
         clock.2,
@@ -48,28 +66,6 @@ pub fn config(t: &ThemeCfg) -> String {
         clock.0,
         clock.1
     );
-    if t.lock_show_date {
-        // Juste sous l'horloge (y positif = vers le haut dans Hyprlock). Hyprlock ancre la boîte du
-        // texte par son bord : centré → on décale du centre ; en haut → la date démarre sous toute
-        // la hauteur de la boîte de l'horloge (~1,15 × la taille) ; en bas → sa boîte (~24 px) se
-        // termine sur le bord bas de celle de l'horloge. Le x est décalé de la marge interne de la
-        // grosse police (le chiffre le plus à gauche ne touche pas le bord de sa boîte).
-        let s = i32::try_from(size).unwrap_or(72);
-        let (dx, y) = match clock.1 {
-            "top" => (s / 20, clock.3 - s * 115 / 100),
-            "bottom" => (0, clock.3 - 24),
-            _ => (0, clock.3 - s * 7 / 10),
-        };
-        let x = clock.2 + if clock.0 == "left" { dx } else { 0 };
-        let _ = writeln!(
-            o,
-            "label {{\n    monitor =\n    text = cmd[update:60000] date +'%A %-d %B'\n    color = {}\n    font_size = 16\n    font_family = {}\n    position = {x}, {y}\n    halign = {}\n    valign = {}\n}}\n",
-            color(&t.muted),
-            t.font_mono,
-            clock.0,
-            clock.1
-        );
-    }
     let _ = writeln!(
         o,
         "input-field {{\n    monitor =\n    size = 280, 52\n    outline_thickness = {}\n    rounding = {}\n    inner_color = {}\n    outer_color = {}\n    check_color = {}\n    fail_color = {}\n    capslock_color = {}\n    font_color = {}\n    font_family = {}\n    dots_spacing = 0.3\n    fade_on_empty = false\n    placeholder_text = <span foreground=\"{}\">Mot de passe</span>\n    fail_text = $FAIL\n    position = {}, {}\n    halign = {}\n    valign = {}\n}}",
@@ -141,30 +137,25 @@ mod tests {
     }
 
     #[test]
-    fn date_sits_below_the_clock_box_in_every_layout() {
-        // Position (y) de la date, lue dans la config générée : toujours plus bas que l'horloge, et
-        // en haut de l'écran (Left) elle ne doit plus chevaucher la boîte de l'horloge.
-        let ys = |l| {
-            let t = ThemeCfg {
-                lock_layout: l,
-                lock_show_date: true,
-                lock_clock_size: 120,
-                ..Default::default()
-            };
-            let s = config(&t);
-            let v: Vec<i32> = s
-                .lines()
-                .filter(|l| l.trim().starts_with("position = "))
-                .filter_map(|l| l.trim()[11..].split(',').nth(1)?.trim().parse().ok())
-                .collect();
-            (v[0], v[1])
+    fn date_shares_the_clock_label_so_edges_always_align() {
+        let t = ThemeCfg {
+            lock_layout: LockLayout::Left,
+            lock_show_date: true,
+            ..Default::default()
         };
-        for l in [LockLayout::Center, LockLayout::Left, LockLayout::Bottom] {
-            let (clock, date) = ys(l);
-            assert!(date < clock, "date sous l'horloge");
-        }
-        let (c, d) = ys(LockLayout::Left);
-        assert!(c - d >= 120, "pas de chevauchement : {c} → {d}");
+        let s = config(&t);
+        // Un seul label, aligné à gauche en mode Left ; plus de label séparé pour la date.
+        assert_eq!(s.matches("label {").count(), 1, "{s}");
+        assert!(s.contains("text_align = left"));
+        assert!(s.contains("date +%H:%M") && s.contains("<span size=\"16384\""));
+        assert!(!s.contains("font_size = 16\n"));
+        let c = ThemeCfg {
+            lock_show_date: true,
+            ..Default::default()
+        };
+        assert!(config(&c).contains("text_align = center"));
+        // Sans date : l'horloge native de Hyprlock, inchangée.
+        assert!(config(&ThemeCfg::default()).contains("text = $TIME"));
     }
 
     #[test]
@@ -189,6 +180,7 @@ mod tests {
             "monitor",
             "color",
             "text",
+            "text_align",
             "font_size",
             "font_family",
             "position",
