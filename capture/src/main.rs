@@ -37,7 +37,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     Err(e) => format!("hyprsimple-shot introuvable ou illisible : {e}"),
                 };
                 eprintln!("hyprsimple-capture: {msg}");
-                let _ = Command::new("notify-send").args(["Capture d'écran", &msg]).status();
+                let _ = Command::new("notify-send").args(["Hyprshot", &msg]).status();
             }
             let _ = slint::quit_event_loop();
         });

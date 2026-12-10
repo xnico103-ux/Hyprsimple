@@ -235,6 +235,11 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
         w,
         "hl.window_rule({{ name = \"hyprsimple-dialogs\", match = {{ class = \"^(zenity|yad|kdialog)$\" }}, float = true }})"
     );
+    // Hyprshot (bouton de capture) s'ouvre en popup flottant, pas en tuile.
+    let _ = writeln!(
+        w,
+        "hl.window_rule({{ name = \"hyprsimple-hyprshot\", match = {{ class = \"^hyprsimple-capture$\" }}, float = true }})"
+    );
     // Une fenêtre en plein écran (jeu, vidéo) empêche verrouillage et extinction par Hypridle :
     // la plupart des jeux (Minecraft/GLFW, SDL) ne demandent pas d'inhibition eux-mêmes.
     let _ = writeln!(
@@ -449,6 +454,12 @@ mod tests {
         assert!(s.contains(
             "hl.window_rule({ name = \"hyprsimple-floating\", match = { class = \".*\" }, float = true })"
         ));
+    }
+
+    #[test]
+    fn hyprshot_popup_is_floating() {
+        let s = generate(&ThemeCfg::default(), &HyprlandCfg::default(), &BarCfg::default());
+        assert!(s.contains("name = \"hyprsimple-hyprshot\", match = { class = \"^hyprsimple-capture$\" }, float = true"));
     }
 
     #[test]
