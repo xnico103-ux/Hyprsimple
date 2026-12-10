@@ -143,10 +143,6 @@ button {{ background-color: transparent; color: {fg}; min-height: 0; min-width: 
         ),
     });
     o.push_str("#bar .clock .label { background: none; border: none; padding: 0; margin: 0; }\n");
-    // Le texte d'un carreau de bureau est aussi un `.label` : sans ceci, `#bar .label` (pilule,
-    // contour, souligné…) l'emporte sur `.workspaces .item label` et ajoute fond, bordure et marges
-    // dans le carreau, qui n'est alors plus carré. La couleur reste celle du carreau (actif/inactif).
-    o.push_str("#bar .workspaces .item label, #bar .workspaces .item .label { background: none; border: none; border-radius: 0; padding: 0; margin: 0; min-width: 0; min-height: 0; color: inherit; letter-spacing: 0; }\n");
     // Couleur propre à chaque widget (`#hs-<nom>` : voir `module`).
     for (w, c) in &t.widget_colors {
         let _ = writeln!(o, "#hs-{w} {{ color: {}; }}", &c[..7]);
@@ -156,6 +152,20 @@ button {{ background-color: transparent; color: {fg}; min-height: 0; min-width: 
         o.push_str("/* extra_css du thème */\n");
         o.push_str(t.extra_css.trim());
         o.push('\n');
+    }
+    // Les carreaux de bureau restent carrés quoi que dise le CSS du thème. Les thèmes sont copiés
+    // chez l'utilisateur une seule fois : une copie ancienne garde des règles comme
+    // `.workspaces .item.focused { border-bottom: none; }` (le carreau actif perd 2 px de haut)
+    // ou `border-bottom-color: transparent` (contour ouvert en bas). Ce bloc vient donc APRÈS
+    // l'extra_css : même épaisseur de bordure sur les quatre côtés et mêmes dimensions minimales
+    // dans tous les états ; en style « contour », le carreau actif est entouré sur les quatre côtés.
+    o.push_str(".workspaces .item, .workspaces .item.focused, .workspaces .item.inactive, .workspaces .item.visible, .workspaces .item.urgent { border-style: solid; border-width: 2px; min-width: 20px; min-height: 20px; padding: 0; }\n");
+    if t.widget_style == WidgetStyle::Outline {
+        let _ = writeln!(
+            o,
+            ".workspaces .item.focused {{ border-color: {}; }}",
+            &t.accent[..7]
+        );
     }
     o
 }
@@ -239,24 +249,33 @@ mod tests {
     }
 
     #[test]
-    fn workspace_text_is_not_styled_as_a_bar_label_in_any_style() {
-        // Tous les styles de widget : la règle qui neutralise `#bar .label` dans un carreau doit
-        // exister et venir après les règles de style (à spécificité égale, la dernière gagne).
-        for style in [
-            WidgetStyle::Plain,
-            WidgetStyle::Pill,
-            WidgetStyle::Outline,
-            WidgetStyle::Underline,
+    fn workspace_squares_survive_stale_theme_css() {
+        // Ancienne copie du thème nothing (copiée une fois chez l'utilisateur) : ces règles
+        // ôtaient le bord du bas du carreau actif. Le bloc final doit les annuler, dans tous les styles.
+        for stale in [
+            ".workspaces .item.focused { border-bottom: none; }",
+            ".workspaces .item.focused { border-bottom-color: transparent; }",
         ] {
-            let t = ThemeCfg {
-                widget_style: style,
-                ..Default::default()
-            };
-            let c = css(&t, 36);
-            let fix = c.find("#bar .workspaces .item label").expect("règle absente");
-            let last_label_rule = c.rfind("#bar .label, #bar .clock {").unwrap_or(0);
-            assert!(fix > last_label_rule, "{style:?}: la règle doit venir après");
-            assert!(c.contains("color: inherit"));
+            for style in [
+                WidgetStyle::Plain,
+                WidgetStyle::Pill,
+                WidgetStyle::Outline,
+                WidgetStyle::Underline,
+            ] {
+                let t = ThemeCfg {
+                    widget_style: style,
+                    extra_css: stale.into(),
+                    ..Default::default()
+                };
+                let c = css(&t, 36);
+                let theme_rule = c.find(stale).expect("extra_css présent");
+                let fix = c.rfind("border-style: solid; border-width: 2px").expect("bloc final");
+                assert!(fix > theme_rule, "{style:?}: le bloc doit venir après l'extra_css");
+                if style == WidgetStyle::Outline {
+                    let last = c.rfind(".workspaces .item.focused { border-color:").unwrap();
+                    assert!(last > theme_rule, "contour fermé sur 4 côtés");
+                }
+            }
         }
     }
 
