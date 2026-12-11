@@ -589,6 +589,7 @@ fn push_boot(b: &Backend) {
         })
         .collect();
     b.set_boot_themes(ModelRc::new(VecModel::from(rows)));
+    b.set_keyring_note(ss(boot::secrets_text(boot::secrets_state())));
     let sessions: Vec<SessionRow> = boot::list_sessions(&[(
         std::path::Path::new("/usr/share/wayland-sessions"),
         "Wayland",

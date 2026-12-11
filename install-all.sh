@@ -10,6 +10,7 @@
 #   ./install-all.sh --no-system     saute Hyprland/Hyprlock/Hypridle/Ironbar (Hyprsimple seul)
 #   ./install-all.sh --no-ironbar    ne compile pas Ironbar si aucun paquet n'existe
 #   ./install-all.sh --plymouth      installe aussi l'écran de démarrage Plymouth (optionnel)
+#   ./install-all.sh --keyring       installe aussi un trousseau de mots de passe (gnome-keyring, optionnel)
 #
 # Variables : HYPRSIMPLE_REPO (défaut xnico103-ux/Hyprsimple), HYPRSIMPLE_SRC (défaut
 # ~/.local/src/hyprsimple), HYPRSIMPLE_BRANCH (défaut main).
@@ -25,7 +26,7 @@ REPO="${HYPRSIMPLE_REPO:-xnico103-ux/Hyprsimple}"
 BRANCH="${HYPRSIMPLE_BRANCH:-main}"
 SRC="${HYPRSIMPLE_SRC:-$HOME/.local/src/hyprsimple}"
 IRONBAR_REF="${HYPRSIMPLE_IRONBAR_REF:-v0.19.1}"
-DRY=0 YES=0 SYSTEM=1 IRONBAR=1 PLYMOUTH=0 NOCONF=""
+DRY=0 YES=0 SYSTEM=1 IRONBAR=1 PLYMOUTH=0 KEYRING=0 NOCONF=""
 
 for a in "$@"; do
     case "$a" in
@@ -34,7 +35,8 @@ for a in "$@"; do
         --no-system) SYSTEM=0 ;;
         --no-ironbar) IRONBAR=0 ;;
         --plymouth) PLYMOUTH=1 ;;
-        -h | --help) sed -n '2,20p' "$0"; exit 0 ;;
+        --keyring) KEYRING=1 ;;
+        -h | --help) sed -n '2,19p' "$0"; exit 0 ;;
         *) echo "option inconnue : $a (voir --help)" >&2; exit 2 ;;
     esac
 done
@@ -266,6 +268,39 @@ if [ "$PLYMOUTH" = 1 ]; then
     warn "  1. ajouter « plymouth » aux HOOKS de /etc/mkinitcpio.conf, après « base udev » (Arch) ;"
     warn "  2. ajouter « quiet splash » à la ligne de commande du noyau (systemd-boot, GRUB, Limine…) ;"
     warn "  3. reconstruire l'initramfs :  sudo mkinitcpio -P   (Fedora : sudo dracut -f ; Debian : sudo update-initramfs -u)."
+fi
+
+# ---------- trousseau de mots de passe (optionnel) ----------
+# Le trousseau fournit le service D-Bus « org.freedesktop.secrets » (Discord, lanceurs Minecraft,
+# Git, nm-applet… s'en servent). Il est lancé par D-Bus à la demande : aucun démon permanent.
+# Je n'ajoute JAMAIS un second fournisseur : deux services se disputeraient ce nom.
+if [ "$KEYRING" = 1 ]; then
+    PY=""; [ "$YES" = 1 ] && PY="-y"
+    say "Trousseau de mots de passe"
+    provider=""
+    for f in /usr/share/dbus-1/services/*.service; do
+        [ -e "$f" ] || continue
+        if grep -qs '^Name=org.freedesktop.secrets$' "$f"; then provider="$f"; break; fi
+    done
+    if [ -n "$provider" ]; then
+        say "Un fournisseur existe déjà ($(basename "$provider")) : rien à installer."
+    else
+        case "$FAMILY" in
+            arch) run $SUDO pacman -S --needed $NOCONF gnome-keyring libsecret ;;
+            fedora) run $SUDO dnf install $PY gnome-keyring libsecret ;;
+            debian) run $SUDO apt-get install $PY gnome-keyring libsecret-tools ;;
+            *) warn "Distribution non reconnue : installe gnome-keyring et libsecret toi-même." ;;
+        esac
+    fi
+    say "Il se lance à la première utilisation et demande alors un mot de passe pour créer le trousseau « login »."
+    warn "Pour qu'il se déverrouille tout seul à la connexion, il faut une ligne PAM (je ne modifie pas /etc/pam.d) :"
+    warn "  - mets le MÊME mot de passe au trousseau que celui de ton compte ;"
+    warn "  - dans le fichier PAM de ton gestionnaire de connexion (/etc/pam.d/sddm, /etc/pam.d/greetd, /etc/pam.d/login…), ajoute :"
+    warn "        auth     optional  pam_gnome_keyring.so            (à la fin des lignes « auth »)"
+    warn "        session  optional  pam_gnome_keyring.so auto_start (à la fin des lignes « session »)"
+    warn "  - fais d'abord une copie : sudo cp /etc/pam.d/<fichier> /etc/pam.d/<fichier>.bak (une erreur PAM peut t'empêcher de te connecter : garde un terminal root ouvert)."
+    warn "  - la connexion automatique sans mot de passe ne peut pas déverrouiller le trousseau."
+    say "Test : secret-tool store --label=test hyprsimple test  puis  secret-tool lookup hyprsimple test"
 fi
 
 # ---------- configuration Hyprland ----------

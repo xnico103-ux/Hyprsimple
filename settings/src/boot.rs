@@ -139,6 +139,52 @@ pub fn list_sessions(roots: &[(&Path, &'static str)]) -> Vec<Session> {
     out
 }
 
+/// État du service de secrets (`org.freedesktop.secrets`) : celui qu'utilisent Discord, les
+/// lanceurs Minecraft, Git, etc. pour ranger les mots de passe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Secrets {
+    /// Aucun fournisseur (gnome-keyring, KWallet…) n'est installé.
+    Absent,
+    /// Installé : D-Bus le démarre au premier besoin, rien ne tourne en attendant.
+    Activatable,
+    /// En cours d'exécution.
+    Running,
+}
+
+/// Lit la sortie de `busctl --user list` : colonnes `NAME PID PROCESS USER CONNECTION …`.
+/// Un nom seulement « activable » a `-` à la place du PID.
+pub fn parse_secrets(busctl: &str) -> Secrets {
+    for l in busctl.lines() {
+        let mut f = l.split_whitespace();
+        if f.next() == Some("org.freedesktop.secrets") {
+            return match f.next() {
+                Some("-") | None => Secrets::Activatable,
+                Some(_) => Secrets::Running,
+            };
+        }
+    }
+    Secrets::Absent
+}
+
+/// Interroge le bus de session (lecture seule, ne démarre rien).
+pub fn secrets_state() -> Secrets {
+    let mut cmd = std::process::Command::new("busctl");
+    cmd.args(["--user", "list", "--no-pager"]);
+    match protocols::proc::output(&mut cmd, std::time::Duration::from_secs(3)) {
+        Ok(o) => parse_secrets(&String::from_utf8_lossy(&o.stdout)),
+        Err(_) => Secrets::Absent,
+    }
+}
+
+/// Texte affiché dans la carte « Trousseau ».
+pub fn secrets_text(s: Secrets) -> &'static str {
+    match s {
+        Secrets::Absent => "Aucun trousseau détecté : les applications ne peuvent pas ranger tes mots de passe de façon chiffrée. Pour en installer un : ./install-all.sh --keyring",
+        Secrets::Activatable => "Un trousseau est installé. Il se lance tout seul quand une application en a besoin ; aucun processus ne tourne en attendant.",
+        Secrets::Running => "Un trousseau est actif : les applications compatibles (Discord, Git, lanceurs de jeux…) peuvent y ranger leurs identifiants.",
+    }
+}
+
 pub const PLYMOUTH_DIR: &str = "/usr/share/plymouth/themes";
 pub const PLYMOUTH_CONF: &str = "/etc/plymouth/plymouthd.conf";
 
@@ -183,6 +229,23 @@ mod tests {
         assert_eq!(
             current_theme("[Daemon]\nTheme=bgrt\nShowDelay=0\n").as_deref(),
             Some("bgrt")
+        );
+    }
+
+    #[test]
+    fn secrets_service_states() {
+        let head = "NAME PID PROCESS USER CONNECTION UNIT SESSION DESCRIPTION\n";
+        let off = format!("{head}org.freedesktop.portal.Desktop 812 xdg-desktop-por nix :1.5 - - -\n");
+        assert_eq!(parse_secrets(&off), Secrets::Absent);
+        let lazy = format!("{head}org.freedesktop.secrets - - - (activatable) - - -\n");
+        assert_eq!(parse_secrets(&lazy), Secrets::Activatable);
+        let on = format!("{head}org.freedesktop.secrets 4242 gnome-keyring-d nix :1.42 - - -\n");
+        assert_eq!(parse_secrets(&on), Secrets::Running);
+        assert_eq!(parse_secrets(""), Secrets::Absent);
+        // Un nom voisin ne compte pas.
+        assert_eq!(
+            parse_secrets("org.freedesktop.secretsX 1 a b c\n"),
+            Secrets::Absent
         );
     }
 

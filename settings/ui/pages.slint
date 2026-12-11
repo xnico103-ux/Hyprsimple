@@ -976,6 +976,11 @@ export component BootPage inherits VerticalLayout {
         if Backend.boot-note != "": Text { text: Backend.boot-note; color: Pal.text; wrap: word-wrap; }
     }
     Card {
+        title: "Trousseau de mots de passe";
+        Text { text: Backend.keyring-note; color: Pal.text; wrap: word-wrap; }
+        Hint { text: "Sert à Discord, aux lanceurs Minecraft, à Git… Il se déverrouille avec le mot de passe de ta session (le même que celui de ton compte). Sans trousseau, ces applications redemandent tes identifiants ou les rangent en clair."; }
+    }
+    Card {
         title: "Sessions Wayland proposées à la connexion";
         for s in Backend.sessions: VerticalLayout {
             spacing: 2px;
