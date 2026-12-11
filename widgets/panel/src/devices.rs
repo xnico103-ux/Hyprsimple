@@ -224,28 +224,30 @@ pub fn no_controller(text: &str) -> bool {
 /// Allume ou éteint l'adaptateur Bluetooth : débloquer la radio (rfkill) ne suffit pas, BlueZ
 /// garde l'adaptateur « éteint » tant qu'on ne le lui demande pas. Le résultat est vérifié dans
 /// l'état réel de l'adaptateur, pas dans le code de sortie ; sinon la raison est rendue.
+///
+/// Après un déblocage, beaucoup d'adaptateurs (Intel, Realtek, MediaTek) disparaissent puis
+/// reviennent le temps de recharger leur micrologiciel : « No default controller » pendant
+/// plusieurs secondes n'est donc pas une absence. On attend jusqu'à 15 s avant de conclure.
+/// Éteindre n'utilise que BlueZ (`power off`), sans bloquer la radio : un adaptateur bloqué
+/// par rfkill peut ne plus réapparaître aussitôt.
 pub fn set_bluetooth(on: bool) -> Result<(), String> {
     if on {
         run("rfkill", &["unblock", "bluetooth"]);
     }
     let sub = if on { "on" } else { "off" };
-    let mut last = String::new();
-    // L'adaptateur peut mettre un instant à apparaître après le déblocage.
-    for _ in 0..8 {
+    let mut last: String;
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    loop {
         last = bt(&["power", sub], Duration::from_secs(10)).unwrap_or_default();
         if bt_powered() == Some(on) {
-            last.clear();
+            return Ok(());
+        }
+        if (no_controller(&last) && !on) || std::time::Instant::now() >= deadline {
             break;
         }
-        if no_controller(&last) && !on {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(250));
+        std::thread::sleep(Duration::from_millis(400));
     }
-    if !on {
-        run("rfkill", &["block", "bluetooth"]);
-    }
-    if bt_powered() == Some(on) || (!on && no_controller(&last)) {
+    if !on && no_controller(&last) {
         return Ok(());
     }
     Err(bt_error(&last, on))
