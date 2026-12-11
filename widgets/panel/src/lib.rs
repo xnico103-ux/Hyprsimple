@@ -272,9 +272,19 @@ fn logout() -> Result<(), String> {
     Err("la session n'a pas pu quitter".into())
 }
 
+/// Commande dont les messages sont en anglais : `nmcli` traduit ses valeurs (« yes » → « oui »,
+/// « enabled » → « activé ») et le panneau les compare à l'anglais. Seuls les messages changent
+/// (`LC_MESSAGES`) : l'encodage reste celui de l'utilisateur, donc les noms de réseau accentués
+/// (« Café ») restent lisibles.
+pub fn command(prog: &str) -> Command {
+    let mut c = Command::new(prog);
+    c.env("LC_MESSAGES", "C").env("LANGUAGE", "C");
+    c
+}
+
 /// Sortie standard d'une commande, ou `None` si elle est absente ou échoue.
 pub fn out(prog: &str, args: &[&str]) -> Option<String> {
-    let o = protocols::proc::output(Command::new(prog).args(args), Duration::from_secs(5)).ok()?;
+    let o = protocols::proc::output(command(prog).args(args), Duration::from_secs(5)).ok()?;
     o.status
         .success()
         .then(|| String::from_utf8_lossy(&o.stdout).into_owned())
@@ -282,12 +292,12 @@ pub fn out(prog: &str, args: &[&str]) -> Option<String> {
 
 /// Comme `run`, avec un délai choisi (connexion Wi-Fi ou Bluetooth : plus de 10 s possibles).
 pub fn run_for(prog: &str, args: &[&str], limit: Duration) -> bool {
-    protocols::proc::status(Command::new(prog).args(args), limit).is_ok_and(|s| s.success())
+    protocols::proc::status(command(prog).args(args), limit).is_ok_and(|s| s.success())
 }
 
 /// Lance une commande et attend sa fin ; `true` si elle a réussi.
 pub fn run(prog: &str, args: &[&str]) -> bool {
-    protocols::proc::status(Command::new(prog).args(args), Duration::from_secs(10))
+    protocols::proc::status(command(prog).args(args), Duration::from_secs(10))
         .is_ok_and(|s| s.success())
 }
 
@@ -336,6 +346,14 @@ mod tests {
         assert_eq!(parse_ddc_brightness("VCP 10 C 30 60\n"), Some(50));
         assert_eq!(parse_ddc_brightness("Display not found\n"), None);
         assert_eq!(parse_ddc_brightness("VCP 10 C 5 0\n"), None);
+    }
+
+    #[test]
+    fn commands_speak_english() {
+        let c = command("nmcli");
+        let envs: Vec<_> = c.get_envs().collect();
+        assert!(envs.iter().any(|(k, v)| *k == "LC_MESSAGES" && *v == Some("C".as_ref())));
+        assert!(envs.iter().any(|(k, _)| *k == "LANGUAGE"));
     }
 
     #[test]

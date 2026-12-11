@@ -1,8 +1,7 @@
 //! Réseaux Wi-Fi et appareils Bluetooth : lecture de `nmcli` / `bluetoothctl` et connexion.
 //! Les analyseurs ne touchent pas à la machine, donc se testent ; seules `scan` et `connect`
 //! lancent des commandes.
-use crate::{out, run, run_for};
-use std::process::Command;
+use crate::{command, out, run, run_for};
 use std::time::Duration;
 
 /// Une ligne de la liste : identifiant (SSID ou adresse), nom affiché, détail, état connecté.
@@ -180,7 +179,7 @@ pub fn discover() {
 /// Sortie (stdout + stderr) d'une commande Bluetooth, quel que soit son code de sortie :
 /// `bluetoothctl` répond `0` même quand l'opération échoue, seul le texte dit la vérité.
 fn bt(args: &[&str], limit: Duration) -> Option<String> {
-    let o = protocols::proc::output(Command::new("bluetoothctl").args(args), limit).ok()?;
+    let o = protocols::proc::output(command("bluetoothctl").args(args), limit).ok()?;
     Some(format!(
         "{}{}",
         String::from_utf8_lossy(&o.stdout),
@@ -249,12 +248,31 @@ pub fn set_bluetooth(on: bool) -> Result<(), String> {
     if bt_powered() == Some(on) || (!on && no_controller(&last)) {
         return Ok(());
     }
-    Err(if no_controller(&last) {
-        "Bluetooth : aucun adaptateur (service arrêté ? sudo systemctl enable --now bluetooth)"
-            .to_string()
+    Err(bt_error(&last, on))
+}
+
+/// Pourquoi l'adaptateur n'a pas changé d'état, en une phrase qui dit quoi faire.
+fn bt_error(last: &str, on: bool) -> String {
+    let tool = bt(&["--version"], Duration::from_secs(3)).is_some();
+    let service = out("systemctl", &["is-active", "bluetooth"]).map(|s| s.trim().to_string());
+    bt_hint(tool, service.as_deref(), last, on)
+}
+
+/// `service` : sortie de `systemctl is-active bluetooth` (`None` : systemctl indisponible).
+pub fn bt_hint(tool: bool, service: Option<&str>, last: &str, on: bool) -> String {
+    if !tool {
+        "Bluetooth : bluetoothctl absent (installer le paquet bluez-utils)".into()
+    } else if service.is_some_and(|s| s != "active") {
+        "Bluetooth : service arrêté (sudo systemctl enable --now bluetooth)".into()
+    } else if no_controller(last) {
+        if on {
+            "Bluetooth : aucun adaptateur détecté (clé ou carte absente, pilote non chargé ?)".into()
+        } else {
+            "Bluetooth : aucun adaptateur".into()
+        }
     } else {
-        bt_failure(&last).unwrap_or_else(|| "Bluetooth : l'adaptateur ne répond pas".into())
-    })
+        bt_failure(last).unwrap_or_else(|| "Bluetooth : l'adaptateur ne répond pas".into())
+    }
 }
 
 /// Texte reçu de `bluetoothctl` sans les séquences de couleur (`ESC [ … lettre`) ni `\r`.
@@ -320,7 +338,7 @@ fn pair_session(mac: &str, limit: Duration) -> Result<(), String> {
     use std::process::Stdio;
     use std::sync::mpsc;
     use std::time::Instant;
-    let mut child = Command::new("bluetoothctl")
+    let mut child = command("bluetoothctl")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -499,7 +517,7 @@ pub fn connect(kind: &str, id: &str, active: bool) -> Result<(), Failure> {
 /// laisser derrière.
 pub fn connect_wifi_password(ssid: &str, password: &str) -> Result<(), String> {
     let before = profiles_for(ssid);
-    let mut cmd = Command::new("nmcli");
+    let mut cmd = command("nmcli");
     cmd.args(["--ask", "device", "wifi", "connect", ssid]);
     let input = format!("{password}\n");
     let ok =
@@ -626,6 +644,18 @@ mod tests {
     fn wifi_profiles_are_found_by_type() {
         let t = "u-1:802-11-wireless\nu-2:802-3-ethernet\nu-3:802-11-wireless\n";
         assert_eq!(wifi_uuids(t), ["u-1", "u-3"]);
+    }
+
+    #[test]
+    fn bluetooth_hints_name_the_cause() {
+        assert!(bt_hint(false, Some("active"), "", true).contains("bluez-utils"));
+        assert!(bt_hint(true, Some("inactive"), "No default controller available", true)
+            .contains("systemctl enable --now bluetooth"));
+        assert!(bt_hint(true, Some("active"), "No default controller available", true)
+            .contains("aucun adaptateur"));
+        assert!(bt_hint(true, Some("active"), "Failed to set power on: org.bluez.Error.Blocked", true)
+            .contains("Blocked"));
+        assert!(bt_hint(true, None, "", true).contains("ne répond pas"));
     }
 
     #[test]
