@@ -852,6 +852,33 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
     });
 
     let (w, s) = (ui.as_weak(), state.clone());
+    b.on_monitors_best(move || {
+        let Some(ui) = w.upgrade() else { return };
+        let b = ui.global::<Backend>();
+        let found = crate::modes::detect();
+        if found.is_empty() {
+            toast(&b, false, "Aucun écran lu : Hyprland ne répond pas à hyprctl.");
+            return;
+        }
+        let mut st = s.borrow_mut();
+        let d = &mut st.session.draft;
+        let mut changed = Vec::new();
+        for m in &found {
+            // Ligne existante du même nom : on ne change que le mode (position, échelle gardées).
+            if let Some(r) = d.monitors.iter_mut().find(|r| r[0] == m.name) {
+                r[1] = m.best.clone();
+            } else {
+                // Nouvelle ligne : échelle et position actuelles pour ne rien bouger d'autre.
+                d.monitors.push([m.name.clone(), m.best.clone(), "auto".into(), format!("{}", m.scale), "false".into()]);
+            }
+            changed.push(format!("{} : {} → {}", m.name, m.current, m.best));
+        }
+        push_rows(&b, &st.session.draft);
+        push_flags(&b, &st);
+        toast(&b, true, &format!("{} — clique sur « Appliquer ».", changed.join(" ; ")));
+    });
+
+    let (w, s) = (ui.as_weak(), state.clone());
     b.on_row_add(move |list| {
         let Some(ui) = w.upgrade() else { return };
         let mut st = s.borrow_mut();

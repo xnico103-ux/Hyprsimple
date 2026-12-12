@@ -3,6 +3,7 @@ mod boot;
 mod client;
 mod cursor;
 mod model;
+mod modes;
 mod picker;
 mod service;
 mod store;

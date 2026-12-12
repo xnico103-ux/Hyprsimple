@@ -113,6 +113,7 @@ export global Backend {
     in property <[MeterRow]> mon-gpus;
     in property <[MeterRow]> mon-disks;
     callback monitor-refresh();
+    callback monitors-best();
     callback boot-set(string);
 }
 

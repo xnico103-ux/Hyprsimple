@@ -685,8 +685,11 @@ export component MonitorsPage inherits VerticalLayout {
         if Backend.monitors.length == 0: Hint { text: "Aucun réglage : Hyprland choisit automatiquement."; }
         HorizontalLayout {
             alignment: start;
+            spacing: 8px;
             Btn { text: "+ Ajouter un écran"; clicked => { Backend.row-add("monitors"); } }
+            Btn { text: "Fréquence maximale"; clicked => { Backend.monitors-best(); } }
         }
+        Hint { text: "« Fréquence maximale » lit les modes réels de chaque écran branché et remplit le mode avec la résolution la plus haute à la fréquence la plus haute (ex. 2560x1440@165). Rien n'est appliqué avant « Appliquer ». « preferred » reprend le mode que l'écran déclare préféré : souvent 60 Hz."; }
     }
 }
 
