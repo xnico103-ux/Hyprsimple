@@ -666,7 +666,7 @@ fn new_row(list: &str) -> Option<Vec<String>> {
         "binds" => vec!["SUPER".into(), "".into(), "exec".into(), "".into()],
         "monitors" => vec![
             "".into(),
-            "preferred".into(),
+            "max".into(),
             "auto".into(),
             "1".into(),
             "false".into(),

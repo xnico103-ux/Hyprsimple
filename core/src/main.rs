@@ -15,6 +15,7 @@ mod ironbar;
 mod lid;
 mod lua;
 mod memory;
+mod modes;
 mod paths;
 mod server;
 mod session;
@@ -122,6 +123,7 @@ fn watch_hyprland(engine: Arc<Engine>, st: server::Shared) {
     let mut off: BTreeSet<String> = BTreeSet::new();
     let mut pauses = Pauses::default();
     let mut wait = 2u64;
+    let mut tried_modes: std::collections::HashSet<String> = std::collections::HashSet::new();
     loop {
         // Recalcule les pauses voulues depuis l'état courant et envoie la différence.
         let mut recompute =
@@ -140,6 +142,7 @@ fn watch_hyprland(engine: Arc<Engine>, st: server::Shared) {
             };
         // État initial (au démarrage et à chaque reconnexion à Hyprland) : on ne dépend pas
         // d'un événement futur pour savoir ce qui est déjà en plein écran ou éteint.
+        modes::apply(&dir, &engine.load().hyprland.monitors, &mut tried_modes);
         if let Some(s) = hypr::snapshot(&dir) {
             st.lock().unwrap_or_else(|e| e.into_inner()).fullscreen = !s.fullscreen.is_empty();
             fullscreen = s.fullscreen.into_iter().collect();
@@ -159,11 +162,14 @@ fn watch_hyprland(engine: Arc<Engine>, st: server::Shared) {
                 }
                 // Espace, écran actif, écran branché ou débranché, rechargement : tout est relu
                 // (ce dernier recalcule aussi les pauses avec les réglages éventuellement changés).
-                hypr::Event::Workspace
-                | hypr::Event::FocusedMon
-                | hypr::Event::MonitorAdded(_)
-                | hypr::Event::ConfigReloaded => true,
+                hypr::Event::MonitorAdded(_) | hypr::Event::ConfigReloaded => {
+                    // Écran branché ou config rechargée : fréquence maximale si rien n'est imposé.
+                    modes::apply(&dir, &engine.load().hyprland.monitors, &mut tried_modes);
+                    true
+                }
+                hypr::Event::Workspace | hypr::Event::FocusedMon => true,
                 hypr::Event::MonitorRemoved(output) => {
+                    tried_modes.retain(|k| !k.starts_with(&format!("{output}@")));
                     fullscreen.remove(&output);
                     off.remove(&output);
                     true

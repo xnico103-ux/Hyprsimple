@@ -133,7 +133,8 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
                 w,
                 "hl.monitor({{ output = {}, mode = {}, position = {}, scale = {} }})",
                 q(&m.name),
-                q(&m.mode),
+                // « max » n'existe pas pour Hyprland : mode sûr au chargement, `core` règle ensuite.
+                q(if m.mode.trim() == "max" { "preferred" } else { &m.mode }),
                 q(&m.position),
                 q(&format!("{}", m.scale))
             );
@@ -524,6 +525,21 @@ mod tests {
         assert!(s.contains("output = \"HDMI-A-1\", disabled = true"));
         assert!(s.contains("enabled = false"));
         assert!(!s.contains("hl.curve"));
+    }
+
+    #[test]
+    fn max_mode_is_never_sent_to_hyprland_as_is() {
+        let mut h = HyprlandCfg::default();
+        h.monitors = vec![Monitor {
+            name: "DP-2".into(),
+            mode: "max".into(),
+            position: "auto".into(),
+            scale: 1.0,
+            disabled: false,
+        }];
+        let s = generate(&ThemeCfg::default(), &h, &BarCfg::default());
+        assert!(s.contains("output = \"DP-2\", mode = \"preferred\""));
+        assert!(!s.contains("\"max\""));
     }
 
     #[test]

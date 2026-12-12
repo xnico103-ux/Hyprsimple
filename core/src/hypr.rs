@@ -322,7 +322,7 @@ pub fn dpms(dir: &Path, on: bool, monitor: Option<&str>) -> Result<(), String> {
     Err("Hyprland a refusé la commande".into())
 }
 
-fn valid_output(n: &str) -> bool {
+pub fn valid_output(n: &str) -> bool {
     !n.is_empty()
         && n.len() <= 32
         && n.bytes()

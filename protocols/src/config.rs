@@ -466,7 +466,8 @@ impl Component for ThemeCfg {
 pub struct Monitor {
     /// Nom de sortie (`DP-1`) ou vide pour le repli (`""` = tous les autres).
     pub name: String,
-    /// `préféré`, ou `1920x1080@144`.
+    /// `max` (résolution et fréquence les plus hautes de l'écran, réglées par `core`), `preferred`
+    /// (le mode que l'écran déclare préféré, souvent 60 Hz) ou `1920x1080@144`.
     #[serde(default = "d_mode")]
     pub mode: String,
     /// `auto` ou `1920x0`.
@@ -478,7 +479,7 @@ pub struct Monitor {
     pub disabled: bool,
 }
 fn d_mode() -> String {
-    "preferred".into()
+    "max".into()
 }
 fn d_pos() -> String {
     "auto".into()

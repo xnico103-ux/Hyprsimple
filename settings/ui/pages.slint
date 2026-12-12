@@ -657,7 +657,7 @@ export component MonitorsPage inherits VerticalLayout {
     alignment: start;
     Card {
         title: "Écrans";
-        Hint { text: "Nom de sortie (DP-1, HDMI-A-1, eDP-1…). Un nom vide s'applique à tous les autres écrans. Mode : preferred ou 1920x1080@144. Position : auto ou 1920x0."; }
+        Hint { text: "Nom de sortie (DP-1, HDMI-A-1, eDP-1…). Un nom vide s'applique à tous les autres écrans. Mode : max (résolution et fréquence les plus hautes, réglées tout seul), preferred (le mode que l'écran déclare préféré, souvent 60 Hz) ou 1920x1080@144. Sans ligne pour un écran, c'est max. Position : auto ou 1920x0."; }
         HorizontalLayout {
             spacing: 8px;
             ColHead { text: "Nom"; width: 140px; }
@@ -689,7 +689,7 @@ export component MonitorsPage inherits VerticalLayout {
             Btn { text: "+ Ajouter un écran"; clicked => { Backend.row-add("monitors"); } }
             Btn { text: "Fréquence maximale"; clicked => { Backend.monitors-best(); } }
         }
-        Hint { text: "« Fréquence maximale » lit les modes réels de chaque écran branché et remplit le mode avec la résolution la plus haute à la fréquence la plus haute (ex. 2560x1440@165). Rien n'est appliqué avant « Appliquer ». « preferred » reprend le mode que l'écran déclare préféré : souvent 60 Hz."; }
+        Hint { text: "« Fréquence maximale » écrit en dur (au lieu de max) : lit les modes réels de chaque écran branché et remplit le mode avec la résolution la plus haute à la fréquence la plus haute (ex. 2560x1440@165). Rien n'est appliqué avant « Appliquer ». « preferred » reprend le mode que l'écran déclare préféré : souvent 60 Hz."; }
     }
 }
 
