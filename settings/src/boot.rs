@@ -303,7 +303,7 @@ pub fn set_plymouth(id: &str) -> Result<(), String> {
     }
     run_admin(
         "Choisir le thème de l'écran de démarrage (Plymouth).",
-        "plymouth-set-default-theme -- \"$1\"",
+        "plymouth-set-default-theme \"$1\"",
         &[id],
         None,
     )
@@ -479,10 +479,10 @@ cat > "$n"
 grep -q '^HOOKS=' "$n"
 [ -e "$f.hyprsimple.bak" ] || cp -a "$f" "$f.hyprsimple.bak"
 mv "$n" "$f"
-plymouth-set-default-theme -R -- "$2""#;
+plymouth-set-default-theme -R "$2""#;
 
 /// Script (texte fixe) : choisit le thème et reconstruit l'initramfs.
-const ENABLE_REBUILD: &str = "plymouth-set-default-theme -R -- \"$1\"";
+const ENABLE_REBUILD: &str = "plymouth-set-default-theme -R \"$1\"";
 
 /// Active Plymouth : hook dans mkinitcpio si besoin, thème, reconstruction de l'initramfs.
 /// Ne touche pas aux paramètres du noyau (propres à chaque chargeur de démarrage).
