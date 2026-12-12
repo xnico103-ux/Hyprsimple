@@ -590,6 +590,38 @@ pub struct HyprlandCfg {
     /// Noms des bureaux : `1=Web, 2=Code`. Un bureau sans nom garde son numéro.
     pub workspace_names: String,
 }
+/// Touches multimédia du clavier : volume, micro, luminosité. PipeWire (`wpctl`) d'abord, PulseAudio
+/// (`pactl`) en repli ; la luminosité passe par `brightnessctl` (courbe exponentielle, jamais éteint).
+/// Commandes du wiki Hyprland (exemple Lua officiel).
+pub fn media_binds() -> Vec<Bind> {
+    let b = |key: &str, arg: &str| Bind {
+        mods: String::new(),
+        key: key.into(),
+        action: BindAction::Exec,
+        arg: arg.into(),
+    };
+    vec![
+        b(
+            "XF86AudioRaiseVolume",
+            "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+ || pactl set-sink-volume @DEFAULT_SINK@ +5%",
+        ),
+        b(
+            "XF86AudioLowerVolume",
+            "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- || pactl set-sink-volume @DEFAULT_SINK@ -5%",
+        ),
+        b(
+            "XF86AudioMute",
+            "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle || pactl set-sink-mute @DEFAULT_SINK@ toggle",
+        ),
+        b(
+            "XF86AudioMicMute",
+            "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle || pactl set-source-mute @DEFAULT_SOURCE@ toggle",
+        ),
+        b("XF86MonBrightnessUp", "brightnessctl -e4 -n2 set 5%+"),
+        b("XF86MonBrightnessDown", "brightnessctl -e4 -n2 set 5%-"),
+    ]
+}
+
 impl Default for HyprlandCfg {
     fn default() -> Self {
         let b = |mods: &str, key: &str, action, arg: &str| Bind {
@@ -621,6 +653,7 @@ impl Default for HyprlandCfg {
             b("SHIFT", "Print", BindAction::Exec, "hyprsimple-shot screen"),
             b("SUPER", "Print", BindAction::Exec, "hyprsimple-shot window"),
         ];
+        binds.extend(media_binds());
         for i in 1..=9 {
             let k = i.to_string();
             binds.push(b("SUPER", &k, BindAction::Workspace, &k));
@@ -693,6 +726,12 @@ impl Component for HyprlandCfg {
                 action: BindAction::Exec,
                 arg: kill.into(),
             });
+        }
+        // Touches multimédia : chacune n'est ajoutée que si la touche n'a pas déjà un raccourci.
+        for m in media_binds() {
+            if !self.binds.iter().any(|b| b.mods.is_empty() && b.key.eq_ignore_ascii_case(&m.key)) {
+                self.binds.push(m);
+            }
         }
         if self.binds.iter().any(|b| b.key == "Print") {
             return;
@@ -830,6 +869,21 @@ impl Component for BarCfg {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn old_hyprland_file_gets_media_binds_without_overriding_user_choices() {
+        let old = "binds = [{ mods = \"\", key = \"XF86AudioMute\", action = \"exec\", arg = \"mon-mute\" }]\n";
+        let h = HyprlandCfg::parse(old).unwrap();
+        let mute: Vec<_> = h.binds.iter().filter(|b| b.key == "XF86AudioMute").collect();
+        assert_eq!(mute.len(), 1);
+        assert_eq!(mute[0].arg, "mon-mute");
+        assert!(h.binds.iter().any(|b| b.key == "XF86AudioRaiseVolume"));
+        assert!(h.binds.iter().any(|b| b.key == "XF86MonBrightnessDown"));
+        // Une config neuve les contient aussi, et le tout valide.
+        let d = HyprlandCfg::default();
+        assert!(d.binds.iter().any(|b| b.key == "XF86AudioLowerVolume"));
+        d.validate().unwrap();
+    }
+
     #[test]
     fn old_hyprland_file_gets_screenshot_binds() {
         let h = HyprlandCfg::parse("binds = []\n").unwrap();

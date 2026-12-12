@@ -48,6 +48,20 @@ fn bind_keys(mods: &str, key: &str) -> String {
     parts.join(" + ")
 }
 
+/// Options Hyprland d'un raccourci. Les touches multimédia (XF86…) marchent aussi écran verrouillé
+/// (`locked`) ; volume et luminosité se répètent quand on maintient la touche (`repeating`).
+/// Valeurs de l'exemple Lua officiel de Hyprland.
+fn bind_options(key: &str) -> &'static str {
+    if !key.starts_with("XF86") {
+        return "";
+    }
+    if key.contains("Volume") || key.contains("Brightness") {
+        ", { locked = true, repeating = true }"
+    } else {
+        ", { locked = true }"
+    }
+}
+
 /// Entoure de guillemets simples en neutralisant ceux du texte : le shell ne voit qu'un mot.
 fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
@@ -269,7 +283,7 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
             }
             BindAction::Exit => "hl.dsp.exit()".into(),
         };
-        let _ = writeln!(w, "hl.bind({keys}, {disp})");
+        let _ = writeln!(w, "hl.bind({keys}, {disp}{})", bind_options(&b.key));
     }
 
     let _ = writeln!(
@@ -532,6 +546,16 @@ mod tests {
             ..HyprlandCfg::default()
         };
         assert!(generate(&t, &h, &BarCfg::default()).contains("hyprctl setcursor Adwaita 28"));
+    }
+
+    #[test]
+    fn media_keys_work_locked_and_repeat() {
+        let s = generate(&ThemeCfg::default(), &HyprlandCfg::default(), &BarCfg::default());
+        assert!(s.contains("hl.bind(\"XF86AudioRaiseVolume\", hl.dsp.exec_cmd(\"wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"));
+        assert!(s.contains("5%+ || pactl set-sink-volume @DEFAULT_SINK@ +5%\"), { locked = true, repeating = true })"));
+        assert!(s.contains("toggle || pactl set-sink-mute @DEFAULT_SINK@ toggle\"), { locked = true })"));
+        // Les autres raccourcis restent sans option.
+        assert!(s.contains("hl.bind(\"SUPER + Q\", hl.dsp.window.close())"));
     }
 
     #[test]
