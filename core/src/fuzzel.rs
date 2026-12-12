@@ -33,13 +33,18 @@ pub fn config(t: &ThemeCfg) -> String {
     let _ = writeln!(o, "background={}", rgba(&t.background, t.opacity.max(0.9)));
     let _ = writeln!(o, "text={}", rgba(&t.foreground, 1.0));
     let _ = writeln!(o, "match={}", rgba(&t.accent, 1.0));
-    let _ = writeln!(o, "selection={}", rgba(&t.surface, 1.0));
-    let _ = writeln!(o, "selection-text={}", rgba(&t.foreground, 1.0));
-    let _ = writeln!(o, "selection-match={}", rgba(&t.accent, 1.0));
+    // Ligne sélectionnée bien visible : aplat de la couleur d'accent, texte dans la couleur de fond
+    // (contraste maximal dans les thèmes sombres comme clairs). La lettre trouvée reste lisible :
+    // même couleur que le texte, sur l'aplat.
+    let _ = writeln!(o, "selection={}", rgba(&t.accent, 1.0));
+    let _ = writeln!(o, "selection-text={}", rgba(&t.background, 1.0));
+    let _ = writeln!(o, "selection-match={}", rgba(&t.background, 1.0));
     let _ = writeln!(o, "border={}", rgba(&t.accent, 1.0));
     let _ = writeln!(o, "\n[border]");
     let _ = writeln!(o, "width={}", t.border_size.clamp(1, 4));
     let _ = writeln!(o, "radius={}", t.rounding.min(24));
+    // Sélection arrondie comme le reste du thème (clé `selection-radius` de la section [border]).
+    let _ = writeln!(o, "selection-radius={}", t.rounding.min(12));
     o
 }
 
@@ -53,6 +58,10 @@ mod tests {
         assert!(s.contains("background=11111bf2"), "{s}");
         assert!(s.contains("match=89b4faff"), "{s}");
         assert!(s.contains("radius=10"));
+        // La ligne sélectionnée est un aplat d'accent avec le texte en couleur de fond.
+        assert!(s.contains("selection=89b4faff"), "{s}");
+        assert!(s.contains("selection-text=11111bff"), "{s}");
+        assert!(s.contains("selection-radius=10"), "{s}");
         assert!(s.starts_with("# Généré"));
     }
 

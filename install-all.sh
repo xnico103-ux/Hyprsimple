@@ -66,6 +66,33 @@ elif [ "$SYSTEM" = 1 ]; then
     SUDO="sudo"
 fi
 
+# Mot de passe sudo : demandé UNE fois, ici, puis gardé valide pendant toute l'installation (une
+# compilation dépasse le délai de 5 minutes de sudo). Le petit processus qui le renouvelle est lancé
+# par ce script et arrêté à sa fin, quelle que soit la façon dont il se termine.
+KEEPALIVE_PID=""
+if [ "$DRY" = 0 ] && [ -n "$SUDO" ]; then
+    if sudo -v; then
+        ( while kill -0 "$$" 2>/dev/null; do sudo -n -v 2>/dev/null || exit 0; sleep 45; done ) &
+        KEEPALIVE_PID=$!
+        trap '[ -z "$KEEPALIVE_PID" ] || kill "$KEEPALIVE_PID" 2>/dev/null' EXIT
+    else
+        warn "mot de passe sudo non validé : il sera redemandé à chaque étape."
+    fi
+fi
+
+# Toutes les questions d'avance : ensuite l'installation tourne sans t'attendre.
+# Déverrouillage automatique du trousseau : modifie UN fichier de /etc/pam.d (sauvegardé, lignes
+# « optional »). Jamais appliqué avec --yes ou en --dry-run : seulement sur ta réponse ou --keyring-unlock.
+if [ "$KEYRING" = 1 ] && [ "$SYSTEM" = 1 ] && [ "$KEYRING_UNLOCK" = 0 ] && [ "$YES" = 0 ] && [ "$DRY" = 0 ] && [ -t 0 ] \
+    && ! grep -qs '^# Généré par Hyprsimple' "${XDG_DATA_HOME:-$HOME/.local/share}/dbus-1/services/org.freedesktop.secrets.service"; then
+    printf '\033[1;33m!!\033[0m Déverrouiller le trousseau automatiquement à la connexion ?\n'
+    printf '   Cela ajoute 2 lignes à UN fichier de /etc/pam.d (copie de sauvegarde faite, annulable).\n'
+    printf '   Le trousseau devra avoir le même mot de passe que ton compte. Voir : ./install-keyring-unlock.sh --dry-run\n'
+    printf '   Appliquer ? [o/N] '
+    read -r r
+    case "$r" in o | O | y | Y) KEYRING_UNLOCK=1 ;; esac
+fi
+
 # ---------- distribution ----------
 ID="" LIKE=""
 if [ -r /etc/os-release ]; then
@@ -133,6 +160,37 @@ build_ironbar() {
     fi
     rm -rf "$tmp"
 }
+
+# ---------- trousseau de mots de passe (par défaut ; désactivable dans les réglages) ----------
+# Le trousseau fournit le service D-Bus « org.freedesktop.secrets » (Discord, lanceurs Minecraft,
+# Git, nm-applet… s'en servent). Il est lancé par D-Bus à la demande : aucun démon permanent.
+# Je n'ajoute JAMAIS un second fournisseur : deux services se disputeraient ce nom.
+if [ "$KEYRING" = 1 ] && [ "$SYSTEM" != 1 ]; then
+    warn "Trousseau ignoré (--no-system : aucun paquet système n'est installé)."
+elif [ "$KEYRING" = 1 ] && grep -qs '^# Généré par Hyprsimple' "${XDG_DATA_HOME:-$HOME/.local/share}/dbus-1/services/org.freedesktop.secrets.service"; then
+    say "Trousseau désactivé dans les réglages Hyprsimple : je le laisse tel quel (réglages > Démarrage pour le réactiver)."
+elif [ "$KEYRING" = 1 ]; then
+    PY=""; [ "$YES" = 1 ] && PY="-y"
+    say "Trousseau de mots de passe (gnome-keyring, paquet de la distribution)"
+    provider=""
+    for f in /usr/share/dbus-1/services/*.service; do
+        [ -e "$f" ] || continue
+        if grep -qs '^Name=org.freedesktop.secrets$' "$f"; then provider="$f"; break; fi
+    done
+    if [ -n "$provider" ]; then
+        say "Un fournisseur existe déjà ($(basename "$provider")) : rien à installer."
+    else
+        case "$FAMILY" in
+            arch) run $SUDO pacman -S --needed $NOCONF gnome-keyring libsecret ;;
+            fedora) run $SUDO dnf install $PY gnome-keyring libsecret ;;
+            debian) run $SUDO apt-get install $PY gnome-keyring libsecret-tools ;;
+            *) warn "Distribution non reconnue : installe gnome-keyring et libsecret toi-même." ;;
+        esac
+    fi
+    say "Sans réglage de plus, il demande son mot de passe à la première utilisation de chaque session."
+    [ "$KEYRING_UNLOCK" = 1 ] || say "Déverrouillage automatique : ./install-keyring-unlock.sh --dry-run (aperçu), puis ./install-keyring-unlock.sh"
+    say "Test : secret-tool store --label=test hyprsimple test  puis  secret-tool lookup hyprsimple test"
+fi
 
 # ---------- composants système ----------
 install_arch() {
@@ -253,6 +311,31 @@ else
     run git clone --depth 1 --branch "$BRANCH" "https://github.com/$REPO" "$SRC"
 fi
 
+# Déverrouillage automatique du trousseau (après la récupération du code : le script en fait partie).
+if [ "$KEYRING" = 1 ] && [ "$SYSTEM" = 1 ] && [ "$KEYRING_UNLOCK" = 1 ] && [ "$DRY" = 0 ]; then
+    (cd "$SRC" && ./install-keyring-unlock.sh) || warn "déverrouillage automatique non appliqué (voir le message ci-dessus) ; Hyprsimple continue."
+fi
+
+# ---------- Plymouth (optionnel) ----------
+if [ "$PLYMOUTH" = 1 ]; then
+    PY=""; [ "$YES" = 1 ] && PY="-y"
+    say "Plymouth : thème Hyprsimple (fond uni, aucun fichier image)"
+    case "$FAMILY" in
+        arch) run $SUDO pacman -S --needed $NOCONF plymouth ;;
+        fedora) run $SUDO dnf install $PY plymouth plymouth-scripts ;;
+        debian) run $SUDO apt-get install $PY plymouth plymouth-themes ;;
+        *) warn "Distribution non reconnue : installe Plymouth toi-même." ;;
+    esac
+    run $SUDO install -d /usr/share/plymouth/themes/hyprsimple
+    run $SUDO install -m644 "$SRC"/plymouth/hyprsimple/hyprsimple.plymouth "$SRC"/plymouth/hyprsimple/hyprsimple.script "$SRC"/plymouth/hyprsimple/preview.png /usr/share/plymouth/themes/hyprsimple/
+    run $SUDO plymouth-set-default-theme hyprsimple
+    warn "Le thème est installé mais PAS activé au démarrage : je ne modifie ni ton chargeur de démarrage ni ton initramfs."
+    warn "Étapes manuelles (une erreur ici peut empêcher le démarrage : garde un live USB sous la main) :"
+    warn "  1. ajouter « plymouth » aux HOOKS de /etc/mkinitcpio.conf, après « base udev » (Arch) ;"
+    warn "  2. ajouter « quiet splash » à la ligne de commande du noyau (systemd-boot, GRUB, Limine…) ;"
+    warn "  3. reconstruire l'initramfs :  sudo mkinitcpio -P   (Fedora : sudo dracut -f ; Debian : sudo update-initramfs -u)."
+fi
+
 # Binaires précompilés (publiés par la CI pour chaque commit de main) : aucune compilation ici.
 # Ils ne sont pris que s'ils correspondent EXACTEMENT au code récupéré ; sinon on compile.
 prebuilt_done=0
@@ -280,74 +363,6 @@ if [ "$prebuilt_done" = 0 ]; then
     else
         (cd "$SRC" && HYPRSIMPLE_FROM_ALL=1 ./install.sh --from-source)
     fi
-fi
-
-# ---------- Plymouth (optionnel) ----------
-if [ "$PLYMOUTH" = 1 ]; then
-    PY=""; [ "$YES" = 1 ] && PY="-y"
-    say "Plymouth : thème Hyprsimple (fond uni, aucun fichier image)"
-    case "$FAMILY" in
-        arch) run $SUDO pacman -S --needed $NOCONF plymouth ;;
-        fedora) run $SUDO dnf install $PY plymouth plymouth-scripts ;;
-        debian) run $SUDO apt-get install $PY plymouth plymouth-themes ;;
-        *) warn "Distribution non reconnue : installe Plymouth toi-même." ;;
-    esac
-    run $SUDO install -d /usr/share/plymouth/themes/hyprsimple
-    run $SUDO install -m644 "$SRC"/plymouth/hyprsimple/hyprsimple.plymouth "$SRC"/plymouth/hyprsimple/hyprsimple.script "$SRC"/plymouth/hyprsimple/preview.png /usr/share/plymouth/themes/hyprsimple/
-    run $SUDO plymouth-set-default-theme hyprsimple
-    warn "Le thème est installé mais PAS activé au démarrage : je ne modifie ni ton chargeur de démarrage ni ton initramfs."
-    warn "Étapes manuelles (une erreur ici peut empêcher le démarrage : garde un live USB sous la main) :"
-    warn "  1. ajouter « plymouth » aux HOOKS de /etc/mkinitcpio.conf, après « base udev » (Arch) ;"
-    warn "  2. ajouter « quiet splash » à la ligne de commande du noyau (systemd-boot, GRUB, Limine…) ;"
-    warn "  3. reconstruire l'initramfs :  sudo mkinitcpio -P   (Fedora : sudo dracut -f ; Debian : sudo update-initramfs -u)."
-fi
-
-# ---------- trousseau de mots de passe (par défaut ; désactivable dans les réglages) ----------
-# Le trousseau fournit le service D-Bus « org.freedesktop.secrets » (Discord, lanceurs Minecraft,
-# Git, nm-applet… s'en servent). Il est lancé par D-Bus à la demande : aucun démon permanent.
-# Je n'ajoute JAMAIS un second fournisseur : deux services se disputeraient ce nom.
-if [ "$KEYRING" = 1 ] && [ "$SYSTEM" != 1 ]; then
-    warn "Trousseau ignoré (--no-system : aucun paquet système n'est installé)."
-elif [ "$KEYRING" = 1 ] && grep -qs '^# Généré par Hyprsimple' "${XDG_DATA_HOME:-$HOME/.local/share}/dbus-1/services/org.freedesktop.secrets.service"; then
-    say "Trousseau désactivé dans les réglages Hyprsimple : je le laisse tel quel (réglages > Démarrage pour le réactiver)."
-elif [ "$KEYRING" = 1 ]; then
-    PY=""; [ "$YES" = 1 ] && PY="-y"
-    say "Trousseau de mots de passe (gnome-keyring, paquet de la distribution)"
-    provider=""
-    for f in /usr/share/dbus-1/services/*.service; do
-        [ -e "$f" ] || continue
-        if grep -qs '^Name=org.freedesktop.secrets$' "$f"; then provider="$f"; break; fi
-    done
-    if [ -n "$provider" ]; then
-        say "Un fournisseur existe déjà ($(basename "$provider")) : rien à installer."
-    else
-        case "$FAMILY" in
-            arch) run $SUDO pacman -S --needed $NOCONF gnome-keyring libsecret ;;
-            fedora) run $SUDO dnf install $PY gnome-keyring libsecret ;;
-            debian) run $SUDO apt-get install $PY gnome-keyring libsecret-tools ;;
-            *) warn "Distribution non reconnue : installe gnome-keyring et libsecret toi-même." ;;
-        esac
-    fi
-    say "Sans réglage de plus, il demande son mot de passe à la première utilisation de chaque session."
-    # Déverrouillage automatique : modifie UN fichier de /etc/pam.d (sauvegardé, lignes « optional »).
-    # Jamais appliqué avec --yes ou en --dry-run : seulement sur ta réponse, ou avec --keyring-unlock.
-    unlock=0
-    if [ "$KEYRING_UNLOCK" = 1 ]; then
-        unlock=1
-    elif [ "$YES" = 0 ] && [ "$DRY" = 0 ] && [ -t 0 ]; then
-        printf '\033[1;33m!!\033[0m Déverrouiller le trousseau automatiquement à la connexion ?\n'
-        printf '   Cela ajoute 2 lignes à UN fichier de /etc/pam.d (copie de sauvegarde faite, annulable).\n'
-        printf '   Le trousseau devra avoir le même mot de passe que ton compte. Voir : ./install-keyring-unlock.sh --dry-run\n'
-        printf '   Appliquer maintenant ? [o/N] '
-        read -r r
-        case "$r" in o | O | y | Y) unlock=1 ;; esac
-    fi
-    if [ "$unlock" = 1 ] && [ "$DRY" = 0 ]; then
-        (cd "$SRC" && ./install-keyring-unlock.sh) || warn "déverrouillage automatique non appliqué (voir le message ci-dessus) ; Hyprsimple continue."
-    else
-        say "Déverrouillage automatique : ./install-keyring-unlock.sh --dry-run (aperçu), puis ./install-keyring-unlock.sh"
-    fi
-    say "Test : secret-tool store --label=test hyprsimple test  puis  secret-tool lookup hyprsimple test"
 fi
 
 # ---------- configuration Hyprland ----------
