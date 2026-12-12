@@ -208,7 +208,10 @@ fn run() -> Result<(), String> {
             "--delay" => delay = args.next().and_then(|v| v.parse().ok()).ok_or("--delay <secondes>")?,
             "--dir" => dir = args.next().map(PathBuf::from).ok_or("--dir <dossier>")?,
             "--no-copy" => copy = false,
-            "-h" | "--help" => return Ok(println!("{USAGE}")),
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                return Ok(());
+            }
             m @ ("region" | "screen" | "window") => mode = Some(m.to_string()),
             other => return Err(format!("argument inconnu : {other}\n\n{USAGE}")),
         }
@@ -301,7 +304,7 @@ fn main() {
     }));
     if let Err(e) = run() {
         eprintln!("{e}");
-        notify(&e.lines().next().unwrap_or("erreur").to_string());
+        notify(e.lines().next().unwrap_or("erreur"));
         std::process::exit(1);
     }
 }

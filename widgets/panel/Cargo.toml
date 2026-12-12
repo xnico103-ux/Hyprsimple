@@ -7,7 +7,6 @@ license.workspace = true
 [dependencies]
 protocols = { path = "../../protocols" }
 libc = "0.2"
-serde_json.workspace = true
 smithay-client-toolkit = { version = "0.21", default-features = false, features = ["calloop", "xkbcommon"] }
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-software", "software-renderer-systemfonts"] }
 

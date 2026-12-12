@@ -529,14 +529,16 @@ mod tests {
 
     #[test]
     fn max_mode_is_never_sent_to_hyprland_as_is() {
-        let mut h = HyprlandCfg::default();
-        h.monitors = vec![Monitor {
-            name: "DP-2".into(),
-            mode: "max".into(),
-            position: "auto".into(),
-            scale: 1.0,
-            disabled: false,
-        }];
+        let h = HyprlandCfg {
+            monitors: vec![Monitor {
+                name: "DP-2".into(),
+                mode: "max".into(),
+                position: "auto".into(),
+                scale: 1.0,
+                disabled: false,
+            }],
+            ..HyprlandCfg::default()
+        };
         let s = generate(&ThemeCfg::default(), &h, &BarCfg::default());
         assert!(s.contains("output = \"DP-2\", mode = \"preferred\""));
         assert!(!s.contains("\"max\""));

@@ -144,7 +144,7 @@ impl App {
         self.dim = self
             .bg
             .iter()
-            .map(|&c| 0xFF00_0000 | ((c >> 16 & 0xFF) * 45 / 100) << 16 | ((c >> 8 & 0xFF) * 45 / 100) << 8 | (c & 0xFF) * 45 / 100)
+            .map(|&c| 0xFF00_0000 | ((((c >> 16) & 0xFF) * 45 / 100) << 16) | ((((c >> 8) & 0xFF) * 45 / 100) << 8) | ((c & 0xFF) * 45 / 100))
             .collect();
     }
 
@@ -162,8 +162,8 @@ impl App {
         let px: &mut [u32] =
             unsafe { std::slice::from_raw_parts_mut(canvas.as_mut_ptr().cast::<u32>(), canvas.len() / 4) };
         px.copy_from_slice(&self.dim);
-        if self.start.is_some() {
-            let (rx, ry, rw, rh) = rect_of(self.start.unwrap(), self.cur, self.size);
+        if let Some(start) = self.start {
+            let (rx, ry, rw, rh) = rect_of(start, self.cur, self.size);
             for y in ry..ry + rh {
                 let row = (y * w + rx) as usize;
                 let n = rw as usize;
@@ -316,17 +316,6 @@ impl ProvidesRegistryState for App {
 
 smithay_client_toolkit::delegate_dispatch2!(App);
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rect_is_ordered_and_clamped() {
-        assert_eq!(rect_of((50.0, 40.0), (10.0, 5.0), (100, 100)), (10, 5, 40, 35));
-        assert_eq!(rect_of((-20.0, 90.0), (150.0, 200.0), (100, 100)), (0, 90, 100, 10));
-    }
-}
-
 /// Couleur d'accent du thème actif (0xFFRRGGBB) et épaisseur de bordure (2 à 6 px). Thème illisible :
 /// blanc, 2 px (comportement d'origine).
 fn theme_accent() -> (u32, u32) {
@@ -338,5 +327,16 @@ fn theme_accent() -> (u32, u32) {
     match u32::from_str_radix(h, 16) {
         Ok(v) if h.len() == 6 => (0xFF00_0000 | v, t.border_size.clamp(2, 6)),
         _ => (0xFFFF_FFFF, 2),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rect_is_ordered_and_clamped() {
+        assert_eq!(rect_of((50.0, 40.0), (10.0, 5.0), (100, 100)), (10, 5, 40, 35));
+        assert_eq!(rect_of((-20.0, 90.0), (150.0, 200.0), (100, 100)), (0, 90, 100, 10));
     }
 }

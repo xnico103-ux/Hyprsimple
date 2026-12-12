@@ -1701,7 +1701,6 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "protocols",
- "serde_json",
  "slint",
  "slint-build",
  "smithay-client-toolkit 0.21.1",
