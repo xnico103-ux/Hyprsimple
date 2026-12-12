@@ -1,15 +1,24 @@
-//! Fréquence maximale automatique des écrans.
+//! Fréquence maximale automatique des écrans, avec la méthode de KWin (`chooseMode`, KDE).
 //!
 //! Le mode « preferred » de Hyprland est celui que l'écran DÉCLARE préféré : souvent 60 Hz même
-//! sur un écran 144/165 Hz. Pour tout écran sans réglage de l'utilisateur (ou réglé sur « max »),
-//! on relève les modes réels (`j/monitors`, `availableModes`) et on applique la résolution la plus
-//! haute à la fréquence la plus haute, via `hyprctl eval 'hl.monitor(...)'` (doc : « using-hyprctl »).
-//! Aucun processus de plus : appelé par la boucle d'événements de `core` (démarrage, écran branché,
-//! rechargement). Un réglage explicite (`preferred`, `1920x1080@60`, écran éteint) n'est jamais touché.
+//! sur un écran 144/165 Hz (KWin le sait : « some high refresh rate displays advertise a 60Hz mode as
+//! preferred »). Règles de KWin reprises ici :
+//!  1. la résolution native est celle du mode préféré (pas la plus grande résolution acceptée) ;
+//!  2. à cette résolution, on prend la fréquence la plus haute, si elle est d'au moins 50 Hz ;
+//!  3. sinon, parmi les modes à 50 Hz ou plus, le plus grand puis le plus rapide ;
+//!  4. sinon le plus grand puis le plus rapide ; les écrans VGA ne sont pas touchés.
+//! Hyprland n'indique pas quel mode est « préféré », mais l'écran est justement sur ce mode juste
+//! après un rechargement avec `mode = "preferred"` : sa taille actuelle sert de taille native.
+//! Application par `hyprctl eval 'hl.monitor(...)'` (doc Hyprland « using-hyprctl »), appelée par la
+//! boucle d'événements de `core` (démarrage, écran branché, rechargement) : aucun processus de plus.
+//! Un réglage explicite (`preferred`, `1920x1080@60`, écran éteint) n'est jamais touché.
 use protocols::config::Monitor;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::Path;
+
+/// Essais sans succès avant d'abandonner un mode pour un écran (câble ou bande passante en cause).
+const MAX_ATTEMPTS: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mon {
@@ -20,7 +29,8 @@ pub struct Mon {
     pub x: i64,
     pub y: i64,
     pub scale: f64,
-    pub best: (u32, u32, u32),
+    /// Modes proposés par l'écran : (largeur, hauteur, Hz).
+    pub modes: Vec<(u32, u32, f64)>,
 }
 
 /// « 2560x1440@164.96Hz » → (2560, 1440, 164.96).
@@ -30,22 +40,27 @@ fn parse_mode(s: &str) -> Option<(u32, u32, f64)> {
     Some((w.parse().ok()?, h.parse().ok()?, hz.trim_end_matches("Hz").parse().ok()?))
 }
 
-/// Résolution la plus haute, puis fréquence la plus haute à cette résolution.
-pub fn best_mode(modes: &[&str]) -> Option<(u32, u32, u32)> {
-    let mut best: Option<(u32, u32, f64)> = None;
-    for (w, h, hz) in modes.iter().filter_map(|m| parse_mode(m)) {
-        let better = match best {
-            None => true,
-            Some((bw, bh, bhz)) => {
-                let (a, b) = (u64::from(w) * u64::from(h), u64::from(bw) * u64::from(bh));
-                a > b || (a == b && hz > bhz)
-            }
-        };
-        if better {
-            best = Some((w, h, hz));
-        }
+/// Plus grand puis plus rapide (le « findBiggestFastest » de KWin).
+fn biggest_fastest<'a>(it: impl Iterator<Item = &'a (u32, u32, f64)>) -> Option<(u32, u32, f64)> {
+    it.copied().max_by(|a, b| {
+        let (pa, pb) = (u64::from(a.0) * u64::from(a.1), u64::from(b.0) * u64::from(b.1));
+        pa.cmp(&pb).then(a.2.total_cmp(&b.2))
+    })
+}
+
+/// Choix de KWin. `native` = taille du mode préféré si on la connaît.
+pub fn choose(modes: &[(u32, u32, f64)], native: Option<(u32, u32)>) -> Option<(u32, u32, u32)> {
+    let size = native.or_else(|| biggest_fastest(modes.iter()).map(|m| (m.0, m.1)))?;
+    let top = modes
+        .iter()
+        .filter(|m| (m.0, m.1) == size)
+        .map(|m| m.2)
+        .max_by(f64::total_cmp);
+    if let Some(hz) = top.filter(|hz| *hz >= 49.5) {
+        return Some((size.0, size.1, hz.round() as u32));
     }
-    best.map(|(w, h, hz)| (w, h, hz.round() as u32))
+    let m = biggest_fastest(modes.iter().filter(|m| m.2 >= 49.5)).or_else(|| biggest_fastest(modes.iter()))?;
+    Some((m.0, m.1, m.2.round() as u32))
 }
 
 pub fn parse_monitors(json: &str) -> Vec<Mon> {
@@ -54,7 +69,13 @@ pub fn parse_monitors(json: &str) -> Vec<Mon> {
     };
     list.iter()
         .filter_map(|m| {
-            let modes: Vec<&str> = m.get("availableModes")?.as_array()?.iter().filter_map(Value::as_str).collect();
+            let modes: Vec<_> = m
+                .get("availableModes")?
+                .as_array()?
+                .iter()
+                .filter_map(Value::as_str)
+                .filter_map(parse_mode)
+                .collect();
             Some(Mon {
                 name: m.get("name")?.as_str()?.to_string(),
                 w: m.get("width")?.as_u64()? as u32,
@@ -63,10 +84,20 @@ pub fn parse_monitors(json: &str) -> Vec<Mon> {
                 x: m.get("x").and_then(Value::as_i64).unwrap_or(0),
                 y: m.get("y").and_then(Value::as_i64).unwrap_or(0),
                 scale: m.get("scale").and_then(Value::as_f64).unwrap_or(1.0),
-                best: best_mode(&modes)?,
+                modes,
             })
         })
         .collect()
+}
+
+impl Mon {
+    /// Meilleur mode selon KWin (la taille actuelle sert de taille native), sauf écrans VGA.
+    pub fn best(&self) -> Option<(u32, u32, u32)> {
+        if self.name.contains("VGA") {
+            return None;
+        }
+        choose(&self.modes, Some((self.w, self.h)))
+    }
 }
 
 /// Vrai si l'écran est laissé au choix automatique : pas de ligne pour lui (ni de ligne de repli),
@@ -78,21 +109,29 @@ pub fn auto_max(rules: &[Monitor], name: &str) -> bool {
     }
 }
 
-/// Commandes Lua à envoyer. `tried` retient ce qui a déjà été essayé pour ne jamais boucler si un
-/// écran refuse le mode (câble, bande passante) : un essai par écran et par mode.
-pub fn plan(mons: &[Mon], rules: &[Monitor], tried: &mut HashSet<String>) -> Vec<(String, String)> {
+fn key(name: &str, m: (u32, u32, u32)) -> String {
+    format!("{name}@{}x{}@{}", m.0, m.1, m.2)
+}
+
+/// Commandes Lua à envoyer. Un écran déjà au maximum remet son compteur à zéro ; un mode qui ne
+/// « prend » pas est abandonné après `MAX_ATTEMPTS` essais, pour ne jamais boucler.
+pub fn plan(mons: &[Mon], rules: &[Monitor], attempts: &mut HashMap<String, u32>) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for m in mons {
         if !crate::hypr::valid_output(&m.name) || !auto_max(rules, &m.name) {
             continue;
         }
-        let (w, h, hz) = m.best;
-        if (m.w, m.h, m.hz) == (w, h, hz) {
+        let Some(best) = m.best() else { continue };
+        if (m.w, m.h, m.hz) == best {
+            attempts.retain(|k, _| !k.starts_with(&format!("{}@", m.name)));
             continue;
         }
-        if !tried.insert(format!("{}@{w}x{h}@{hz}", m.name)) {
+        let n = attempts.entry(key(&m.name, best)).or_insert(0);
+        if *n >= MAX_ATTEMPTS {
             continue;
         }
+        *n += 1;
+        let (w, h, hz) = best;
         let lua = format!(
             "hl.monitor({{ output = \"{}\", mode = \"{w}x{h}@{hz}\", position = \"{}x{}\", scale = \"{}\" }})",
             m.name, m.x, m.y, m.scale
@@ -102,17 +141,59 @@ pub fn plan(mons: &[Mon], rules: &[Monitor], tried: &mut HashSet<String>) -> Vec
     out
 }
 
-/// Relève les écrans et applique ce qui manque. Une ligne de journal par changement.
-pub fn apply(dir: &Path, rules: &[Monitor], tried: &mut HashSet<String>) {
-    let Ok(json) = crate::hypr::request_at(dir, "j/monitors all") else { return };
-    for (what, lua) in plan(&parse_monitors(&json), rules, tried) {
-        let ok = std::process::Command::new("hyprctl")
-            .args(["eval", &lua])
-            .output()
-            .map(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == "ok")
-            .unwrap_or(false);
-        eprintln!("fréquence maximale {what} : {}", if ok { "appliquée" } else { "refusée" });
+fn read(dir: &Path) -> Option<Vec<Mon>> {
+    crate::hypr::request_at(dir, "j/monitors all").ok().map(|j| parse_monitors(&j))
+}
+
+/// Relève les écrans et applique ce qui manque. Chaque essai est vérifié et noté dans le journal.
+pub fn apply(dir: &Path, rules: &[Monitor], attempts: &mut HashMap<String, u32>) {
+    let Some(mons) = read(dir) else { return };
+    for (what, lua) in plan(&mons, rules, attempts) {
+        let out = std::process::Command::new("hyprctl").args(["eval", &lua]).output();
+        let said = match &out {
+            Ok(o) => format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)),
+            Err(e) => e.to_string(),
+        };
+        // Hyprland applique le mode pendant l'appel ou juste après : on revérifie un instant plus tard.
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let name = what.split(' ').next().unwrap_or("");
+        let now = read(dir).and_then(|v| v.into_iter().find(|m| m.name == name));
+        let state = match now {
+            Some(m) => format!("écran maintenant en {}x{}@{}", m.w, m.h, m.hz),
+            None => "écran illisible".into(),
+        };
+        eprintln!("fréquence maximale {what} ; réponse de Hyprland : « {} » ; {state}", said.trim());
     }
+}
+
+/// Texte de diagnostic (`hyprsimple-core modes`) : ce que `core` voit et ce qu'il ferait.
+pub fn report(dir: &Path, rules: &[Monitor]) -> String {
+    let Some(mons) = read(dir) else {
+        return "Hyprland ne répond pas sur son socket.".into();
+    };
+    if mons.is_empty() {
+        return "Aucun écran lu (réponse vide ou illisible).".into();
+    }
+    let mut t = String::new();
+    for m in &mons {
+        let best = m.best().map(|b| format!("{}x{}@{}", b.0, b.1, b.2)).unwrap_or_else(|| "aucun".into());
+        let verdict = if !auto_max(rules, &m.name) {
+            "réglage explicite dans tes réglages : non touché"
+        } else if m.best().is_some_and(|b| (m.w, m.h, m.hz) == b) {
+            "déjà au maximum"
+        } else {
+            "serait changé"
+        };
+        t += &format!(
+            "{} : actuel {}x{}@{} ; meilleur {best} ; {} modes proposés ; {verdict}\n",
+            m.name,
+            m.w,
+            m.h,
+            m.hz,
+            m.modes.len()
+        );
+    }
+    t
 }
 
 #[cfg(test)]
@@ -123,15 +204,32 @@ mod tests {
         Monitor { name: name.into(), mode: mode.into(), position: "auto".into(), scale: 1.0, disabled: false }
     }
 
+    const M1440: &[(u32, u32, f64)] = &[(2560, 1440, 59.95), (2560, 1440, 164.96), (1920, 1080, 239.76), (1920, 1080, 60.0)];
+
     fn mon(hz: u32) -> Mon {
-        Mon { name: "DP-2".into(), w: 2560, h: 1440, hz, x: 0, y: 0, scale: 1.0, best: (2560, 1440, 165) }
+        Mon { name: "DP-2".into(), w: 2560, h: 1440, hz, x: 0, y: 0, scale: 1.0, modes: M1440.to_vec() }
     }
 
     #[test]
-    fn best_keeps_native_resolution() {
-        let m = ["2560x1440@59.95Hz", "2560x1440@164.96Hz", "1920x1080@239.76Hz"];
-        assert_eq!(best_mode(&m), Some((2560, 1440, 165)));
-        assert_eq!(best_mode(&[]), None);
+    fn kwin_keeps_the_native_size_then_highest_refresh() {
+        // Un 1080p à 240 Hz ne bat pas le 1440p natif.
+        assert_eq!(choose(M1440, Some((2560, 1440))), Some((2560, 1440, 165)));
+        // Taille native inconnue : le plus grand mode.
+        assert_eq!(choose(M1440, None), Some((2560, 1440, 165)));
+        // La taille préférée prime même si l'écran accepte plus grand (cas d'un panneau 1080p qui accepte du 4K).
+        let m = [(3840, 2160, 30.0), (1920, 1080, 60.0), (1920, 1080, 144.0)];
+        assert_eq!(choose(&m, Some((1920, 1080))), Some((1920, 1080, 144)));
+        // Fréquence native trop basse (< 50 Hz) : repli sur un mode plus utilisable, comme KWin.
+        let m = [(3840, 2160, 30.0), (2560, 1440, 60.0), (1920, 1080, 120.0)];
+        assert_eq!(choose(&m, Some((3840, 2160))), Some((2560, 1440, 60)));
+        assert_eq!(choose(&[], None), None);
+    }
+
+    #[test]
+    fn vga_is_left_alone() {
+        let mut m = mon(60);
+        m.name = "VGA-1".into();
+        assert_eq!(m.best(), None);
     }
 
     #[test]
@@ -148,18 +246,21 @@ mod tests {
     }
 
     #[test]
-    fn applies_once_and_never_loops() {
-        let mut tried = HashSet::new();
-        let p = plan(&[mon(60)], &[], &mut tried);
-        assert_eq!(p.len(), 1);
+    fn retries_a_few_times_then_gives_up_and_resets_when_at_max() {
+        let mut a = HashMap::new();
+        let first = plan(&[mon(60)], &[], &mut a);
         assert_eq!(
-            p[0].1,
+            first[0].1,
             "hl.monitor({ output = \"DP-2\", mode = \"2560x1440@165\", position = \"0x0\", scale = \"1\" })"
         );
-        // L'écran a refusé et reste à 60 Hz : pas de nouvel essai du même mode.
-        assert!(plan(&[mon(60)], &[], &mut tried).is_empty());
-        // Déjà au maximum : rien à faire.
-        assert!(plan(&[mon(165)], &[], &mut HashSet::new()).is_empty());
+        // Un échec isolé (réponse perdue, démarrage trop tôt) ne bloque pas : on réessaie.
+        assert_eq!(plan(&[mon(60)], &[], &mut a).len(), 1);
+        assert_eq!(plan(&[mon(60)], &[], &mut a).len(), 1);
+        // Après trois essais sans succès : on abandonne, pas de boucle.
+        assert!(plan(&[mon(60)], &[], &mut a).is_empty());
+        // Vu au maximum : compteur remis à zéro (un rechargement ultérieur réapplique le mode).
+        assert!(plan(&[mon(165)], &[], &mut a).is_empty());
+        assert_eq!(plan(&[mon(60)], &[], &mut a).len(), 1);
     }
 
     #[test]
@@ -168,7 +269,7 @@ mod tests {
             "availableModes":["2560x1440@164.96Hz","2560x1440@59.95Hz"]},{"name":"bad"}]"#;
         let r = parse_monitors(j);
         assert_eq!(r.len(), 1);
-        assert_eq!((r[0].hz, r[0].best, r[0].scale), (60, (2560, 1440, 165), 1.25));
+        assert_eq!((r[0].hz, r[0].best(), r[0].scale), (60, Some((2560, 1440, 165)), 1.25));
         assert!(parse_monitors("pas du json").is_empty());
     }
 }

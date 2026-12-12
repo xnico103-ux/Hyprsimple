@@ -51,6 +51,7 @@ const USAGE: &str = "usage: hyprsimple-core [run]
                                                           lanceur d'applications sans doublon (fuzzel)
        hyprsimple-core memory                   mémoire utilisée par chaque processus du bureau (Hyprsimple, barre…)
        hyprsimple-core session-end              arrête les services Hyprsimple et nettoie l'environnement systemd
+       hyprsimple-core modes [--apply]          écrans : mode actuel, meilleur mode (méthode KWin) ; --apply l'applique
        hyprsimple-core hyprland-alive           code 0 si Hyprland répond (pour les unités systemd)
        hyprsimple-core debug-window             affiche fenêtre active, écrans et couches (diagnostic plein écran)
        hyprsimple-core gsettings-save           note les réglages gsettings avant qu'ils soient changés
@@ -123,7 +124,7 @@ fn watch_hyprland(engine: Arc<Engine>, st: server::Shared) {
     let mut off: BTreeSet<String> = BTreeSet::new();
     let mut pauses = Pauses::default();
     let mut wait = 2u64;
-    let mut tried_modes: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut tried_modes: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
     loop {
         // Recalcule les pauses voulues depuis l'état courant et envoie la différence.
         let mut recompute =
@@ -169,7 +170,7 @@ fn watch_hyprland(engine: Arc<Engine>, st: server::Shared) {
                 }
                 hypr::Event::Workspace | hypr::Event::FocusedMon => true,
                 hypr::Event::MonitorRemoved(output) => {
-                    tried_modes.retain(|k| !k.starts_with(&format!("{output}@")));
+                    tried_modes.retain(|k, _| !k.starts_with(&format!("{output}@")));
                     fullscreen.remove(&output);
                     off.remove(&output);
                     true
@@ -492,6 +493,21 @@ fn main() -> ExitCode {
             } else {
                 ExitCode::FAILURE
             }
+        }
+        // Diagnostic de la fréquence des écrans : ce que `core` voit et ferait ; `--apply` l'applique.
+        ["modes"] | ["modes", "--apply"] => {
+            let e = Engine::from_env();
+            let Some(dir) = e.hypr_dir.clone() else {
+                eprintln!("Hyprland introuvable");
+                return ExitCode::FAILURE;
+            };
+            let rules = e.load().hyprland.monitors;
+            print!("{}", modes::report(&dir, &rules));
+            if args.get(1).map(String::as_str) == Some("--apply") {
+                modes::apply(&dir, &rules, &mut Default::default());
+                print!("Après :\n{}", modes::report(&dir, &rules));
+            }
+            ExitCode::SUCCESS
         }
         ["bar-enabled"] => {
             if Engine::from_env().load().bar.enabled {
