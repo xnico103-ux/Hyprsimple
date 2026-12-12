@@ -934,6 +934,16 @@ export component BootPage inherits VerticalLayout {
     spacing: 16px;
     alignment: start;
     Card {
+        title: "Plymouth : état";
+        Text { text: Backend.plymouth-status; color: Pal.text; wrap: word-wrap; }
+        Btn {
+            text: Backend.plymouth-busy ? "Reconstruction en cours…" : "Activer Plymouth";
+            enabled: !Backend.plymouth-busy;
+            clicked => { Backend.plymouth-enable(); }
+        }
+        Hint { text: "Une fenêtre te demande ton mot de passe, puis l'initramfs est reconstruit (une minute environ, la fenêtre reste utilisable). Une copie de /etc/mkinitcpio.conf est gardée à côté (.hyprsimple.bak). Les paramètres du noyau (« quiet splash ») restent à ajouter à la main : le texte ci-dessus dit où."; }
+    }
+    Card {
         title: "Écran de démarrage (Plymouth)";
         if Backend.boot-themes.length == 0: Text {
             text: "Plymouth n'est pas installé (ou aucun thème). Lance ./install-all.sh --plymouth.";

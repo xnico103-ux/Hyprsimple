@@ -589,6 +589,7 @@ fn push_boot(b: &Backend) {
         })
         .collect();
     b.set_boot_themes(ModelRc::new(VecModel::from(rows)));
+    b.set_plymouth_status(ss(&boot::plymouth_text(&boot::plymouth_state())));
     b.set_keyring_note(ss(boot::secrets_text(boot::secrets_state())));
     b.set_keyring_enabled(!boot::secrets_disabled_at(&boot::secrets_override_path()));
     let sessions: Vec<SessionRow> = boot::list_sessions(&[(
@@ -1115,6 +1116,32 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
             }
             Err(e) => toast(&b, false, &e),
         }
+    });
+
+    let w = ui.as_weak();
+    b.on_plymouth_enable(move || {
+        let Some(ui) = w.upgrade() else { return };
+        let b = ui.global::<Backend>();
+        if b.get_plymouth_busy() {
+            return;
+        }
+        b.set_plymouth_busy(true);
+        // Thème à activer : le thème par défaut actuel, sinon celui de Hyprsimple.
+        let theme = crate::boot::plymouth_state().theme.unwrap_or_else(|| "hyprsimple".into());
+        let w = w.clone();
+        // Fil séparé : la reconstruction de l'initramfs dure environ une minute.
+        std::thread::spawn(move || {
+            let r = crate::boot::enable_plymouth(&theme);
+            let _ = w.upgrade_in_event_loop(move |ui| {
+                let b = ui.global::<Backend>();
+                b.set_plymouth_busy(false);
+                match r {
+                    Ok(()) => toast(&b, true, "Plymouth activé côté initramfs. Vérifie « splash » dans le noyau, puis redémarre."),
+                    Err(e) => toast(&b, false, &format!("Plymouth : {e}")),
+                }
+                push_boot(&b);
+            });
+        });
     });
 
     let w = ui.as_weak();

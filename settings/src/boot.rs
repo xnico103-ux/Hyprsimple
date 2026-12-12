@@ -236,18 +236,274 @@ pub fn set_secrets_enabled_at(path: &Path, enabled: bool) -> Result<(), String> 
 pub const PLYMOUTH_DIR: &str = "/usr/share/plymouth/themes";
 pub const PLYMOUTH_CONF: &str = "/etc/plymouth/plymouthd.conf";
 
-/// Change le thème par défaut (demande le mot de passe via pkexec). N'écrit pas l'initramfs.
+// ---------- droits administrateur : popup « hyprsimple-askpass » ----------
+
+/// Programme de mot de passe : à côté de ce binaire s'il y est, sinon dans le PATH.
+fn askpass_path() -> Option<PathBuf> {
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("hyprsimple-askpass")))
+        .filter(|p| p.exists());
+    beside.or_else(|| find_in_path("hyprsimple-askpass"))
+}
+
+/// Cherche un exécutable dans le PATH et les dossiers « sbin » (souvent absents du PATH d'un utilisateur).
+fn find_in_path(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .chain(["/usr/sbin", "/usr/bin", "/sbin", "/bin"].map(PathBuf::from))
+        .map(|d| d.join(name))
+        .find(|p| p.is_file())
+}
+
+/// Lance `sh -c <script> sh <args…>` en administrateur. La fenêtre de mot de passe de Hyprsimple
+/// (`sudo -A` + `hyprsimple-askpass`) s'ouvre si un mot de passe est nécessaire ; à défaut de sudo
+/// ou du popup, repli sur `pkexec` (qui exige un agent d'authentification dans la session).
+/// `script` est un texte FIXE écrit dans ce fichier : jamais de valeur extérieure dedans, elles
+/// passent en arguments (`$1`, `$2`…). `stdin` est transmis au script tel quel.
+pub fn run_admin(reason: &str, script: &str, args: &[&str], stdin: Option<&str>) -> Result<(), String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut cmd;
+    if let (Some(ap), Some(_)) = (askpass_path(), find_in_path("sudo")) {
+        cmd = Command::new("sudo");
+        cmd.args(["-A", "--", "sh", "-c", script, "sh"]);
+        cmd.env("SUDO_ASKPASS", ap).env("HYPRSIMPLE_ASKPASS_REASON", reason);
+    } else if find_in_path("pkexec").is_some() {
+        cmd = Command::new("pkexec");
+        cmd.args(["sh", "-c", script, "sh"]);
+    } else {
+        return Err("ni sudo (avec hyprsimple-askpass) ni pkexec : impossible de demander les droits".into());
+    }
+    cmd.args(args)
+        .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| format!("lancement impossible : {e}"))?;
+    if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
+        let _ = pipe.write_all(text.as_bytes()); // fermé en quittant la portée : le script voit la fin
+    }
+    let out = child.wait_with_output().map_err(|e| format!("attente impossible : {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let err = String::from_utf8_lossy(&out.stderr);
+    let last = err.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("");
+    Err(if last.is_empty() {
+        "refusé ou annulé".to_string()
+    } else {
+        format!("refusé ou échoué ({last})")
+    })
+}
+
+/// Change le thème par défaut (fenêtre de mot de passe Hyprsimple). N'écrit pas l'initramfs.
 pub fn set_plymouth(id: &str) -> Result<(), String> {
     if !valid_theme_id(id) {
         return Err("nom de thème invalide".into());
     }
-    let st = std::process::Command::new("pkexec")
-        .args(["plymouth-set-default-theme", "--", id])
-        .status()
-        .map_err(|e| format!("pkexec indisponible : {e}"))?;
-    st.success()
-        .then_some(())
-        .ok_or_else(|| "changement refusé ou échoué".into())
+    run_admin(
+        "Choisir le thème de l'écran de démarrage (Plymouth).",
+        "plymouth-set-default-theme -- \"$1\"",
+        &[id],
+        None,
+    )
+}
+
+// ---------- Plymouth : état réel et activation ----------
+
+/// Outil qui fabrique l'initramfs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Generator {
+    Mkinitcpio,
+    Dracut,
+    Other,
+}
+
+/// Le hook `plymouth` est-il dans `HOOKS` de mkinitcpio ?
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HookState {
+    Present,
+    Missing,
+    /// Cas que je n'automatise pas (disque chiffré, format inhabituel) : à faire à la main.
+    Manual(String),
+    NotApplicable,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlymouthState {
+    pub installed: bool,
+    pub theme: Option<String>,
+    pub generator: Generator,
+    pub hook: HookState,
+    pub splash: bool,
+    pub hint: &'static str,
+}
+
+/// Calcule le nouveau `mkinitcpio.conf` avec le hook Plymouth au bon endroit.
+/// `Ok(None)` : déjà en place. `Err` : cas non automatisé (message pour l'utilisateur).
+/// Règles de la doc Arch : `plymouth` après `base udev` ; avec le hook `systemd`, `sd-plymouth`
+/// après `systemd`. Disque chiffré ou ZFS : ordre et variantes délicats, donc refus.
+pub fn hooks_edit(conf: &str) -> Result<Option<String>, String> {
+    let lines: Vec<&str> = conf.lines().collect();
+    let Some(idx) = lines.iter().rposition(|l| l.trim_start().starts_with("HOOKS=")) else {
+        return Err("aucune ligne HOOKS= dans mkinitcpio.conf".into());
+    };
+    let line = lines[idx];
+    let body = line.trim_start().strip_prefix("HOOKS=").unwrap_or("").trim();
+    let (open, close) = match body.chars().next() {
+        Some('(') => ('(', ')'),
+        Some('"') => ('"', '"'),
+        Some('\'') => ('\'', '\''),
+        _ => return Err("ligne HOOKS= de forme inhabituelle".into()),
+    };
+    let inner = body[1..]
+        .strip_suffix(close)
+        .or_else(|| body[1..].split(close).next())
+        .filter(|_| body[1..].contains(close))
+        .ok_or("HOOKS= sur plusieurs lignes ou de forme inhabituelle")?;
+    let mut tokens: Vec<&str> = inner.split_whitespace().collect();
+    if tokens.iter().any(|t| matches!(*t, "plymouth" | "sd-plymouth" | "plymouth-encrypt")) {
+        return Ok(None);
+    }
+    if tokens.iter().any(|t| matches!(*t, "encrypt" | "sd-encrypt" | "zfs")) {
+        return Err("disque chiffré ou ZFS : l'ordre des hooks est délicat, je ne le modifie pas (voir le wiki Arch « Plymouth »)".into());
+    }
+    let (after, add) = if tokens.contains(&"systemd") {
+        ("systemd", "sd-plymouth")
+    } else {
+        ("udev", "plymouth")
+    };
+    let Some(pos) = tokens.iter().position(|t| *t == after) else {
+        return Err(format!("pas de hook « {after} » dans HOOKS : je ne devine pas où placer Plymouth"));
+    };
+    tokens.insert(pos + 1, add);
+    let mut out = lines[..idx].join("\n");
+    if idx > 0 {
+        out.push('\n');
+    }
+    out.push_str(&format!("HOOKS={open}{}{close}", tokens.join(" ")));
+    for l in &lines[idx + 1..] {
+        out.push('\n');
+        out.push_str(l);
+    }
+    if conf.ends_with('\n') {
+        out.push('\n');
+    }
+    Ok(Some(out))
+}
+
+/// Un mot entier est-il dans la ligne de commande du noyau ?
+pub fn cmdline_has(cmdline: &str, word: &str) -> bool {
+    cmdline.split_whitespace().any(|w| w == word)
+}
+
+/// Où ajouter « quiet splash » selon le chargeur de démarrage détecté (je ne le modifie pas moi-même).
+pub fn bootloader_hint(exists: impl Fn(&str) -> bool) -> &'static str {
+    if exists("/etc/default/grub") {
+        "GRUB : ajoute « quiet splash » à GRUB_CMDLINE_LINUX_DEFAULT dans /etc/default/grub, puis : sudo grub-mkconfig -o /boot/grub/grub.cfg"
+    } else if exists("/boot/loader/entries") || exists("/efi/loader/entries") || exists("/boot/efi/loader/entries") {
+        "systemd-boot : ajoute « quiet splash » à la ligne « options » de ton entrée (dossier loader/entries de la partition de démarrage)."
+    } else {
+        "Ajoute « quiet splash » aux paramètres du noyau dans la configuration de ton chargeur de démarrage."
+    }
+}
+
+/// État réel de Plymouth sur cette machine (lecture seule, sans droits).
+pub fn plymouth_state() -> PlymouthState {
+    let installed = find_in_path("plymouth-set-default-theme").is_some();
+    let conf = std::fs::read_to_string(PLYMOUTH_CONF).unwrap_or_default();
+    let theme = current_theme(&conf);
+    let (generator, hook) = match std::fs::read_to_string("/etc/mkinitcpio.conf") {
+        Ok(c) => (
+            Generator::Mkinitcpio,
+            match hooks_edit(&c) {
+                Ok(None) => HookState::Present,
+                Ok(Some(_)) => HookState::Missing,
+                Err(e) => HookState::Manual(e),
+            },
+        ),
+        Err(_) if find_in_path("dracut").is_some() => (Generator::Dracut, HookState::NotApplicable),
+        Err(_) => (Generator::Other, HookState::NotApplicable),
+    };
+    let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
+    PlymouthState {
+        installed,
+        theme,
+        generator,
+        hook,
+        splash: cmdline_has(&cmdline, "splash"),
+        hint: bootloader_hint(|p| Path::new(p).exists()),
+    }
+}
+
+/// Texte de la carte « Plymouth : état » : ce qui est fait, ce qui manque.
+pub fn plymouth_text(s: &PlymouthState) -> String {
+    let mark = |ok: bool| if ok { "✓" } else { "✗" };
+    let mut t = format!("{} Plymouth installé\n", mark(s.installed));
+    t += &format!(
+        "{} Thème par défaut : {}\n",
+        mark(s.theme.is_some()),
+        s.theme.as_deref().unwrap_or("aucun choisi")
+    );
+    match &s.hook {
+        HookState::Present => t += "✓ Hook plymouth dans l'initramfs (mkinitcpio)\n",
+        HookState::Missing => t += "✗ Hook plymouth absent de /etc/mkinitcpio.conf (l'activation l'ajoute, avec copie de sauvegarde)\n",
+        HookState::Manual(why) => t += &format!("! Hook plymouth à vérifier à la main : {why}\n"),
+        HookState::NotApplicable => {
+            t += if s.generator == Generator::Dracut {
+                "✓ Initramfs par dracut : il inclut Plymouth tout seul\n"
+            } else {
+                "? Générateur d'initramfs non reconnu\n"
+            }
+        }
+    }
+    t += &format!(
+        "{} « splash » dans la ligne de commande du noyau (au démarrage actuel)",
+        mark(s.splash)
+    );
+    if !s.splash {
+        t += &format!("\n   À faire à la main (chaque chargeur est différent) : {}", s.hint);
+    }
+    t
+}
+
+/// Script (texte fixe) : met le nouveau mkinitcpio.conf (reçu sur stdin) après copie de sauvegarde,
+/// puis choisit le thème et reconstruit l'initramfs. Le fichier est écrit à côté PUIS déplacé :
+/// une coupure en route ne laisse jamais un mkinitcpio.conf vide.
+const ENABLE_WITH_CONF: &str = r#"set -e
+f="$1"
+n="$f.hyprsimple.new"
+trap 'rm -f "$n"' EXIT
+cat > "$n"
+[ -s "$n" ]
+grep -q '^HOOKS=' "$n"
+[ -e "$f.hyprsimple.bak" ] || cp -a "$f" "$f.hyprsimple.bak"
+mv "$n" "$f"
+plymouth-set-default-theme -R -- "$2""#;
+
+/// Script (texte fixe) : choisit le thème et reconstruit l'initramfs.
+const ENABLE_REBUILD: &str = "plymouth-set-default-theme -R -- \"$1\"";
+
+/// Active Plymouth : hook dans mkinitcpio si besoin, thème, reconstruction de l'initramfs.
+/// Ne touche pas aux paramètres du noyau (propres à chaque chargeur de démarrage).
+pub fn enable_plymouth(theme: &str) -> Result<(), String> {
+    if !valid_theme_id(theme) {
+        return Err("nom de thème invalide".into());
+    }
+    let st = plymouth_state();
+    if !st.installed {
+        return Err("Plymouth n'est pas installé : lance ./install-all.sh --plymouth".into());
+    }
+    let reason = "Activer l'écran de démarrage (Plymouth) : reconstruire l'initramfs, une minute environ.";
+    match st.hook {
+        HookState::Manual(why) => Err(why),
+        HookState::Missing => {
+            let conf = std::fs::read_to_string("/etc/mkinitcpio.conf").map_err(|e| format!("lecture de mkinitcpio.conf : {e}"))?;
+            let new = hooks_edit(&conf)?.ok_or("hook déjà présent")?;
+            run_admin(reason, ENABLE_WITH_CONF, &["/etc/mkinitcpio.conf", theme], Some(&new))
+        }
+        HookState::Present | HookState::NotApplicable => run_admin(reason, ENABLE_REBUILD, &[theme], None),
+    }
 }
 
 #[cfg(test)]
@@ -317,6 +573,72 @@ mod tests {
         set_secrets_enabled_at(&f, true).unwrap();
         assert!(f.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hook_goes_after_udev_or_systemd_and_never_into_encrypted_setups() {
+        let base = "# conf\nMODULES=()\nHOOKS=(base udev autodetect modconf block filesystems fsck)\nCOMPRESSION=\"zstd\"\n";
+        let out = hooks_edit(base).unwrap().unwrap();
+        assert!(out.contains("HOOKS=(base udev plymouth autodetect modconf block filesystems fsck)\n"));
+        assert!(out.starts_with("# conf\nMODULES=()\n") && out.ends_with("COMPRESSION=\"zstd\"\n"));
+        assert_eq!(out.lines().count(), base.lines().count());
+        // Déjà là : rien à faire (idempotent).
+        assert_eq!(hooks_edit(&out).unwrap(), None);
+        // Hook systemd : la variante sd-plymouth, placée après systemd.
+        let sd = hooks_edit("HOOKS=(base systemd autodetect block filesystems)\n").unwrap().unwrap();
+        assert!(sd.contains("HOOKS=(base systemd sd-plymouth autodetect block filesystems)"));
+        // Ancienne forme avec guillemets.
+        let q = hooks_edit("HOOKS=\"base udev filesystems\"\n").unwrap().unwrap();
+        assert!(q.contains("HOOKS=\"base udev plymouth filesystems\""));
+        // Une ligne commentée ne compte pas ; la dernière ligne active gagne.
+        let c = hooks_edit("#HOOKS=(base udev)\nHOOKS=(base udev block)\n").unwrap().unwrap();
+        assert!(c.starts_with("#HOOKS=(base udev)\nHOOKS=(base udev plymouth block)"));
+        // Refus : chiffré, ZFS, pas d'udev, pas de HOOKS, forme inhabituelle.
+        for bad in [
+            "HOOKS=(base udev encrypt filesystems)\n",
+            "HOOKS=(base systemd sd-encrypt filesystems)\n",
+            "HOOKS=(base udev zfs filesystems)\n",
+            "HOOKS=(base filesystems)\n",
+            "MODULES=()\n",
+            "HOOKS=(base udev\n  filesystems)\n",
+            "HOOKS=base\n",
+        ] {
+            assert!(hooks_edit(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn kernel_cmdline_and_bootloader_hints() {
+        assert!(cmdline_has("root=/dev/sda1 quiet splash rw", "splash"));
+        assert!(!cmdline_has("root=/dev/sda1 nosplash=1 quiet", "splash"));
+        assert!(bootloader_hint(|p| p == "/etc/default/grub").starts_with("GRUB"));
+        assert!(bootloader_hint(|p| p == "/boot/loader/entries").starts_with("systemd-boot"));
+        assert!(bootloader_hint(|_| false).starts_with("Ajoute"));
+    }
+
+    #[test]
+    fn plymouth_status_text_says_what_is_missing() {
+        let st = PlymouthState {
+            installed: true,
+            theme: Some("hyprsimple".into()),
+            generator: Generator::Mkinitcpio,
+            hook: HookState::Missing,
+            splash: false,
+            hint: "ICI",
+        };
+        let t = plymouth_text(&st);
+        assert!(t.contains("✓ Plymouth installé") && t.contains("✓ Thème par défaut : hyprsimple"));
+        assert!(t.contains("✗ Hook plymouth absent") && t.contains("✗ « splash »") && t.contains("ICI"));
+        let ok = PlymouthState { hook: HookState::Present, splash: true, ..st };
+        assert!(!plymouth_text(&ok).contains('✗'));
+    }
+
+    #[test]
+    fn admin_scripts_are_fixed_text() {
+        // Aucune valeur extérieure n'est collée dans un script : seulement $1, $2.
+        for s in [ENABLE_WITH_CONF, ENABLE_REBUILD] {
+            assert!(!s.contains('{') && !s.contains("format"));
+        }
     }
 
     #[test]

@@ -18,7 +18,7 @@ mkdir -p "$BIN" "$UNITS" "$HYPR/hyprsimple"
 if [ "${1:-}" = "--from-source" ]; then
     cd "$(dirname "$0")"
     cargo build --release --workspace
-    for b in hyprsimple-core hyprsimple-wallpaper hyprset hyprsimple-widget-clock hyprsimple-widget-sysinfo hyprsimple-widget-battery hyprsimple-widget-volume hyprsimple-monitor hyprsimple-panel hyprsimple-shot hyprsimple-capture; do
+    for b in hyprsimple-core hyprsimple-wallpaper hyprset hyprsimple-widget-clock hyprsimple-widget-sysinfo hyprsimple-widget-battery hyprsimple-widget-volume hyprsimple-monitor hyprsimple-panel hyprsimple-shot hyprsimple-capture hyprsimple-askpass; do
         install -m755 "target/release/$b" "$BIN/$b"
     done
     cp systemd/*.service systemd/*.target "$UNITS/"

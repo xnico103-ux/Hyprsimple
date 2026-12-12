@@ -258,6 +258,11 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
         w,
         "hl.window_rule({{ name = \"hyprsimple-hyprshot\", match = {{ class = \"^hyprsimple-capture$\" }}, float = true }})"
     );
+    // Popup de mot de passe administrateur (Plymouth…) : même technique que Hyprshot.
+    let _ = writeln!(
+        w,
+        "hl.window_rule({{ name = \"hyprsimple-askpass\", match = {{ class = \"^hyprsimple-askpass$\" }}, float = true }})"
+    );
     // Une fenêtre en plein écran (jeu, vidéo) empêche verrouillage et extinction par Hypridle :
     // la plupart des jeux (Minecraft/GLFW, SDL) ne demandent pas d'inhibition eux-mêmes.
     let _ = writeln!(
@@ -489,6 +494,7 @@ mod tests {
     fn hyprshot_popup_is_floating() {
         let s = generate(&ThemeCfg::default(), &HyprlandCfg::default(), &BarCfg::default());
         assert!(s.contains("name = \"hyprsimple-hyprshot\", match = { class = \"^hyprsimple-capture$\" }, float = true"));
+        assert!(s.contains("name = \"hyprsimple-askpass\", match = { class = \"^hyprsimple-askpass$\" }, float = true"));
     }
 
     #[test]

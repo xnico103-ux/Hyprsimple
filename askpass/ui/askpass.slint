@@ -1,0 +1,100 @@
+// Couleurs du thème Hyprsimple, remplies par le programme au démarrage.
+export global Theme {
+    in property <color> bg: #1a1a1a;
+    in property <color> surface: #2a2a2a;
+    in property <color> text: #f0f0f0;
+    in property <color> accent: #d71921;
+    in property <color> on-accent: #ffffff;
+    in property <length> radius: 10px;
+    in property <string> font;
+    in property <bool> outline: false;
+}
+
+component Action inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary: false;
+    callback clicked();
+    min-height: 44px;
+    border-radius: Theme.radius;
+    background: root.primary
+        ? (Theme.outline ? (ta.has-hover ? Theme.accent.with-alpha(0.18) : Theme.bg) : (ta.has-hover ? Theme.accent.brighter(0.1) : Theme.accent))
+        : (ta.has-hover ? Theme.surface.brighter(0.15) : (Theme.outline ? Theme.bg : Theme.surface));
+    border-width: Theme.outline ? 2px : 0px;
+    border-color: root.primary ? Theme.accent : Theme.text.with-alpha(0.25);
+    animate background { duration: 120ms; }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Text {
+        text: root.label;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        font-size: 15px;
+        font-weight: 700;
+        color: root.primary ? (Theme.outline ? Theme.accent : Theme.on-accent) : Theme.text;
+    }
+}
+
+export component AskpassWindow inherits Window {
+    title: "Mot de passe administrateur";
+    preferred-width: 380px;
+    preferred-height: 230px;
+    min-width: 320px;
+    background: Theme.bg;
+    default-font-family: Theme.font;
+    // Pourquoi on demande (texte du programme appelant) et message de sudo.
+    in property <string> reason;
+    in property <string> prompt;
+    callback accepted(string);
+    callback cancelled();
+    init => { field.focus(); }
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 10px;
+        Text {
+            text: "Autorisation administrateur";
+            font-size: 18px;
+            font-weight: 700;
+            color: Theme.text;
+        }
+        Text {
+            text: root.reason;
+            visible: root.reason != "";
+            wrap: word-wrap;
+            font-size: 13px;
+            color: Theme.text;
+        }
+        Rectangle {
+            height: 40px;
+            border-radius: Theme.radius;
+            background: Theme.surface;
+            border-width: 2px;
+            border-color: field.has-focus ? Theme.accent : Theme.text.with-alpha(0.25);
+            field := TextInput {
+                x: 12px;
+                width: parent.width - 24px;
+                height: parent.height;
+                vertical-alignment: center;
+                input-type: password;
+                font-size: 15px;
+                color: Theme.text;
+                single-line: true;
+                accepted => { root.accepted(self.text); }
+            }
+        }
+        Text {
+            text: root.prompt;
+            visible: root.prompt != "";
+            wrap: word-wrap;
+            font-size: 11px;
+            color: Theme.text.with-alpha(0.55);
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            Action { label: "Annuler"; clicked => { root.cancelled(); } }
+            Action { label: "Valider"; primary: true; clicked => { root.accepted(field.text); } }
+        }
+    }
+}
