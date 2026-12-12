@@ -166,6 +166,18 @@ pub fn apply(dir: &Path, rules: &[Monitor], attempts: &mut HashMap<String, u32>)
     }
 }
 
+/// Lignes utiles du journal de Hyprland (`hyprctl rollinglog`) : modes refusés au test DRM
+/// (« REJECTED available mode … »), cause la plus fréquente d'un retour silencieux à 60 Hz.
+pub fn rejected_lines(log: &str) -> Vec<String> {
+    let v: Vec<String> = log
+        .lines()
+        .filter(|l| l.contains("REJECTED") || l.contains("NO FALLBACK") || l.contains("INVALID one was requested"))
+        .map(|l| l.trim().to_string())
+        .collect();
+    let skip = v.len().saturating_sub(12);
+    v.into_iter().skip(skip).collect()
+}
+
 /// Texte de diagnostic (`hyprsimple-core modes`) : ce que `core` voit et ce qu'il ferait.
 pub fn report(dir: &Path, rules: &[Monitor]) -> String {
     let Some(mons) = read(dir) else {
@@ -192,6 +204,20 @@ pub fn report(dir: &Path, rules: &[Monitor]) -> String {
             m.hz,
             m.modes.len()
         );
+    }
+    let log = std::process::Command::new("hyprctl")
+        .arg("rollinglog")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    let bad = rejected_lines(&log);
+    if bad.is_empty() {
+        t += "Journal de Hyprland : aucun mode refusé par l'écran.\n";
+    } else {
+        t += "Journal de Hyprland : modes REFUSÉS par l'écran ou la carte (Hyprland retombe alors sur un autre mode) :\n";
+        for l in bad {
+            t += &format!("  {l}\n");
+        }
     }
     t
 }
@@ -261,6 +287,15 @@ mod tests {
         // Vu au maximum : compteur remis à zéro (un rechargement ultérieur réapplique le mode).
         assert!(plan(&[mon(165)], &[], &mut a).is_empty());
         assert_eq!(plan(&[mon(60)], &[], &mut a).len(), 1);
+    }
+
+    #[test]
+    fn rejected_modes_are_picked_from_the_log() {
+        let log = "DEBUG ok\nERR Monitor DP-2: REJECTED available mode 2560x1440@165.00Hz!\nDEBUG autre\n";
+        let r = rejected_lines(log);
+        assert_eq!(r.len(), 1);
+        assert!(r[0].contains("2560x1440@165"));
+        assert!(rejected_lines("rien").is_empty());
     }
 
     #[test]
