@@ -185,6 +185,54 @@ pub fn secrets_text(s: Secrets) -> &'static str {
     }
 }
 
+/// Première ligne du fichier qui désactive le trousseau : sert à ne toucher qu'à NOTRE fichier.
+const OVERRIDE_MARK: &str = "# Généré par Hyprsimple";
+
+/// Fichier de service D-Bus utilisateur qui prend la place de celui du système pour le nom
+/// `org.freedesktop.secrets` : il lance `false` au lieu du trousseau. Rien n'est désinstallé.
+pub fn secrets_override_path() -> PathBuf {
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+        .unwrap_or_else(|| PathBuf::from(".local/share"));
+    data.join("dbus-1/services/org.freedesktop.secrets.service")
+}
+
+fn override_content() -> String {
+    format!(
+        "{OVERRIDE_MARK} : trousseau désactivé. Réactive-le dans les réglages (page Démarrage) ou supprime ce fichier.\n[D-BUS Service]\nName=org.freedesktop.secrets\nExec=/bin/false\n"
+    )
+}
+
+/// Le trousseau est-il désactivé par Hyprsimple ?
+pub fn secrets_disabled_at(path: &Path) -> bool {
+    std::fs::read_to_string(path).is_ok_and(|t| t.starts_with(OVERRIDE_MARK))
+}
+
+/// Active ou désactive le trousseau pour cet utilisateur, sans droits administrateur.
+/// Prend effet à la prochaine connexion. Refuse d'écraser ou de supprimer un fichier qui
+/// n'est pas le nôtre.
+pub fn set_secrets_enabled_at(path: &Path, enabled: bool) -> Result<(), String> {
+    let ours = secrets_disabled_at(path);
+    if enabled {
+        if ours {
+            std::fs::remove_file(path).map_err(|e| format!("suppression impossible : {e}"))?;
+        }
+        return Ok(());
+    }
+    if path.exists() && !ours {
+        return Err(format!(
+            "{} existe déjà et n'est pas de Hyprsimple : je n'y touche pas",
+            path.display()
+        ));
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("création du dossier impossible : {e}"))?;
+    }
+    std::fs::write(path, override_content()).map_err(|e| format!("écriture impossible : {e}"))
+}
+
 pub const PLYMOUTH_DIR: &str = "/usr/share/plymouth/themes";
 pub const PLYMOUTH_CONF: &str = "/etc/plymouth/plymouthd.conf";
 
@@ -247,6 +295,28 @@ mod tests {
             parse_secrets("org.freedesktop.secretsX 1 a b c\n"),
             Secrets::Absent
         );
+    }
+
+    #[test]
+    fn keyring_switch_only_touches_our_file() {
+        let dir = std::env::temp_dir().join(format!("hs-keyring-{}", std::process::id()));
+        let f = dir.join("dbus-1/services/org.freedesktop.secrets.service");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!secrets_disabled_at(&f));
+        set_secrets_enabled_at(&f, false).unwrap();
+        assert!(secrets_disabled_at(&f));
+        let t = std::fs::read_to_string(&f).unwrap();
+        assert!(t.contains("Name=org.freedesktop.secrets") && t.contains("Exec=/bin/false"));
+        set_secrets_enabled_at(&f, false).unwrap(); // idempotent
+        set_secrets_enabled_at(&f, true).unwrap();
+        assert!(!f.exists());
+        set_secrets_enabled_at(&f, true).unwrap(); // rien à faire
+        // Un fichier étranger n'est ni écrasé ni supprimé.
+        std::fs::write(&f, "[D-BUS Service]\nName=x\n").unwrap();
+        assert!(set_secrets_enabled_at(&f, false).is_err());
+        set_secrets_enabled_at(&f, true).unwrap();
+        assert!(f.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

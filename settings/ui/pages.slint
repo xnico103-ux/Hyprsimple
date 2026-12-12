@@ -978,6 +978,12 @@ export component BootPage inherits VerticalLayout {
     Card {
         title: "Trousseau de mots de passe";
         Text { text: Backend.keyring-note; color: Pal.text; wrap: word-wrap; }
+        Toggle {
+            text: "Utiliser le trousseau";
+            checked <=> Backend.keyring-enabled;
+            flipped(c) => { Backend.keyring-set(c); }
+        }
+        Hint { text: "Désactiver ne désinstalle rien : le trousseau n'est simplement plus lancé. Effet à la prochaine connexion (un trousseau déjà lancé reste actif jusque-là)."; }
         Hint { text: "Sert à Discord, aux lanceurs Minecraft, à Git… Il se déverrouille avec le mot de passe de ta session (le même que celui de ton compte). Sans trousseau, ces applications redemandent tes identifiants ou les rangent en clair."; }
     }
     Card {

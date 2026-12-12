@@ -590,6 +590,7 @@ fn push_boot(b: &Backend) {
         .collect();
     b.set_boot_themes(ModelRc::new(VecModel::from(rows)));
     b.set_keyring_note(ss(boot::secrets_text(boot::secrets_state())));
+    b.set_keyring_enabled(!boot::secrets_disabled_at(&boot::secrets_override_path()));
     let sessions: Vec<SessionRow> = boot::list_sessions(&[(
         std::path::Path::new("/usr/share/wayland-sessions"),
         "Wayland",
@@ -1114,6 +1115,26 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
             }
             Err(e) => toast(&b, false, &e),
         }
+    });
+
+    let w = ui.as_weak();
+    b.on_keyring_set(move |on| {
+        let Some(ui) = w.upgrade() else { return };
+        let b = ui.global::<Backend>();
+        match crate::boot::set_secrets_enabled_at(&crate::boot::secrets_override_path(), on) {
+            Ok(()) => toast(
+                &b,
+                true,
+                if on {
+                    "Trousseau activé (à la prochaine connexion)."
+                } else {
+                    "Trousseau désactivé (à la prochaine connexion)."
+                },
+            ),
+            Err(e) => toast(&b, false, &e),
+        }
+        // Relit l'état réel : la bascule revient en arrière si l'écriture a échoué.
+        push_boot(&b);
     });
 
     let (w, s) = (ui.as_weak(), state);

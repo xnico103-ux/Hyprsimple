@@ -10,7 +10,7 @@
 #   ./install-all.sh --no-system     saute Hyprland/Hyprlock/Hypridle/Ironbar (Hyprsimple seul)
 #   ./install-all.sh --no-ironbar    ne compile pas Ironbar si aucun paquet n'existe
 #   ./install-all.sh --plymouth      installe aussi l'écran de démarrage Plymouth (optionnel)
-#   ./install-all.sh --keyring       installe aussi un trousseau de mots de passe (gnome-keyring, optionnel)
+#   ./install-all.sh --no-keyring    n'installe pas le trousseau de mots de passe (gnome-keyring, installé par défaut)
 #
 # Variables : HYPRSIMPLE_REPO (défaut xnico103-ux/Hyprsimple), HYPRSIMPLE_SRC (défaut
 # ~/.local/src/hyprsimple), HYPRSIMPLE_BRANCH (défaut main).
@@ -26,7 +26,7 @@ REPO="${HYPRSIMPLE_REPO:-xnico103-ux/Hyprsimple}"
 BRANCH="${HYPRSIMPLE_BRANCH:-main}"
 SRC="${HYPRSIMPLE_SRC:-$HOME/.local/src/hyprsimple}"
 IRONBAR_REF="${HYPRSIMPLE_IRONBAR_REF:-v0.19.1}"
-DRY=0 YES=0 SYSTEM=1 IRONBAR=1 PLYMOUTH=0 KEYRING=0 NOCONF=""
+DRY=0 YES=0 SYSTEM=1 IRONBAR=1 PLYMOUTH=0 KEYRING=1 NOCONF=""
 
 for a in "$@"; do
     case "$a" in
@@ -35,7 +35,8 @@ for a in "$@"; do
         --no-system) SYSTEM=0 ;;
         --no-ironbar) IRONBAR=0 ;;
         --plymouth) PLYMOUTH=1 ;;
-        --keyring) KEYRING=1 ;;
+        --no-keyring) KEYRING=0 ;;
+        --keyring) KEYRING=1 ;;   # ancien nom : c'est maintenant le défaut
         -h | --help) sed -n '2,19p' "$0"; exit 0 ;;
         *) echo "option inconnue : $a (voir --help)" >&2; exit 2 ;;
     esac
@@ -167,10 +168,14 @@ install_fedora() {
         pipewire wireplumber pulseaudio-libs libnotify foot fuzzel zenity brightnessctl hwdata \
         gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav $BUILD_FEDORA
     if [ "$IRONBAR" = 1 ] && ! have ironbar; then
-        # shellcheck disable=SC2086
-        run $SUDO dnf $y install $IRON_FEDORA
-        ensure_rust
-        build_ironbar
+        if dnf info ironbar >/dev/null 2>&1; then
+            run $SUDO dnf $y install ironbar
+        else
+            # shellcheck disable=SC2086
+            run $SUDO dnf $y install $IRON_FEDORA
+            ensure_rust
+            build_ironbar
+        fi
     fi
 }
 
@@ -195,7 +200,9 @@ install_debian() {
         warn "Arch/CachyOS/Fedora. Hyprsimple sera quand même installé."
     fi
     if [ "$IRONBAR" = 1 ] && ! have ironbar; then
-        if apt-cache show libgtk4-layer-shell-dev >/dev/null 2>&1; then
+        if apt-cache show ironbar >/dev/null 2>&1; then
+            run $SUDO apt-get install $y ironbar
+        elif apt-cache show libgtk4-layer-shell-dev >/dev/null 2>&1; then
             # shellcheck disable=SC2086
             run $SUDO apt-get install $y $IRON_DEBIAN
             ensure_rust
@@ -270,13 +277,17 @@ if [ "$PLYMOUTH" = 1 ]; then
     warn "  3. reconstruire l'initramfs :  sudo mkinitcpio -P   (Fedora : sudo dracut -f ; Debian : sudo update-initramfs -u)."
 fi
 
-# ---------- trousseau de mots de passe (optionnel) ----------
+# ---------- trousseau de mots de passe (par défaut ; désactivable dans les réglages) ----------
 # Le trousseau fournit le service D-Bus « org.freedesktop.secrets » (Discord, lanceurs Minecraft,
 # Git, nm-applet… s'en servent). Il est lancé par D-Bus à la demande : aucun démon permanent.
 # Je n'ajoute JAMAIS un second fournisseur : deux services se disputeraient ce nom.
-if [ "$KEYRING" = 1 ]; then
+if [ "$KEYRING" = 1 ] && [ "$SYSTEM" != 1 ]; then
+    warn "Trousseau ignoré (--no-system : aucun paquet système n'est installé)."
+elif [ "$KEYRING" = 1 ] && grep -qs '^# Généré par Hyprsimple' "${XDG_DATA_HOME:-$HOME/.local/share}/dbus-1/services/org.freedesktop.secrets.service"; then
+    say "Trousseau désactivé dans les réglages Hyprsimple : je le laisse tel quel (réglages > Démarrage pour le réactiver)."
+elif [ "$KEYRING" = 1 ]; then
     PY=""; [ "$YES" = 1 ] && PY="-y"
-    say "Trousseau de mots de passe"
+    say "Trousseau de mots de passe (gnome-keyring, paquet de la distribution)"
     provider=""
     for f in /usr/share/dbus-1/services/*.service; do
         [ -e "$f" ] || continue
