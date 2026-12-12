@@ -1,6 +1,9 @@
 #!/bin/sh
 # Hyprsimple : installation.
 #   ./install.sh --from-source   compile ici (Rust requis) et installe dans ~/.local
+#   ./install.sh --prebuilt      installe les binaires déjà compilés de la version `rolling` (aucune
+#                                compilation), seulement s'ils correspondent au commit HYPRSIMPLE_COMMIT ;
+#                                sinon sort avec le code 3 SANS rien avoir installé
 #   ./install.sh                 télécharge la dernière version publiée (vérifie le SHA-256)
 set -eu
 # Compilation sur tous les cœurs (modifiable : CARGO_BUILD_JOBS=4).
@@ -26,11 +29,33 @@ if [ "${1:-}" = "--from-source" ]; then
 else
     REPO="${HYPRSIMPLE_REPO:?définir HYPRSIMPLE_REPO=utilisateur/depot}"
     TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
-    URL="https://github.com/$REPO/releases/latest/download"
-    curl -fsSL "$URL/hyprsimple-x86_64.tar.gz" -o "$TMP/h.tar.gz"
-    curl -fsSL "$URL/hyprsimple-x86_64.tar.gz.sha256" -o "$TMP/h.sha256"
+    if [ "${1:-}" = "--prebuilt" ]; then
+        WANT="${HYPRSIMPLE_COMMIT:?définir HYPRSIMPLE_COMMIT=<sha du commit>}"
+        URL="https://github.com/$REPO/releases/download/rolling"
+        GOT="$(curl -fsSL "$URL/commit.txt" 2>/dev/null | tr -d '[:space:]' || true)"
+        if [ "$GOT" != "$WANT" ]; then
+            echo "binaires précompilés absents ou d'une autre version (${GOT:-aucun} au lieu de $WANT)." >&2
+            exit 3
+        fi
+    else
+        URL="https://github.com/$REPO/releases/latest/download"
+    fi
+    curl -fsSL "$URL/hyprsimple-x86_64.tar.gz" -o "$TMP/h.tar.gz" || { echo "téléchargement impossible." >&2; exit 3; }
+    curl -fsSL "$URL/hyprsimple-x86_64.tar.gz.sha256" -o "$TMP/h.sha256" || { echo "somme SHA-256 introuvable." >&2; exit 3; }
     (cd "$TMP" && sha256sum -c h.sha256 >/dev/null) || { echo "checksum invalide"; exit 1; }
     tar -xzf "$TMP/h.tar.gz" -C "$TMP"
+    # Les binaires ont été compilés ailleurs : on vérifie qu'ils se chargent ici (bibliothèques et
+    # version de la glibc) AVANT d'installer quoi que ce soit.
+    if command -v ldd >/dev/null 2>&1; then
+        for b in "$TMP"/hyprsimple-* "$TMP"/hyprset; do
+            [ -f "$b" ] || continue
+            if ldd "$b" 2>&1 | grep -q "not found"; then
+                echo "$(basename "$b") ne se charge pas sur ce système (bibliothèque ou glibc trop ancienne)." >&2
+                [ "${1:-}" = "--prebuilt" ] && exit 3
+                exit 1
+            fi
+        done
+    fi
     install -m755 "$TMP"/hyprsimple-* "$TMP"/hyprset "$BIN/"
     cp "$TMP"/systemd/* "$UNITS/"
     mkdir -p "$DATA/applications" "$DATA/hyprsimple/themes"

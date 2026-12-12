@@ -1,8 +1,15 @@
 name: release
-# Publie les binaires pour `install.sh` (sans compilation) quand on pousse un tag « v* ».
+# Publie les binaires pour `install.sh` (sans compilation) :
+#  - tag « v* »      -> une version numérotée ;
+#  - push sur main   -> la version glissante « rolling » (avec le SHA du commit dans commit.txt :
+#                       install-all.sh ne l'utilise que si ce SHA est celui du code récupéré).
 on:
   push:
     tags: ["v*"]
+    branches: [main]
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: write
 jobs:
@@ -24,6 +31,18 @@ jobs:
           cp -r systemd integrations themes "$d"/
           tar -czf hyprsimple-x86_64.tar.gz -C "$d" .
           sha256sum hyprsimple-x86_64.tar.gz > hyprsimple-x86_64.tar.gz.sha256
-      - run: gh release create "$GITHUB_REF_NAME" hyprsimple-x86_64.tar.gz hyprsimple-x86_64.tar.gz.sha256 --generate-notes
+      - name: Publier une version numérotée
+        if: startsWith(github.ref, 'refs/tags/')
+        run: gh release create "$GITHUB_REF_NAME" hyprsimple-x86_64.tar.gz hyprsimple-x86_64.tar.gz.sha256 --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Publier la version glissante (main)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          printf '%s\n' "$GITHUB_SHA" > commit.txt
+          gh release delete rolling --cleanup-tag --yes || true
+          gh release create rolling hyprsimple-x86_64.tar.gz hyprsimple-x86_64.tar.gz.sha256 commit.txt \
+            --prerelease --target "$GITHUB_SHA" --title "Dernière version de main" \
+            --notes "Binaires du commit $GITHUB_SHA, utilisés par install-all.sh (jamais une version stable)."
         env:
           GH_TOKEN: ${{ github.token }}

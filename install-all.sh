@@ -2,7 +2,7 @@
 # Hyprsimple : installation complète.
 #
 # Installe Hyprland, Hyprlock, Hypridle et Ironbar, puis récupère la dernière version de
-# Hyprsimple, la compile et l'installe (via install.sh --from-source).
+# Hyprsimple et l'installe : binaires précompilés si disponibles pour ce commit, sinon compilation.
 #
 #   ./install-all.sh                 installation complète
 #   ./install-all.sh --dry-run       affiche ce qui serait fait, sans rien exécuter
@@ -10,6 +10,8 @@
 #   ./install-all.sh --no-system     saute Hyprland/Hyprlock/Hypridle/Ironbar (Hyprsimple seul)
 #   ./install-all.sh --no-ironbar    ne compile pas Ironbar si aucun paquet n'existe
 #   ./install-all.sh --plymouth      installe aussi l'écran de démarrage Plymouth (optionnel)
+#   ./install-all.sh --build         compile Hyprsimple ici au lieu d'utiliser les binaires précompilés
+#   ./install-all.sh --keyring-unlock  déverrouille aussi le trousseau à la connexion (modifie /etc/pam.d, sauvegardé)
 #   ./install-all.sh --no-keyring    n'installe pas le trousseau de mots de passe (gnome-keyring, installé par défaut)
 #
 # Variables : HYPRSIMPLE_REPO (défaut xnico103-ux/Hyprsimple), HYPRSIMPLE_SRC (défaut
@@ -26,7 +28,7 @@ REPO="${HYPRSIMPLE_REPO:-xnico103-ux/Hyprsimple}"
 BRANCH="${HYPRSIMPLE_BRANCH:-main}"
 SRC="${HYPRSIMPLE_SRC:-$HOME/.local/src/hyprsimple}"
 IRONBAR_REF="${HYPRSIMPLE_IRONBAR_REF:-v0.19.1}"
-DRY=0 YES=0 SYSTEM=1 IRONBAR=1 PLYMOUTH=0 KEYRING=1 NOCONF=""
+DRY=0 YES=0 SYSTEM=1 IRONBAR=1 PLYMOUTH=0 KEYRING=1 KEYRING_UNLOCK=0 BUILD=0 NOCONF=""
 
 for a in "$@"; do
     case "$a" in
@@ -35,9 +37,11 @@ for a in "$@"; do
         --no-system) SYSTEM=0 ;;
         --no-ironbar) IRONBAR=0 ;;
         --plymouth) PLYMOUTH=1 ;;
+        --build) BUILD=1 ;;
+        --keyring-unlock) KEYRING_UNLOCK=1 ;;
         --no-keyring) KEYRING=0 ;;
         --keyring) KEYRING=1 ;;   # ancien nom : c'est maintenant le défaut
-        -h | --help) sed -n '2,19p' "$0"; exit 0 ;;
+        -h | --help) sed -n '2,21p' "$0"; exit 0 ;;
         *) echo "option inconnue : $a (voir --help)" >&2; exit 2 ;;
     esac
 done
@@ -222,7 +226,6 @@ if [ "$SYSTEM" = 1 ]; then
         *) warn "Distribution non reconnue : installe toi-même Hyprland (>= 0.55), Hyprlock, Hypridle, Ironbar, Rust et les dépendances du README." ;;
     esac
 fi
-ensure_rust
 
 # ---------- dernière version de Hyprsimple ----------
 if [ -f "$(dirname "$0")/Cargo.toml" ] && [ -f "$(dirname "$0")/install.sh" ] && [ -d "$(dirname "$0")/core" ]; then
@@ -250,11 +253,33 @@ else
     run git clone --depth 1 --branch "$BRANCH" "https://github.com/$REPO" "$SRC"
 fi
 
-say "Compilation et installation de Hyprsimple"
-if [ "$DRY" = 1 ]; then
-    echo "   \$ (cd $SRC && ./install.sh --from-source)"
-else
-    (cd "$SRC" && HYPRSIMPLE_FROM_ALL=1 ./install.sh --from-source)
+# Binaires précompilés (publiés par la CI pour chaque commit de main) : aucune compilation ici.
+# Ils ne sont pris que s'ils correspondent EXACTEMENT au code récupéré ; sinon on compile.
+prebuilt_done=0
+if [ "$BUILD" = 0 ] && [ -z "${HYPRSIMPLE_BUILD:-}" ]; then
+    COMMIT="$(git -C "$SRC" rev-parse HEAD 2>/dev/null || true)"
+    if [ -z "$COMMIT" ]; then
+        warn "version du code inconnue : binaires précompilés ignorés."
+    elif [ "$DRY" = 1 ]; then
+        say "Hyprsimple : binaires précompilés si disponibles pour $COMMIT, sinon compilation"
+        echo "   \$ (cd $SRC && HYPRSIMPLE_COMMIT=$COMMIT ./install.sh --prebuilt)"
+    else
+        say "Hyprsimple : recherche des binaires précompilés pour ${COMMIT:0:8}"
+        if (cd "$SRC" && HYPRSIMPLE_REPO="$REPO" HYPRSIMPLE_COMMIT="$COMMIT" HYPRSIMPLE_FROM_ALL=1 ./install.sh --prebuilt); then
+            prebuilt_done=1
+        else
+            warn "pas de binaires précompilés utilisables (la CI les publie quelques minutes après chaque mise à jour) : compilation ici."
+        fi
+    fi
+fi
+if [ "$prebuilt_done" = 0 ]; then
+    say "Compilation et installation de Hyprsimple"
+    ensure_rust
+    if [ "$DRY" = 1 ]; then
+        echo "   \$ (cd $SRC && ./install.sh --from-source)"
+    else
+        (cd "$SRC" && HYPRSIMPLE_FROM_ALL=1 ./install.sh --from-source)
+    fi
 fi
 
 # ---------- Plymouth (optionnel) ----------
@@ -303,14 +328,25 @@ elif [ "$KEYRING" = 1 ]; then
             *) warn "Distribution non reconnue : installe gnome-keyring et libsecret toi-même." ;;
         esac
     fi
-    say "Il se lance à la première utilisation et demande alors un mot de passe pour créer le trousseau « login »."
-    warn "Pour qu'il se déverrouille tout seul à la connexion, il faut une ligne PAM (je ne modifie pas /etc/pam.d) :"
-    warn "  - mets le MÊME mot de passe au trousseau que celui de ton compte ;"
-    warn "  - dans le fichier PAM de ton gestionnaire de connexion (/etc/pam.d/sddm, /etc/pam.d/greetd, /etc/pam.d/login…), ajoute :"
-    warn "        auth     optional  pam_gnome_keyring.so            (à la fin des lignes « auth »)"
-    warn "        session  optional  pam_gnome_keyring.so auto_start (à la fin des lignes « session »)"
-    warn "  - fais d'abord une copie : sudo cp /etc/pam.d/<fichier> /etc/pam.d/<fichier>.bak (une erreur PAM peut t'empêcher de te connecter : garde un terminal root ouvert)."
-    warn "  - la connexion automatique sans mot de passe ne peut pas déverrouiller le trousseau."
+    say "Sans réglage de plus, il demande son mot de passe à la première utilisation de chaque session."
+    # Déverrouillage automatique : modifie UN fichier de /etc/pam.d (sauvegardé, lignes « optional »).
+    # Jamais appliqué avec --yes ou en --dry-run : seulement sur ta réponse, ou avec --keyring-unlock.
+    unlock=0
+    if [ "$KEYRING_UNLOCK" = 1 ]; then
+        unlock=1
+    elif [ "$YES" = 0 ] && [ "$DRY" = 0 ] && [ -t 0 ]; then
+        printf '\033[1;33m!!\033[0m Déverrouiller le trousseau automatiquement à la connexion ?\n'
+        printf '   Cela ajoute 2 lignes à UN fichier de /etc/pam.d (copie de sauvegarde faite, annulable).\n'
+        printf '   Le trousseau devra avoir le même mot de passe que ton compte. Voir : ./install-keyring-unlock.sh --dry-run\n'
+        printf '   Appliquer maintenant ? [o/N] '
+        read -r r
+        case "$r" in o | O | y | Y) unlock=1 ;; esac
+    fi
+    if [ "$unlock" = 1 ] && [ "$DRY" = 0 ]; then
+        (cd "$SRC" && ./install-keyring-unlock.sh) || warn "déverrouillage automatique non appliqué (voir le message ci-dessus) ; Hyprsimple continue."
+    else
+        say "Déverrouillage automatique : ./install-keyring-unlock.sh --dry-run (aperçu), puis ./install-keyring-unlock.sh"
+    fi
     say "Test : secret-tool store --label=test hyprsimple test  puis  secret-tool lookup hyprsimple test"
 fi
 
