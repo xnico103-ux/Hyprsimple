@@ -484,6 +484,27 @@ plymouth-set-default-theme -R "$2""#;
 /// Script (texte fixe) : choisit le thème et reconstruit l'initramfs.
 const ENABLE_REBUILD: &str = "plymouth-set-default-theme -R \"$1\"";
 
+/// Choisit un thème. Si Plymouth est déjà prêt côté initramfs (hook présent, ou dracut), l'initramfs
+/// est reconstruit dans la foulée (sans quoi le thème ne servirait pas au prochain démarrage) et on
+/// renvoie `Ok(true)`. Sinon seul le thème est enregistré (`Ok(false)`) : « Activer Plymouth » fera le reste.
+pub fn choose_plymouth(theme: &str) -> Result<bool, String> {
+    if !valid_theme_id(theme) {
+        return Err("nom de thème invalide".into());
+    }
+    let st = plymouth_state();
+    if st.installed && matches!(st.hook, HookState::Present | HookState::NotApplicable) && st.generator != Generator::Other {
+        run_admin(
+            "Choisir le thème de l'écran de démarrage (Plymouth) et reconstruire l'initramfs, une minute environ.",
+            ENABLE_REBUILD,
+            &[theme],
+            None,
+        )
+        .map(|()| true)
+    } else {
+        set_plymouth(theme).map(|()| false)
+    }
+}
+
 /// Active Plymouth : hook dans mkinitcpio si besoin, thème, reconstruction de l'initramfs.
 /// Ne touche pas aux paramètres du noyau (propres à chaque chargeur de démarrage).
 pub fn enable_plymouth(theme: &str) -> Result<(), String> {

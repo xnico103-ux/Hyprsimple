@@ -1107,15 +1107,26 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
     b.on_boot_set(move |id| {
         let Some(ui) = w.upgrade() else { return };
         let b = ui.global::<Backend>();
-        match crate::boot::set_plymouth(&id) {
-            Ok(()) => {
-                b.set_boot_note(ss(
-                    "Thème choisi. Pour qu'il serve au démarrage : « plymouth » dans les HOOKS de mkinitcpio, « quiet splash » dans la ligne du noyau, puis sudo mkinitcpio -P (Fedora : sudo dracut -f).",
-                ));
-                push_boot(&b);
-            }
-            Err(e) => toast(&b, false, &e),
+        if b.get_plymouth_busy() {
+            return;
         }
+        b.set_plymouth_busy(true);
+        let id = id.to_string();
+        let w = w.clone();
+        // Fil séparé : la fenêtre de mot de passe et la reconstruction ne doivent pas figer les réglages.
+        std::thread::spawn(move || {
+            let r = crate::boot::choose_plymouth(&id);
+            let _ = w.upgrade_in_event_loop(move |ui| {
+                let b = ui.global::<Backend>();
+                b.set_plymouth_busy(false);
+                match r {
+                    Ok(true) => toast(&b, true, "Thème choisi et initramfs reconstruit. Il sera visible au prochain démarrage."),
+                    Ok(false) => toast(&b, true, "Thème choisi. Clique sur « Activer Plymouth » pour finir la mise en place."),
+                    Err(e) => toast(&b, false, &format!("Plymouth : {e}")),
+                }
+                push_boot(&b);
+            });
+        });
     });
 
     let w = ui.as_weak();

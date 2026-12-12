@@ -777,8 +777,8 @@ export component InputPage inherits VerticalLayout {
                 horizontal-stretch: 1;
             }
             Btn {
-                text: t.active ? "Choisi" : "Choisir";
-                enabled: !t.active;
+                text: t.active ? "Choisi" : (Backend.plymouth-busy ? "…" : "Choisir");
+                enabled: !t.active && !Backend.plymouth-busy;
                 y: (parent.height - self.height) / 2;
                 clicked => { Backend.edit("hyprland.cursor_theme", t.id); }
             }
@@ -976,7 +976,7 @@ export component BootPage inherits VerticalLayout {
                 Text { text: t.description != "" ? t.description : "module " + t.module; color: Pal.muted; font-size: 12px; wrap: word-wrap; }
             }
             Btn {
-                text: t.active ? "Choisi" : "Choisir";
+                text: t.active ? "Choisi" : (Backend.plymouth-busy ? "…" : "Choisir");
                 enabled: !t.active;
                 y: (parent.height - self.height) / 2;
                 clicked => { Backend.boot-set(t.id); }
