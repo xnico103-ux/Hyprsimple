@@ -1,10 +1,13 @@
 //! Initramfs : ce que la configuration de mkinitcpio / dracut permet de dire sur Plymouth.
 //! Tout ce qui décide est pur (texte en entrée) donc testé ; seule `gpu_drivers` lit la machine.
 //!
-//! Le hook s'appelle `plymouth`, avec ou sans le hook `systemd`. `sd-plymouth` et `plymouth-encrypt`
-//! sont obsolètes : sur un système à jour (testé sur CachyOS) seuls `plymouth` et `plymouth-shutdown`
-//! existent, et demander `sd-plymouth` fait échouer toute la construction (« Hook 'sd-plymouth'
-//! cannot be found »). Les anciennes versions de la doc Arch disaient l'inverse.
+//!
+//! Quel hook Plymouth ? Je ne le décide pas d'après une doc qui vieillit : je regarde ce que le
+//! système fournit (`/usr/lib/initcpio/install/<hook>`). Sur CachyOS à jour il n'y a que `plymouth`
+//! et `plymouth-shutdown` : `sd-plymouth` et `plymouth-encrypt` y sont introuvables, et nommer un hook
+//! introuvable fait échouer toute la construction (« Hook 'sd-plymouth' cannot be found »). Les
+//! anciennes versions de la doc Arch demandaient `sd-plymouth` avec systemd ; leur avis ne compte que
+//! si ce hook existe vraiment.
 
 /// Outil qui fabrique l'initramfs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,43 +94,71 @@ fn hooks_problem(tokens: &[&str]) -> Option<String> {
     None
 }
 
-/// Hooks Plymouth obsolètes encore présents (qui n'existent plus sur un système à jour).
-fn has_deprecated(tokens: &[&str]) -> bool {
-    tokens.contains(&"sd-plymouth")
+/// Hooks de la famille Plymouth.
+const FAMILY: [&str; 3] = ["plymouth", "sd-plymouth", "plymouth-encrypt"];
+
+/// Le hook à utiliser d'après ce que le système fournit : `plymouth` s'il existe (c'est le hook
+/// actuel, qui sert aussi avec systemd), sinon `sd-plymouth` (anciens systèmes). `None` : aucun.
+fn pick_hook(installed: &dyn Fn(&str) -> bool) -> Option<&'static str> {
+    ["plymouth", "sd-plymouth"].into_iter().find(|h| installed(h))
 }
 
-/// Calcule le nouveau `mkinitcpio.conf` avec le hook Plymouth au bon endroit.
+/// Hooks de la famille Plymouth nommés dans HOOKS mais que le système ne fournit pas.
+fn missing_hooks<'a>(tokens: &[&'a str], installed: &dyn Fn(&str) -> bool) -> Vec<&'a str> {
+    tokens.iter().copied().filter(|t| FAMILY.contains(t) && !installed(t)).collect()
+}
+
+/// Un hook de `/usr/lib/initcpio/install` (ou `/etc/initcpio/install`) existe-t-il ?
+pub fn hook_installed(name: &str) -> bool {
+    ["/usr/lib/initcpio/install", "/etc/initcpio/install"]
+        .iter()
+        .any(|d| std::path::Path::new(d).join(name).exists())
+}
+
+/// Calcule le nouveau `mkinitcpio.conf` avec le bon hook Plymouth au bon endroit.
 /// `Ok(None)` : déjà en place et bien placé. `Err` : cas non automatisé (message pour l'utilisateur).
-/// Ajout : `plymouth` juste après `systemd` (ou après `udev` sans systemd). `sd-plymouth` est remplacé
-/// sur place par `plymouth`. Disque chiffré ou ZFS : ordre délicat, donc refus d'ajouter.
-pub fn hooks_edit(conf: &str) -> Result<Option<String>, String> {
+/// `installed` : ce hook est-il fourni par le système ? Ajout : juste après `systemd` (ou après `udev`
+/// sans systemd). Un hook Plymouth introuvable est remplacé sur place par celui qui existe. Disque
+/// chiffré ou ZFS : ordre délicat, donc refus d'ajouter.
+pub fn hooks_edit(conf: &str, installed: &dyn Fn(&str) -> bool) -> Result<Option<String>, String> {
     let lines: Vec<&str> = conf.lines().collect();
     let Some((a, mut tokens)) = parse_assign(&lines, "HOOKS")? else {
         return Err("aucune ligne HOOKS= dans mkinitcpio.conf".into());
     };
-    if tokens.contains(&"plymouth-encrypt") {
-        return Err("« plymouth-encrypt » est obsolète : la doc demande « encrypt » et « plymouth » séparés, à faire à la main (wiki Arch « Plymouth »)".into());
+    let missing = missing_hooks(&tokens, installed);
+    if missing.contains(&"plymouth-encrypt") {
+        return Err("« plymouth-encrypt » est introuvable sur ce système : à remplacer à la main par « encrypt » et « plymouth » (wiki Arch « Plymouth »)".into());
     }
-    if has_deprecated(&tokens) {
-        // Même place, bon nom ; si « plymouth » y était déjà, on ne le double pas.
-        let had = tokens.contains(&"plymouth");
-        tokens = tokens.into_iter().filter(|t| !(had && *t == "sd-plymouth")).map(|t| if t == "sd-plymouth" { "plymouth" } else { t }).collect();
+    if !missing.is_empty() {
+        let Some(good) = pick_hook(installed) else {
+            return Err("aucun hook Plymouth dans /usr/lib/initcpio/install : le paquet plymouth est-il complet ?".into());
+        };
+        // Même place, hook qui existe ; s'il y était déjà, on ne le double pas.
+        let had = tokens.contains(&good);
+        tokens = tokens
+            .into_iter()
+            .filter(|t| !(had && missing.contains(t)))
+            .map(|t| if missing.contains(&t) { good } else { t })
+            .collect();
         if let Some(p) = hooks_problem(&tokens) {
             return Err(p);
         }
         return Ok(Some(render_hooks(conf, &lines, &a, &tokens)));
     }
-    if tokens.contains(&"plymouth") {
+    if tokens.iter().any(|t| FAMILY.contains(t)) {
         return hooks_problem(&tokens).map_or(Ok(None), Err);
     }
     if tokens.iter().any(|t| matches!(*t, "encrypt" | "sd-encrypt" | "zfs")) {
         return Err("disque chiffré ou ZFS : l'ordre des hooks est délicat, je ne le modifie pas (voir le wiki Arch « Plymouth »)".into());
     }
+    let Some(good) = pick_hook(installed) else {
+        return Err("aucun hook Plymouth dans /usr/lib/initcpio/install : le paquet plymouth est-il complet ?".into());
+    };
     let after = if tokens.contains(&"systemd") { "systemd" } else { "udev" };
     let Some(pos) = tokens.iter().position(|t| *t == after) else {
         return Err(format!("pas de hook « {after} » dans HOOKS : je ne devine pas où placer Plymouth"));
     };
-    tokens.insert(pos + 1, "plymouth");
+    tokens.insert(pos + 1, good);
     Ok(Some(render_hooks(conf, &lines, &a, &tokens)))
 }
 
@@ -150,20 +181,28 @@ fn render_hooks(conf: &str, lines: &[&str], a: &Assign, tokens: &[&str]) -> Stri
 
 fn has_plymouth_hook(conf: &str) -> bool {
     let lines: Vec<&str> = conf.lines().collect();
-    matches!(parse_assign(&lines, "HOOKS"), Ok(Some((_, t))) if t.iter().any(|h| matches!(*h, "plymouth" | "sd-plymouth" | "plymouth-encrypt")))
+    matches!(parse_assign(&lines, "HOOKS"), Ok(Some((_, t))) if t.iter().any(|h| FAMILY.contains(h)))
 }
 
 /// État du hook en tenant compte de `/etc/mkinitcpio.conf.d/*.conf` : mkinitcpio lit le fichier
 /// principal puis ces fichiers par ordre alphabétique, et la dernière ligne `HOOKS=` l'emporte.
 /// `dropins` : (nom, contenu), déjà triés. Un `HOOKS=` dans un fichier annexe n'est jamais modifié
 /// automatiquement (le fichier principal ne servirait à rien).
-pub fn hooks_state(main: &str, dropins: &[(String, String)]) -> HookState {
+pub fn hooks_state(main: &str, dropins: &[(String, String)], installed: &dyn Fn(&str) -> bool) -> HookState {
     let defines_hooks = |t: &str| find_assign(&t.lines().collect::<Vec<_>>(), "HOOKS").is_some();
+    let missing_text = |t: &str| {
+        let lines: Vec<&str> = t.lines().collect();
+        match parse_assign(&lines, "HOOKS") {
+            Ok(Some((_, tokens))) => missing_hooks(&tokens, installed).join(", "),
+            _ => String::new(),
+        }
+    };
     if let Some((name, text)) = dropins.iter().rev().find(|(_, t)| defines_hooks(t)) {
-        return match hooks_edit(text) {
+        return match hooks_edit(text, installed) {
             Ok(None) => HookState::Present,
             Ok(Some(_)) if has_plymouth_hook(text) => HookState::Manual(format!(
-                "{name} : « sd-plymouth » n'existe plus, remplace-le par « plymouth » dans HOOKS"
+                "{name} : hook introuvable sur ce système ({}), remplace-le par « plymouth » dans HOOKS",
+                missing_text(text)
             )),
             Ok(Some(_)) => HookState::Manual(format!(
                 "HOOKS est défini dans /etc/mkinitcpio.conf.d/{name} (et pas dans mkinitcpio.conf) : ajoute-y le hook « plymouth » toi-même"
@@ -171,11 +210,12 @@ pub fn hooks_state(main: &str, dropins: &[(String, String)]) -> HookState {
             Err(e) => HookState::Manual(format!("{name} : {e}")),
         };
     }
-    match hooks_edit(main) {
+    match hooks_edit(main, installed) {
         Ok(None) => HookState::Present,
-        Ok(Some(_)) if has_plymouth_hook(main) => {
-            HookState::Wrong("« sd-plymouth » n'existe plus (la construction de l'initramfs échouerait) : le hook s'appelle « plymouth »".into())
-        }
+        Ok(Some(_)) if has_plymouth_hook(main) => HookState::Wrong(format!(
+            "« {} » est introuvable sur ce système, la construction de l'initramfs échouerait",
+            missing_text(main)
+        )),
         Ok(Some(_)) => HookState::Missing,
         Err(e) => HookState::Manual(e),
     }
@@ -229,25 +269,37 @@ pub fn gpu_drivers() -> Vec<String> {
 mod tests {
     use super::*;
 
+    /// Un CachyOS à jour : seuls `plymouth` et `plymouth-shutdown` existent (relevé sur la machine de Nix).
+    fn modern(h: &str) -> bool {
+        matches!(h, "plymouth" | "plymouth-shutdown")
+    }
+    /// Un système plus ancien : les trois hooks existent.
+    fn legacy(h: &str) -> bool {
+        matches!(h, "plymouth" | "sd-plymouth" | "plymouth-encrypt")
+    }
+    fn nothing(_: &str) -> bool {
+        false
+    }
+
     #[test]
     fn hook_goes_after_udev_or_systemd_and_never_into_encrypted_setups() {
         let base = "# conf\nMODULES=()\nHOOKS=(base udev autodetect modconf block filesystems fsck)\nCOMPRESSION=\"zstd\"\n";
-        let out = hooks_edit(base).unwrap().unwrap();
+        let out = hooks_edit(base, &modern).unwrap().unwrap();
         assert!(out.contains("HOOKS=(base udev plymouth autodetect modconf block filesystems fsck)\n"));
         assert!(out.starts_with("# conf\nMODULES=()\n") && out.ends_with("COMPRESSION=\"zstd\"\n"));
         assert_eq!(out.lines().count(), base.lines().count());
         // Déjà là : rien à faire (idempotent).
-        assert_eq!(hooks_edit(&out).unwrap(), None);
-        // Hook systemd : le même hook « plymouth », placé après systemd (« sd-plymouth » n'existe plus).
-        let sd = hooks_edit("HOOKS=(base systemd autodetect block filesystems)\n").unwrap().unwrap();
+        assert_eq!(hooks_edit(&out, &modern).unwrap(), None);
+        // Avec systemd : après systemd, avec le hook que le système fournit.
+        let sd = hooks_edit("HOOKS=(base systemd autodetect block filesystems)\n", &modern).unwrap().unwrap();
         assert!(sd.contains("HOOKS=(base systemd plymouth autodetect block filesystems)"));
         // Ancienne forme avec guillemets.
-        let q = hooks_edit("HOOKS=\"base udev filesystems\"\n").unwrap().unwrap();
+        let q = hooks_edit("HOOKS=\"base udev filesystems\"\n", &modern).unwrap().unwrap();
         assert!(q.contains("HOOKS=\"base udev plymouth filesystems\""));
         // Une ligne commentée ne compte pas ; la dernière ligne active gagne.
-        let c = hooks_edit("#HOOKS=(base udev)\nHOOKS=(base udev block)\n").unwrap().unwrap();
+        let c = hooks_edit("#HOOKS=(base udev)\nHOOKS=(base udev block)\n", &modern).unwrap().unwrap();
         assert!(c.starts_with("#HOOKS=(base udev)\nHOOKS=(base udev plymouth block)"));
-        // Refus : chiffré, ZFS, pas d'udev, pas de HOOKS, forme inhabituelle.
+        // Refus : chiffré, ZFS, pas d'udev, pas de HOOKS, forme inhabituelle, aucun hook fourni.
         for bad in [
             "HOOKS=(base udev encrypt filesystems)\n",
             "HOOKS=(base systemd sd-encrypt filesystems)\n",
@@ -257,59 +309,73 @@ mod tests {
             "HOOKS=(base udev\n  filesystems)\n",
             "HOOKS=base\n",
         ] {
-            assert!(hooks_edit(bad).is_err(), "{bad}");
+            assert!(hooks_edit(bad, &modern).is_err(), "{bad}");
         }
+        assert!(hooks_edit("HOOKS=(base udev block)\n", &nothing).is_err());
     }
 
     #[test]
-    fn badly_placed_plymouth_hook_is_reported_not_accepted() {
+    fn the_hook_comes_from_what_the_system_provides_not_from_a_guess() {
+        // Système ancien avec les deux : « plymouth » (le hook actuel) ; seul sd-plymouth : lui.
+        let c = "HOOKS=(base systemd block)\n";
+        assert!(hooks_edit(c, &legacy).unwrap().unwrap().contains("systemd plymouth block"));
+        let only_sd = |h: &str| h == "sd-plymouth";
+        assert!(hooks_edit(c, &only_sd).unwrap().unwrap().contains("systemd sd-plymouth block"));
+    }
+
+    #[test]
+    fn badly_placed_or_unavailable_hooks_are_reported() {
         // Bien placé, avec ou sans systemd : rien à signaler (c'est la ligne d'un CachyOS à jour).
-        assert_eq!(hooks_edit("HOOKS=(base udev plymouth block)\n"), Ok(None));
-        assert_eq!(hooks_edit("HOOKS=(base systemd sd-vconsole plymouth filesystems)\n"), Ok(None));
-        // Avant udev, ou « plymouth-encrypt » (obsolète) : rien d'automatique.
-        for bad in [
-            "HOOKS=(base plymouth udev block)\n",
-            "HOOKS=(plymouth-encrypt base udev block)\n",
-            "HOOKS=(base udev plymouth-encrypt block)\n",
+        assert_eq!(hooks_edit("HOOKS=(base udev plymouth block)\n", &modern), Ok(None));
+        assert_eq!(hooks_edit("HOOKS=(base systemd sd-vconsole plymouth filesystems)\n", &modern), Ok(None));
+        // Avant udev : refus (même avec les trois hooks installés). « plymouth-encrypt » introuvable : à la main.
+        for (bad, inst) in [
+            ("HOOKS=(base plymouth udev block)\n", &modern as &dyn Fn(&str) -> bool),
+            ("HOOKS=(plymouth-encrypt base udev block)\n", &modern),
+            ("HOOKS=(base plymouth-encrypt udev block)\n", &legacy),
         ] {
-            assert!(hooks_edit(bad).is_err(), "{bad}");
+            assert!(hooks_edit(bad, inst).is_err(), "{bad}");
         }
+        // Sur un système ancien où plymouth-encrypt existe, il reste accepté.
+        assert_eq!(hooks_edit("HOOKS=(base udev plymouth-encrypt block)\n", &legacy), Ok(None));
     }
 
     #[test]
-    fn obsolete_sd_plymouth_is_replaced_in_place() {
-        // La ligne que mon ancienne version avait écrite : « sd-plymouth » n'existe pas, la
-        // construction échouait. Retour au même endroit avec le bon nom, le reste intact.
+    fn unavailable_sd_plymouth_is_replaced_in_place() {
+        // La ligne que mon ancienne version avait écrite : « sd-plymouth » n'existe pas sur ce système,
+        // la construction échouait. Retour au même endroit avec le hook qui existe, le reste intact.
         let conf = "# x\nHOOKS=(base systemd autodetect microcode kms modconf block keyboard sd-vconsole sd-plymouth filesystems fsck)\nCOMPRESSION=\"zstd\"\n";
-        let out = hooks_edit(conf).unwrap().unwrap();
+        let out = hooks_edit(conf, &modern).unwrap().unwrap();
         assert!(out.contains("HOOKS=(base systemd autodetect microcode kms modconf block keyboard sd-vconsole plymouth filesystems fsck)\n"));
         assert!(out.starts_with("# x\n") && out.ends_with("COMPRESSION=\"zstd\"\n"));
-        // Idempotent : une fois corrigé, plus rien à faire ; et la ligne saine n'est pas « inadaptée ».
-        assert_eq!(hooks_edit(&out), Ok(None));
-        assert_eq!(hooks_state(&out, &[]), HookState::Present);
-        assert!(matches!(hooks_state(conf, &[]), HookState::Wrong(m) if m.contains("n'existe plus")));
+        // Idempotent ; et l'état est « inadapté » avant, « présent » après.
+        assert_eq!(hooks_edit(&out, &modern), Ok(None));
+        assert_eq!(hooks_state(&out, &[], &modern), HookState::Present);
+        assert!(matches!(hooks_state(conf, &[], &modern), HookState::Wrong(m) if m.contains("sd-plymouth") && m.contains("introuvable")));
+        // Sur un système où sd-plymouth existe, la même ligne est acceptée telle quelle.
+        assert_eq!(hooks_edit(conf, &legacy), Ok(None));
         // « plymouth » déjà là en plus : pas de doublon.
-        let dup = hooks_edit("HOOKS=(base systemd sd-plymouth plymouth block)\n").unwrap().unwrap();
+        let dup = hooks_edit("HOOKS=(base systemd sd-plymouth plymouth block)\n", &modern).unwrap().unwrap();
         assert!(dup.contains("HOOKS=(base systemd plymouth block)"));
         // Dans un fichier annexe : jamais modifié automatiquement.
         let d = [("10.conf".to_string(), "HOOKS=(base systemd sd-plymouth)\n".to_string())];
-        assert!(matches!(hooks_state("HOOKS=(base udev)\n", &d), HookState::Manual(m) if m.contains("10.conf")));
+        assert!(matches!(hooks_state("HOOKS=(base udev)\n", &d, &modern), HookState::Manual(m) if m.contains("10.conf")));
     }
 
     #[test]
     fn hooks_in_a_dropin_win_over_the_main_file() {
         let main = "HOOKS=(base udev autodetect)\n";
         let drop = |n: &str, t: &str| (n.to_string(), t.to_string());
-        assert_eq!(hooks_state(main, &[]), HookState::Missing);
+        assert_eq!(hooks_state(main, &[], &modern), HookState::Missing);
         // Le fichier annexe a déjà le hook : présent, même si le principal ne l'a pas.
         let with = [drop("10-hooks.conf", "HOOKS=(base udev plymouth)\n")];
-        assert_eq!(hooks_state(main, &with), HookState::Present);
+        assert_eq!(hooks_state(main, &with, &modern), HookState::Present);
         // Le fichier annexe redéfinit HOOKS sans Plymouth : je ne touche pas au fichier principal.
         let without = [drop("10-hooks.conf", "HOOKS=(base udev)\n")];
-        assert!(matches!(hooks_state("HOOKS=(base udev plymouth)\n", &without), HookState::Manual(m) if m.contains("10-hooks.conf")));
+        assert!(matches!(hooks_state("HOOKS=(base udev plymouth)\n", &without, &modern), HookState::Manual(m) if m.contains("10-hooks.conf")));
         // Plusieurs annexes : la dernière qui définit HOOKS décide ; les autres fichiers sont ignorés.
         let two = [drop("10-a.conf", "HOOKS=(base udev)\n"), drop("20-b.conf", "HOOKS=(base udev plymouth)\n"), drop("30-c.conf", "MODULES=(amdgpu)\n")];
-        assert_eq!(hooks_state(main, &two), HookState::Present);
+        assert_eq!(hooks_state(main, &two, &modern), HookState::Present);
     }
 
     #[test]

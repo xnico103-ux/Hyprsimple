@@ -292,6 +292,9 @@ pub fn cmdline_has(cmdline: &str, word: &str) -> bool {
 pub fn bootloader_hint(exists: impl Fn(&str) -> bool) -> &'static str {
     if exists("/etc/default/grub") {
         "GRUB : ajoute « quiet splash » à GRUB_CMDLINE_LINUX_DEFAULT dans /etc/default/grub, puis : sudo grub-mkconfig -o /boot/grub/grub.cfg"
+    } else if exists("/etc/default/limine") || exists("/usr/bin/limine-mkinitcpio") {
+        // limine.conf est généré (et /boot n'est lisible que par root : je ne peux pas l'ouvrir ici).
+        "Limine (CachyOS) : dans /etc/default/limine, ajoute « quiet splash » à KERNEL_CMDLINE[default] (par exemple KERNEL_CMDLINE[default]+=\" quiet splash\"), puis lance sudo limine-mkinitcpio (limine.conf est généré : une modification directe serait écrasée)."
     } else if exists("/boot/limine.conf") || exists("/boot/limine/limine.conf") || exists("/efi/limine.conf") || exists("/boot/EFI/limine/limine.conf") {
         "Limine : ajoute « quiet splash » à la ligne « cmdline » de ton entrée dans limine.conf (si un outil génère ce fichier, par exemple avec /etc/default/limine, modifie sa source, sinon elle sera réécrite)."
     } else if exists("/etc/kernel/cmdline") {
@@ -315,7 +318,7 @@ pub fn plymouth_state() -> PlymouthState {
             let dropins = read_conf_dir(Path::new(MKINITCPIO_DROPINS));
             // Fichier principal puis annexes bout à bout : la dernière ligne l'emporte, comme pour mkinitcpio.
             let all = std::iter::once(main.as_str()).chain(dropins.iter().map(|(_, t)| t.as_str())).collect::<Vec<_>>().join("\n");
-            (initramfs::hooks_state(main, &dropins), initramfs::missing_kms_modules(&all, &initramfs::gpu_drivers()))
+            (initramfs::hooks_state(main, &dropins, &initramfs::hook_installed), initramfs::missing_kms_modules(&all, &initramfs::gpu_drivers()))
         }
         None => (HookState::NotApplicable, Vec::new()),
     };
@@ -459,7 +462,7 @@ pub fn enable_plymouth(theme: &str) -> Result<(), String> {
         HookState::Manual(why) => Err(why),
         HookState::Missing | HookState::Wrong(_) => {
             let conf = std::fs::read_to_string("/etc/mkinitcpio.conf").map_err(|e| format!("lecture de mkinitcpio.conf : {e}"))?;
-            let new = initramfs::hooks_edit(&conf)?.ok_or("hook déjà présent")?;
+            let new = initramfs::hooks_edit(&conf, &initramfs::hook_installed)?.ok_or("hook déjà présent")?;
             run_admin(reason, &write_conf_script(uses_limine()), &[theme, "/etc/mkinitcpio.conf"], Some(&new))
         }
         HookState::Present | HookState::NotApplicable => run_admin(reason, &rebuild_script(uses_limine()), &[theme], None),
@@ -533,6 +536,8 @@ mod tests {
         assert!(bootloader_hint(|p| p == "/etc/default/grub").starts_with("GRUB"));
         assert!(bootloader_hint(|p| p == "/boot/loader/entries").starts_with("systemd-boot"));
         assert!(bootloader_hint(|p| p == "/boot/limine.conf").starts_with("Limine"));
+        // CachyOS : /boot est illisible pour l'utilisateur, on reconnaît Limine par ses outils.
+        assert!(bootloader_hint(|p| p == "/usr/bin/limine-mkinitcpio").contains("/etc/default/limine"));
         assert!(bootloader_hint(|p| p == "/etc/kernel/cmdline").starts_with("Image unifiée"));
         assert!(bootloader_hint(|_| false).starts_with("Ajoute"));
     }
