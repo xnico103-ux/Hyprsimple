@@ -99,7 +99,7 @@ fn read_state() -> (Vec<Tile>, Option<u32>) {
             out("pactl", &["get-sink-mute", "@DEFAULT_SINK@"]).and_then(|o| parse_mute(&o))
         });
         let btc = s.spawn(|| out("bluetoothctl", &["show"]));
-        let eth = s.spawn(|| devices::ethernet_summary(&devices::ethernet()));
+        let eth = s.spawn(devices::ethernet);
         let vol = s.spawn(|| {
             out("pactl", &["get-sink-volume", "@DEFAULT_SINK@"]).and_then(|o| parse_volume(&o))
         });
@@ -125,17 +125,25 @@ fn read_state() -> (Vec<Tile>, Option<u32>) {
             t.sub = ssid.into();
         }
         let mute = mute.join().ok().flatten();
-        // Tuile Ethernet : seulement s'il existe une interface filaire gérée par NetworkManager.
-        let eth_tile = eth.join().ok().flatten().map(|(on, sub)| Tile {
-            id: "ethernet".into(),
-            title: "Ethernet".into(),
-            sub: sub.into(),
-            on,
-            list: false,
-        });
+        // Ethernet et Wi-Fi forment une seule tuile « réseau » : avec un Wi-Fi, le câble s'ajoute au
+        // texte seulement s'il est connecté. Sans Wi-Fi (PC fixe), une tuile Ethernet prend la
+        // place, avec son interrupteur, tant qu'une interface filaire existe.
+        let eth = eth.join().unwrap_or_default();
+        if let Some(t) = wifi_tile.as_mut() {
+            t.sub = devices::with_ethernet(t.sub.as_str(), &eth).into();
+        }
+        let eth_tile = devices::ethernet_summary(&eth)
+            .filter(|_| wifi_tile.is_none())
+            .map(|(on, sub)| Tile {
+                id: "ethernet".into(),
+                title: "Ethernet".into(),
+                sub: sub.into(),
+                on,
+                list: false,
+            });
         let tiles = [
-            eth_tile,
             wifi_tile,
+            eth_tile,
             tile("bluetooth", "Bluetooth", bluetooth, "Activé", "Désactivé"),
             tile(
                 "airplane",

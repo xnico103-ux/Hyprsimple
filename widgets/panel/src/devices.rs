@@ -93,6 +93,16 @@ pub fn ethernet_summary(eth: &[Eth]) -> Option<(bool, String)> {
     Some((false, "Câble débranché".into()))
 }
 
+/// Texte de la tuile Wi-Fi : le câble est mentionné seulement s'il est réellement connecté
+/// (« Maison · Ethernet »), sinon le texte reste celui du Wi-Fi.
+pub fn with_ethernet(sub: &str, eth: &[Eth]) -> String {
+    if eth.iter().any(|e| e.state == EthState::Connected) {
+        format!("{sub} · Ethernet")
+    } else {
+        sub.to_string()
+    }
+}
+
 /// Interfaces à toucher pour connecter ou déconnecter ; erreur lisible s'il n'y en a aucune.
 pub fn ethernet_targets(eth: &[Eth], connect: bool) -> Result<Vec<String>, String> {
     let want = |e: &&Eth| {
@@ -804,5 +814,15 @@ mod tests {
         let u = parse_ethernet("c:ethernet:unavailable:\n");
         assert_eq!(ethernet_targets(&u, true), Err("câble Ethernet débranché".into()));
         assert!(ethernet_targets(&u, false).is_err());
+    }
+
+    #[test]
+    fn ethernet_is_merged_into_wifi_text_only_when_connected() {
+        let on = parse_ethernet("eno1:ethernet:connected:Filaire\n");
+        let off = parse_ethernet("eno1:ethernet:unavailable:\n");
+        assert_eq!(with_ethernet("Maison", &on), "Maison · Ethernet");
+        assert_eq!(with_ethernet("Désactivé", &on), "Désactivé · Ethernet");
+        assert_eq!(with_ethernet("Maison", &off), "Maison");
+        assert_eq!(with_ethernet("Maison", &[]), "Maison");
     }
 }
