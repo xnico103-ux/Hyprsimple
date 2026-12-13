@@ -21,6 +21,116 @@ pub fn active_ssid(text: &str) -> Option<String> {
     })
 }
 
+/// État d'une interface filaire d'après `nmcli`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EthState {
+    Connected,
+    Connecting,
+    Disconnected,
+    /// « unavailable » : pas de câble (ou lien coupé).
+    Unplugged,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Eth {
+    pub device: String,
+    pub state: EthState,
+    pub connection: String,
+}
+
+/// `nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status` → interfaces Ethernet gérées par
+/// NetworkManager. Les interfaces « unmanaged » (docker, veth…) et les autres types sont ignorés.
+pub fn parse_ethernet(text: &str) -> Vec<Eth> {
+    text.lines()
+        .filter_map(|l| {
+            let f = split_terse(l);
+            if f.len() < 3 || f[1] != "ethernet" || f[0].is_empty() {
+                return None;
+            }
+            let st = f[2].as_str();
+            let state = if st.starts_with("connected") {
+                EthState::Connected
+            } else if st.starts_with("connecting") || st.starts_with("deactivating") {
+                EthState::Connecting
+            } else if st == "disconnected" {
+                EthState::Disconnected
+            } else if st == "unavailable" {
+                EthState::Unplugged
+            } else {
+                return None;
+            };
+            Some(Eth {
+                device: f[0].clone(),
+                state,
+                connection: f.get(3).cloned().unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
+/// Interfaces Ethernet connues de NetworkManager ; vide si l'outil manque ou s'il n'y en a pas.
+pub fn ethernet() -> Vec<Eth> {
+    out("nmcli", &["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"])
+        .map(|o| parse_ethernet(&o))
+        .unwrap_or_default()
+}
+
+/// Ce que la tuile montre : (allumée, texte).
+pub fn ethernet_summary(eth: &[Eth]) -> Option<(bool, String)> {
+    if eth.is_empty() {
+        return None;
+    }
+    if let Some(e) = eth.iter().find(|e| e.state == EthState::Connected) {
+        let name = if e.connection.is_empty() { "Connecté" } else { e.connection.as_str() };
+        return Some((true, name.to_string()));
+    }
+    if eth.iter().any(|e| e.state == EthState::Connecting) {
+        return Some((true, "Connexion…".into()));
+    }
+    if eth.iter().any(|e| e.state == EthState::Disconnected) {
+        return Some((false, "Déconnecté".into()));
+    }
+    Some((false, "Câble débranché".into()))
+}
+
+/// Interfaces à toucher pour connecter ou déconnecter ; erreur lisible s'il n'y en a aucune.
+pub fn ethernet_targets(eth: &[Eth], connect: bool) -> Result<Vec<String>, String> {
+    let want = |e: &&Eth| {
+        if connect {
+            e.state == EthState::Disconnected
+        } else {
+            matches!(e.state, EthState::Connected | EthState::Connecting)
+        }
+    };
+    let v: Vec<String> = eth.iter().filter(want).map(|e| e.device.clone()).collect();
+    if !v.is_empty() {
+        Ok(v)
+    } else if connect && eth.iter().any(|e| e.state == EthState::Unplugged) {
+        Err("câble Ethernet débranché".into())
+    } else {
+        Err("aucune interface Ethernet à modifier".into())
+    }
+}
+
+/// Connecte ou déconnecte l'Ethernet via NetworkManager.
+pub fn set_ethernet(connect: bool) -> Result<(), String> {
+    let targets = ethernet_targets(&ethernet(), connect)?;
+    let mut failed = false;
+    for d in &targets {
+        let ok = if connect {
+            run_for("nmcli", &["device", "connect", d], Duration::from_secs(20))
+        } else {
+            run_for("nmcli", &["device", "disconnect", d], Duration::from_secs(10))
+        };
+        failed |= !ok;
+    }
+    if failed {
+        Err("commande refusée par le système".into())
+    } else {
+        Ok(())
+    }
+}
+
 /// Découpe une ligne de `nmcli -t` : séparateur `:`, avec `\:` et `\\` échappés.
 pub fn split_terse(line: &str) -> Vec<String> {
     let mut fields = vec![String::new()];
@@ -664,5 +774,35 @@ mod tests {
     fn missing_controller_is_recognised() {
         assert!(no_controller("No default controller available\n"));
         assert!(!no_controller("Changing power on succeeded"));
+    }
+
+    #[test]
+    fn ethernet_states_and_tile_text() {
+        let t = "enp5s0:ethernet:connected:Wired connection 1\nwlan0:wifi:connected:Maison\nlo:loopback:unmanaged:\ndocker0:bridge:connected (externally):docker0\n";
+        let e = parse_ethernet(t);
+        assert_eq!(e.len(), 1);
+        assert_eq!(ethernet_summary(&e), Some((true, "Wired connection 1".into())));
+        let t = "eno1:ethernet:unavailable:\n";
+        assert_eq!(ethernet_summary(&parse_ethernet(t)), Some((false, "Câble débranché".into())));
+        let t = "eno1:ethernet:disconnected:\n";
+        assert_eq!(ethernet_summary(&parse_ethernet(t)), Some((false, "Déconnecté".into())));
+        let t = "eno1:ethernet:connecting (getting IP configuration):Câble\\: 1\n";
+        let e = parse_ethernet(t);
+        assert_eq!(e[0].state, EthState::Connecting);
+        assert_eq!(e[0].connection, "Câble: 1");
+        assert_eq!(ethernet_summary(&e), Some((true, "Connexion…".into())));
+        // Pas d'Ethernet (portable), ou interface non gérée : pas de tuile.
+        assert_eq!(ethernet_summary(&parse_ethernet("wlan0:wifi:connected:x\nlo:loopback:unmanaged:\n")), None);
+        assert_eq!(ethernet_summary(&parse_ethernet("eth0:ethernet:unmanaged:\n")), None);
+    }
+
+    #[test]
+    fn ethernet_targets_pick_the_right_devices() {
+        let e = parse_ethernet("a:ethernet:connected:x\nb:ethernet:disconnected:\nc:ethernet:unavailable:\n");
+        assert_eq!(ethernet_targets(&e, false), Ok(vec!["a".to_string()]));
+        assert_eq!(ethernet_targets(&e, true), Ok(vec!["b".to_string()]));
+        let u = parse_ethernet("c:ethernet:unavailable:\n");
+        assert_eq!(ethernet_targets(&u, true), Err("câble Ethernet débranché".into()));
+        assert!(ethernet_targets(&u, false).is_err());
     }
 }

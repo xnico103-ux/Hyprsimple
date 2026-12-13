@@ -99,6 +99,7 @@ fn read_state() -> (Vec<Tile>, Option<u32>) {
             out("pactl", &["get-sink-mute", "@DEFAULT_SINK@"]).and_then(|o| parse_mute(&o))
         });
         let btc = s.spawn(|| out("bluetoothctl", &["show"]));
+        let eth = s.spawn(|| devices::ethernet_summary(&devices::ethernet()));
         let vol = s.spawn(|| {
             out("pactl", &["get-sink-volume", "@DEFAULT_SINK@"]).and_then(|o| parse_volume(&o))
         });
@@ -124,7 +125,16 @@ fn read_state() -> (Vec<Tile>, Option<u32>) {
             t.sub = ssid.into();
         }
         let mute = mute.join().ok().flatten();
+        // Tuile Ethernet : seulement s'il existe une interface filaire gérée par NetworkManager.
+        let eth_tile = eth.join().ok().flatten().map(|(on, sub)| Tile {
+            id: "ethernet".into(),
+            title: "Ethernet".into(),
+            sub: sub.into(),
+            on,
+            list: false,
+        });
         let tiles = [
+            eth_tile,
             wifi_tile,
             tile("bluetooth", "Bluetooth", bluetooth, "Activé", "Désactivé"),
             tile(
@@ -199,6 +209,7 @@ fn toggle(id: &str, tiles: &[Tile]) -> Result<(), String> {
             )
         }
         "bluetooth" => devices::set_bluetooth(!on),
+        "ethernet" => devices::set_ethernet(!on),
         "airplane" => refused(run(
             "rfkill",
             &[if on { "unblock" } else { "block" }, "all"],
@@ -311,7 +322,13 @@ fn main() {
             if let Some(mut t) = model.row_data(i).filter(|t| t.id == id) {
                 t.on = !t.on;
                 t.list = t.on && matches!(id.as_str(), "wifi" | "bluetooth");
-                t.sub = (if t.on { "Activé" } else { "Désactivé" }).into();
+                t.sub = match (id.as_str(), t.on) {
+                    ("ethernet", true) => "Connexion…",
+                    ("ethernet", false) => "Déconnexion…",
+                    (_, true) => "Activé",
+                    (_, false) => "Désactivé",
+                }
+                .into();
                 model.set_row_data(i, t);
             }
         }
