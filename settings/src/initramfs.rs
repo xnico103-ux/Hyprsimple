@@ -33,6 +33,9 @@ impl Generator {
 pub enum HookState {
     Present,
     Missing,
+    /// Un hook Plymouth est là mais inadapté et corrigeable : `plymouth` avec le hook `systemd`
+    /// (il faut `sd-plymouth`). Le texte dit pourquoi.
+    Wrong(String),
     /// Cas que je n'automatise pas (disque chiffré, format inhabituel, ordre faux) : à faire à la main.
     Manual(String),
     NotApplicable,
@@ -101,7 +104,15 @@ pub fn hooks_edit(conf: &str) -> Result<Option<String>, String> {
         return Err("aucune ligne HOOKS= dans mkinitcpio.conf".into());
     };
     if tokens.iter().any(|t| matches!(*t, "plymouth" | "sd-plymouth" | "plymouth-encrypt")) {
-        return hooks_problem(&tokens).map_or(Ok(None), Err);
+        if !is_legacy_hook_with_systemd(&tokens) {
+            return hooks_problem(&tokens).map_or(Ok(None), Err);
+        }
+        // `plymouth` avec `systemd` : même place, mais le bon nom (si l'ordre reste faux, on refuse).
+        tokens.iter_mut().filter(|t| **t == "plymouth").for_each(|t| *t = "sd-plymouth");
+        if let Some(p) = hooks_problem(&tokens) {
+            return Err(p);
+        }
+        return Ok(Some(render_hooks(conf, &lines, &a, &tokens)));
     }
     if tokens.iter().any(|t| matches!(*t, "encrypt" | "sd-encrypt" | "zfs")) {
         return Err("disque chiffré ou ZFS : l'ordre des hooks est délicat, je ne le modifie pas (voir le wiki Arch « Plymouth »)".into());
@@ -115,6 +126,20 @@ pub fn hooks_edit(conf: &str) -> Result<Option<String>, String> {
         return Err(format!("pas de hook « {after} » dans HOOKS : je ne devine pas où placer Plymouth"));
     };
     tokens.insert(pos + 1, add);
+    Ok(Some(render_hooks(conf, &lines, &a, &tokens)))
+}
+
+/// `plymouth` (initramfs sans systemd) alors que le hook `systemd` est là, sans disque chiffré :
+/// le cas où remplacer `plymouth` par `sd-plymouth` est sûr.
+fn is_legacy_hook_with_systemd(tokens: &[&str]) -> bool {
+    tokens.contains(&"plymouth")
+        && tokens.contains(&"systemd")
+        && !tokens.contains(&"sd-plymouth")
+        && !tokens.iter().any(|t| matches!(*t, "encrypt" | "sd-encrypt" | "plymouth-encrypt" | "zfs"))
+}
+
+/// Le texte de `conf` avec la ligne HOOKS réécrite (tout le reste est conservé tel quel).
+fn render_hooks(conf: &str, lines: &[&str], a: &Assign, tokens: &[&str]) -> String {
     let mut out = lines[..a.line].join("\n");
     if a.line > 0 {
         out.push('\n');
@@ -127,7 +152,12 @@ pub fn hooks_edit(conf: &str) -> Result<Option<String>, String> {
     if conf.ends_with('\n') {
         out.push('\n');
     }
-    Ok(Some(out))
+    out
+}
+
+fn has_plymouth_hook(conf: &str) -> bool {
+    let lines: Vec<&str> = conf.lines().collect();
+    matches!(parse_assign(&lines, "HOOKS"), Ok(Some((_, t))) if t.iter().any(|h| matches!(*h, "plymouth" | "sd-plymouth" | "plymouth-encrypt")))
 }
 
 /// État du hook en tenant compte de `/etc/mkinitcpio.conf.d/*.conf` : mkinitcpio lit le fichier
@@ -139,6 +169,9 @@ pub fn hooks_state(main: &str, dropins: &[(String, String)]) -> HookState {
     if let Some((name, text)) = dropins.iter().rev().find(|(_, t)| defines_hooks(t)) {
         return match hooks_edit(text) {
             Ok(None) => HookState::Present,
+            Ok(Some(_)) if has_plymouth_hook(text) => HookState::Manual(format!(
+                "{name} : remplace « plymouth » par « sd-plymouth » dans HOOKS (hook plymouth avec systemd, voir wiki Arch « Plymouth »)"
+            )),
             Ok(Some(_)) => HookState::Manual(format!(
                 "HOOKS est défini dans /etc/mkinitcpio.conf.d/{name} (et pas dans mkinitcpio.conf) : ajoute-y le hook « plymouth » toi-même"
             )),
@@ -147,6 +180,9 @@ pub fn hooks_state(main: &str, dropins: &[(String, String)]) -> HookState {
     }
     match hooks_edit(main) {
         Ok(None) => HookState::Present,
+        Ok(Some(_)) if has_plymouth_hook(main) => {
+            HookState::Wrong("« plymouth » avec le hook « systemd » : la doc Arch demande « sd-plymouth »".into())
+        }
         Ok(Some(_)) => HookState::Missing,
         Err(e) => HookState::Manual(e),
     }
@@ -237,15 +273,34 @@ mod tests {
         // Bien placé : rien à signaler.
         assert_eq!(hooks_edit("HOOKS=(base udev plymouth block)\n"), Ok(None));
         assert_eq!(hooks_edit("HOOKS=(base systemd sd-plymouth block)\n"), Ok(None));
-        // « plymouth » avec systemd, « sd-plymouth » sans systemd, ou avant son prédécesseur.
+        // « sd-plymouth » sans systemd, ou avant son prédécesseur ; « plymouth » avec systemd mais
+        // chiffré ou mal placé : rien d'automatique.
         for bad in [
-            "HOOKS=(base systemd plymouth block)\n",
+            "HOOKS=(base systemd sd-encrypt plymouth block)\n",
+            "HOOKS=(plymouth base systemd block)\n",
             "HOOKS=(base udev sd-plymouth block)\n",
             "HOOKS=(base plymouth udev block)\n",
             "HOOKS=(sd-plymouth base systemd block)\n",
         ] {
             assert!(hooks_edit(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn plymouth_hook_with_systemd_is_converted_in_place() {
+        // La ligne réelle d'un CachyOS (systemd dans HOOKS) : même place, bon nom, reste intact.
+        let conf = "# x\nHOOKS=(base systemd autodetect microcode kms modconf block keyboard sd-vconsole plymouth filesystems fsck)\nCOMPRESSION=\"zstd\"\n";
+        let out = hooks_edit(conf).unwrap().unwrap();
+        assert!(out.contains("HOOKS=(base systemd autodetect microcode kms modconf block keyboard sd-vconsole sd-plymouth filesystems fsck)\n"));
+        assert!(out.starts_with("# x\n") && out.ends_with("COMPRESSION=\"zstd\"\n"));
+        // Idempotent : une fois corrigé, plus rien à faire.
+        assert_eq!(hooks_edit(&out), Ok(None));
+        assert_eq!(hooks_state(&out, &[]), HookState::Present);
+        // Dans l'état, c'est « mauvais hook » (pas « absent »).
+        assert!(matches!(hooks_state(conf, &[]), HookState::Wrong(_)));
+        // Dans un fichier annexe : jamais modifié automatiquement.
+        let d = [("10.conf".to_string(), "HOOKS=(base systemd plymouth)\n".to_string())];
+        assert!(matches!(hooks_state("HOOKS=(base udev)\n", &d), HookState::Manual(m) if m.contains("sd-plymouth")));
     }
 
     #[test]

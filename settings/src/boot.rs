@@ -320,6 +320,7 @@ pub fn plymouth_text(s: &PlymouthState) -> String {
     match &s.hook {
         HookState::Present => t += "✓ Hook plymouth dans l'initramfs (mkinitcpio)\n",
         HookState::Missing => t += "✗ Hook plymouth absent de /etc/mkinitcpio.conf (l'activation l'ajoute, avec copie de sauvegarde)\n",
+        HookState::Wrong(why) => t += &format!("✗ Hook plymouth inadapté : {why} (l'activation le remplace, avec copie de sauvegarde)\n"),
         HookState::Manual(why) => t += &format!("! Hook plymouth à vérifier à la main : {why}\n"),
         HookState::NotApplicable => {
             t += if s.generator == Generator::Dracut {
@@ -399,7 +400,7 @@ pub fn enable_plymouth(theme: &str) -> Result<(), String> {
     let reason = "Activer l'écran de démarrage (Plymouth) : reconstruire l'initramfs, une minute environ.";
     match st.hook {
         HookState::Manual(why) => Err(why),
-        HookState::Missing => {
+        HookState::Missing | HookState::Wrong(_) => {
             let conf = std::fs::read_to_string("/etc/mkinitcpio.conf").map_err(|e| format!("lecture de mkinitcpio.conf : {e}"))?;
             let new = initramfs::hooks_edit(&conf)?.ok_or("hook déjà présent")?;
             run_admin(reason, ENABLE_WITH_CONF, &["/etc/mkinitcpio.conf", theme], Some(&new))
