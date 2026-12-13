@@ -224,13 +224,36 @@ pub fn run_admin(reason: &str, script: &str, args: &[&str], stdin: Option<&str>)
     if out.status.success() {
         return Ok(());
     }
-    let err = String::from_utf8_lossy(&out.stderr);
-    let last = err.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("");
-    Err(if last.is_empty() {
+    let summary = failure_summary(&String::from_utf8_lossy(&out.stderr));
+    Err(if summary.is_empty() {
         "refusé ou annulé".to_string()
     } else {
-        format!("refusé ou échoué ({last})")
+        format!("refusé ou échoué ({summary})")
     })
+}
+
+/// Ce qu'on montre d'un échec : les lignes d'erreur (au plus les deux dernières) puis la toute
+/// dernière ligne. La dernière seule masque souvent la cause (un « WARNING » final qui vient
+/// après le vrai « ERROR »).
+fn failure_summary(stderr: &str) -> String {
+    let lines: Vec<&str> = stderr.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let is_err = |l: &str| {
+        let u = l.to_uppercase();
+        u.contains("ERROR") || u.contains("ERREUR")
+    };
+    let errors: Vec<&str> = lines.iter().copied().filter(|l| is_err(l)).collect();
+    let mut shown: Vec<&str> = errors[errors.len().saturating_sub(2)..].to_vec();
+    if let Some(last) = lines.last() {
+        if !shown.contains(last) {
+            shown.push(last);
+        }
+    }
+    let text = shown.join(" · ");
+    if text.chars().count() > 300 {
+        text.chars().take(300).collect::<String>() + "…"
+    } else {
+        text
+    }
 }
 
 /// Change le thème par défaut (fenêtre de mot de passe Hyprsimple). N'écrit pas l'initramfs.
@@ -352,19 +375,53 @@ pub fn plymouth_text(s: &PlymouthState) -> String {
 /// Script (texte fixe) : met le nouveau mkinitcpio.conf (reçu sur stdin) après copie de sauvegarde,
 /// puis choisit le thème et reconstruit l'initramfs. Le fichier est écrit à côté PUIS déplacé :
 /// une coupure en route ne laisse jamais un mkinitcpio.conf vide.
-const ENABLE_WITH_CONF: &str = r#"set -e
-f="$1"
+/// Script (texte fixe, jamais construit à partir d'une saisie) : écrit le nouveau mkinitcpio.conf
+/// reçu sur l'entrée standard (`$2` = fichier), puis lance la reconstruction passée dans `$REBUILD`.
+/// Si la reconstruction échoue, le fichier est remis comme avant : pas de configuration cassée
+/// laissée en place pour la prochaine mise à jour du noyau.
+const WRITE_CONF_AND_REBUILD: &str = r#"set -e
+f="$2"
 n="$f.hyprsimple.new"
+prev="$f.hyprsimple.prev"
 trap 'rm -f "$n"' EXIT
 cat > "$n"
 [ -s "$n" ]
 grep -q '^HOOKS=' "$n"
 [ -e "$f.hyprsimple.bak" ] || cp -a "$f" "$f.hyprsimple.bak"
+cp -a "$f" "$prev"
 mv "$n" "$f"
-plymouth-set-default-theme -R "$2""#;
+if REBUILD; then
+    rm -f "$prev"
+else
+    mv "$prev" "$f"
+    echo "ERREUR : reconstruction échouée, mkinitcpio.conf remis comme avant" >&2
+    exit 1
+fi"#;
 
-/// Script (texte fixe) : choisit le thème et reconstruit l'initramfs.
-const ENABLE_REBUILD: &str = "plymouth-set-default-theme -R \"$1\"";
+/// Commande de reconstruction (`$1` = thème), une seule expression pour pouvoir servir de condition.
+/// Avec `limine-mkinitcpio-hook` (CachyOS + Limine), la voie documentée est `limine-mkinitcpio` :
+/// elle refait l'initramfs ET met à jour les entrées de démarrage (empreintes comprises).
+fn rebuild_command(limine: bool) -> &'static str {
+    if limine {
+        "plymouth-set-default-theme \"$1\" && limine-mkinitcpio"
+    } else {
+        "plymouth-set-default-theme -R \"$1\""
+    }
+}
+
+/// Script : choisit le thème et reconstruit l'initramfs (arguments : thème).
+fn rebuild_script(limine: bool) -> String {
+    rebuild_command(limine).to_string()
+}
+
+/// Script : met le nouveau mkinitcpio.conf en place puis reconstruit (arguments : thème, fichier).
+fn write_conf_script(limine: bool) -> String {
+    WRITE_CONF_AND_REBUILD.replace("REBUILD;", &format!("{};", rebuild_command(limine)))
+}
+
+fn uses_limine() -> bool {
+    find_in_path("limine-mkinitcpio").is_some()
+}
 
 /// Choisit un thème. Si Plymouth est déjà prêt côté initramfs (hook présent, ou dracut), l'initramfs
 /// est reconstruit dans la foulée (sans quoi le thème ne servirait pas au prochain démarrage) et on
@@ -377,7 +434,7 @@ pub fn choose_plymouth(theme: &str) -> Result<bool, String> {
     if st.installed && matches!(st.hook, HookState::Present | HookState::NotApplicable) && st.generator.is_unambiguous() {
         run_admin(
             "Choisir le thème de l'écran de démarrage (Plymouth) et reconstruire l'initramfs, une minute environ.",
-            ENABLE_REBUILD,
+            &rebuild_script(uses_limine()),
             &[theme],
             None,
         )
@@ -403,9 +460,9 @@ pub fn enable_plymouth(theme: &str) -> Result<(), String> {
         HookState::Missing | HookState::Wrong(_) => {
             let conf = std::fs::read_to_string("/etc/mkinitcpio.conf").map_err(|e| format!("lecture de mkinitcpio.conf : {e}"))?;
             let new = initramfs::hooks_edit(&conf)?.ok_or("hook déjà présent")?;
-            run_admin(reason, ENABLE_WITH_CONF, &["/etc/mkinitcpio.conf", theme], Some(&new))
+            run_admin(reason, &write_conf_script(uses_limine()), &[theme, "/etc/mkinitcpio.conf"], Some(&new))
         }
-        HookState::Present | HookState::NotApplicable => run_admin(reason, ENABLE_REBUILD, &[theme], None),
+        HookState::Present | HookState::NotApplicable => run_admin(reason, &rebuild_script(uses_limine()), &[theme], None),
     }
 }
 
@@ -505,9 +562,73 @@ mod tests {
     #[test]
     fn admin_scripts_are_fixed_text() {
         // Aucune valeur extérieure n'est collée dans un script : seulement $1, $2.
-        for s in [ENABLE_WITH_CONF, ENABLE_REBUILD] {
-            assert!(!s.contains('{') && !s.contains("format"));
+        for limine in [false, true] {
+            for s in [rebuild_script(limine), write_conf_script(limine)] {
+                assert!(!s.contains('{') && !s.contains("format") && !s.contains("REBUILD"), "{s}");
+            }
         }
+        // Limine : la commande documentée par CachyOS ; sinon celle de Plymouth. Dans les deux cas
+        // une seule expression (elle sert de condition : un échec remet l'ancien fichier).
+        assert!(rebuild_script(true).contains("&& limine-mkinitcpio") && !rebuild_script(true).contains(" -R "));
+        assert!(rebuild_script(false).contains("plymouth-set-default-theme -R") && !rebuild_script(false).contains("limine"));
+        let w = write_conf_script(true);
+        assert!(w.contains("if plymouth-set-default-theme \"$1\" && limine-mkinitcpio; then") && w.contains("mv \"$prev\" \"$f\""));
+    }
+
+    /// Lance le vrai script (sh) avec de faux `plymouth-set-default-theme` / `limine-mkinitcpio`.
+    fn run_write_conf(tag: &str, limine_ok: bool) -> (bool, String, bool) {
+        use std::io::Write;
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::{Command, Stdio};
+        let d = std::env::temp_dir().join(format!("hs-wc-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let fake = |name: &str, body: &str| {
+            let p = d.join(name);
+            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        fake("plymouth-set-default-theme", "exit 0");
+        fake("limine-mkinitcpio", if limine_ok { "exit 0" } else { "echo 'ERROR: Hook sd-plymouth cannot be found' >&2; exit 1" });
+        let conf = d.join("mkinitcpio.conf");
+        std::fs::write(&conf, "HOOKS=(base udev)\n").unwrap();
+        let mut c = Command::new("sh")
+            .args(["-c", &write_conf_script(true), "sh", "theme", conf.to_str().unwrap()])
+            .env("PATH", format!("{}:/usr/bin:/bin", d.display()))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        c.stdin.take().unwrap().write_all(b"HOOKS=(base udev plymouth)\n").unwrap();
+        let out = c.wait_with_output().unwrap();
+        let after = std::fs::read_to_string(&conf).unwrap();
+        let bak = d.join("mkinitcpio.conf.hyprsimple.bak").exists();
+        let _ = std::fs::remove_dir_all(&d);
+        (out.status.success(), after, bak)
+    }
+
+    #[test]
+    fn failed_rebuild_puts_the_old_config_back() {
+        let (ok, after, bak) = run_write_conf("ok", true);
+        assert!(ok && after == "HOOKS=(base udev plymouth)\n" && bak);
+        let (ok, after, bak) = run_write_conf("ko", false);
+        assert!(!ok, "la reconstruction a échoué : le script doit échouer");
+        assert_eq!(after, "HOOKS=(base udev)\n", "l'ancien fichier doit revenir");
+        assert!(bak);
+    }
+
+    #[test]
+    fn failure_shows_the_real_error_not_only_the_last_line() {
+        // Le cas réel : le « ERROR » est suivi d'un « WARNING » final qui le masquait.
+        let err = "  -> Running build hook: [sd-vconsole]\n==> ERROR: Hook 'sd-plymouth' cannot be found\n  -> Running build hook: [filesystems]\n==> WARNING: errors were encountered during the build.\n";
+        let t = failure_summary(err);
+        assert!(t.contains("Hook 'sd-plymouth' cannot be found") && t.contains("WARNING"), "{t}");
+        // Sans erreur nommée : la dernière ligne ; sans sortie : vide.
+        assert_eq!(failure_summary("a\nb\n"), "b");
+        assert_eq!(failure_summary(""), "");
+        // Longueur bornée.
+        assert!(failure_summary(&"x".repeat(1000)).chars().count() <= 301);
     }
 
     #[test]
