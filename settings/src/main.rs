@@ -2,11 +2,14 @@
 mod boot;
 mod client;
 mod cursor;
+mod initramfs;
+mod login;
 mod model;
 mod modes;
 mod picker;
 mod service;
 mod store;
+mod sysconf;
 mod ui;
 
 fn main() {

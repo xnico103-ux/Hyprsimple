@@ -1,5 +1,9 @@
-//! Démarrage et sessions : thèmes Plymouth installés, sessions de connexion installées.
-//! Les analyseurs sont purs (testés) ; seuls `list_*` et `set_plymouth` touchent au système.
+//! Démarrage : thèmes Plymouth, état de Plymouth, trousseau. Les sessions et le gestionnaire de
+//! connexion sont dans `login`, l'initramfs dans `initramfs`.
+//! Les analyseurs sont purs (testés) ; seuls `list_plymouth`, `plymouth_state` et les actions
+//! administrateur touchent au système.
+use crate::initramfs::{self, Generator, HookState};
+use crate::sysconf::{find_in_path, ini, read_conf_dir};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -13,43 +17,6 @@ pub struct PlymouthTheme {
     pub preview: Option<PathBuf>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Session {
-    pub name: String,
-    pub comment: String,
-    pub exec: String,
-    pub kind: &'static str,
-}
-
-fn ini(text: &str, section: &str, key: &str) -> Option<String> {
-    let mut inside = false;
-    for l in text.lines().map(str::trim) {
-        if l.starts_with('[') {
-            inside = l == format!("[{section}]");
-        } else if inside {
-            if let Some((k, v)) = l.split_once('=') {
-                if k.trim() == key {
-                    return Some(v.trim().to_string());
-                }
-            }
-        }
-    }
-    None
-}
-
-/// Lit un fichier `.desktop` de session. `None` si la session est cachée.
-pub fn parse_session(text: &str, kind: &'static str) -> Option<Session> {
-    let get = |k| ini(text, "Desktop Entry", k);
-    if get("Hidden").is_some_and(|v| v == "true") || get("NoDisplay").is_some_and(|v| v == "true") {
-        return None;
-    }
-    Some(Session {
-        name: get("Name")?,
-        comment: get("Comment").unwrap_or_default(),
-        exec: get("Exec").unwrap_or_default(),
-        kind,
-    })
-}
 
 /// `.plymouth` + script optionnel du thème.
 pub fn parse_theme(id: &str, plymouth: &str, script: &str) -> PlymouthTheme {
@@ -112,30 +79,6 @@ pub fn list_plymouth(root: &Path) -> Vec<PlymouthTheme> {
         out.push(t);
     }
     out.sort_by(|a, b| a.id.cmp(&b.id));
-    out
-}
-
-pub fn list_sessions(roots: &[(&Path, &'static str)]) -> Vec<Session> {
-    let mut out = Vec::new();
-    for (dir, kind) in roots {
-        let Ok(rd) = std::fs::read_dir(dir) else {
-            continue;
-        };
-        let mut files: Vec<_> = rd
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| x == "desktop"))
-            .collect();
-        files.sort();
-        for f in files {
-            if let Some(s) = std::fs::read_to_string(&f)
-                .ok()
-                .and_then(|t| parse_session(&t, kind))
-            {
-                out.push(s);
-            }
-        }
-    }
     out
 }
 
@@ -235,6 +178,8 @@ pub fn set_secrets_enabled_at(path: &Path, enabled: bool) -> Result<(), String> 
 
 pub const PLYMOUTH_DIR: &str = "/usr/share/plymouth/themes";
 pub const PLYMOUTH_CONF: &str = "/etc/plymouth/plymouthd.conf";
+const MKINITCPIO_CONF: &str = "/etc/mkinitcpio.conf";
+const MKINITCPIO_DROPINS: &str = "/etc/mkinitcpio.conf.d";
 
 // ---------- droits administrateur : popup « hyprsimple-askpass » ----------
 
@@ -247,14 +192,6 @@ fn askpass_path() -> Option<PathBuf> {
     beside.or_else(|| find_in_path("hyprsimple-askpass"))
 }
 
-/// Cherche un exécutable dans le PATH et les dossiers « sbin » (souvent absents du PATH d'un utilisateur).
-fn find_in_path(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
-        .chain(["/usr/sbin", "/usr/bin", "/sbin", "/bin"].map(PathBuf::from))
-        .map(|d| d.join(name))
-        .find(|p| p.is_file())
-}
 
 /// Lance `sh -c <script> sh <args…>` en administrateur. La fenêtre de mot de passe de Hyprsimple
 /// (`sudo -A` + `hyprsimple-askpass`) s'ouvre si un mot de passe est nécessaire ; à défaut de sudo
@@ -311,24 +248,6 @@ pub fn set_plymouth(id: &str) -> Result<(), String> {
 
 // ---------- Plymouth : état réel et activation ----------
 
-/// Outil qui fabrique l'initramfs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Generator {
-    Mkinitcpio,
-    Dracut,
-    Other,
-}
-
-/// Le hook `plymouth` est-il dans `HOOKS` de mkinitcpio ?
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HookState {
-    Present,
-    Missing,
-    /// Cas que je n'automatise pas (disque chiffré, format inhabituel) : à faire à la main.
-    Manual(String),
-    NotApplicable,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlymouthState {
     pub installed: bool,
@@ -337,59 +256,8 @@ pub struct PlymouthState {
     pub hook: HookState,
     pub splash: bool,
     pub hint: &'static str,
-}
-
-/// Calcule le nouveau `mkinitcpio.conf` avec le hook Plymouth au bon endroit.
-/// `Ok(None)` : déjà en place. `Err` : cas non automatisé (message pour l'utilisateur).
-/// Règles de la doc Arch : `plymouth` après `base udev` ; avec le hook `systemd`, `sd-plymouth`
-/// après `systemd`. Disque chiffré ou ZFS : ordre et variantes délicats, donc refus.
-pub fn hooks_edit(conf: &str) -> Result<Option<String>, String> {
-    let lines: Vec<&str> = conf.lines().collect();
-    let Some(idx) = lines.iter().rposition(|l| l.trim_start().starts_with("HOOKS=")) else {
-        return Err("aucune ligne HOOKS= dans mkinitcpio.conf".into());
-    };
-    let line = lines[idx];
-    let body = line.trim_start().strip_prefix("HOOKS=").unwrap_or("").trim();
-    let (open, close) = match body.chars().next() {
-        Some('(') => ('(', ')'),
-        Some('"') => ('"', '"'),
-        Some('\'') => ('\'', '\''),
-        _ => return Err("ligne HOOKS= de forme inhabituelle".into()),
-    };
-    let inner = body[1..]
-        .strip_suffix(close)
-        .or_else(|| body[1..].split(close).next())
-        .filter(|_| body[1..].contains(close))
-        .ok_or("HOOKS= sur plusieurs lignes ou de forme inhabituelle")?;
-    let mut tokens: Vec<&str> = inner.split_whitespace().collect();
-    if tokens.iter().any(|t| matches!(*t, "plymouth" | "sd-plymouth" | "plymouth-encrypt")) {
-        return Ok(None);
-    }
-    if tokens.iter().any(|t| matches!(*t, "encrypt" | "sd-encrypt" | "zfs")) {
-        return Err("disque chiffré ou ZFS : l'ordre des hooks est délicat, je ne le modifie pas (voir le wiki Arch « Plymouth »)".into());
-    }
-    let (after, add) = if tokens.contains(&"systemd") {
-        ("systemd", "sd-plymouth")
-    } else {
-        ("udev", "plymouth")
-    };
-    let Some(pos) = tokens.iter().position(|t| *t == after) else {
-        return Err(format!("pas de hook « {after} » dans HOOKS : je ne devine pas où placer Plymouth"));
-    };
-    tokens.insert(pos + 1, add);
-    let mut out = lines[..idx].join("\n");
-    if idx > 0 {
-        out.push('\n');
-    }
-    out.push_str(&format!("HOOKS={open}{}{close}", tokens.join(" ")));
-    for l in &lines[idx + 1..] {
-        out.push('\n');
-        out.push_str(l);
-    }
-    if conf.ends_with('\n') {
-        out.push('\n');
-    }
-    Ok(Some(out))
+    /// Pilotes graphiques en service que l'initramfs ne charge pas tôt (voir `initramfs`).
+    pub kms_missing: Vec<String>,
 }
 
 /// Un mot entier est-il dans la ligne de commande du noyau ?
@@ -401,6 +269,10 @@ pub fn cmdline_has(cmdline: &str, word: &str) -> bool {
 pub fn bootloader_hint(exists: impl Fn(&str) -> bool) -> &'static str {
     if exists("/etc/default/grub") {
         "GRUB : ajoute « quiet splash » à GRUB_CMDLINE_LINUX_DEFAULT dans /etc/default/grub, puis : sudo grub-mkconfig -o /boot/grub/grub.cfg"
+    } else if exists("/boot/limine.conf") || exists("/boot/limine/limine.conf") || exists("/efi/limine.conf") || exists("/boot/EFI/limine/limine.conf") {
+        "Limine : ajoute « quiet splash » à la ligne « cmdline » de ton entrée dans limine.conf (si un outil génère ce fichier, par exemple avec /etc/default/limine, modifie sa source, sinon elle sera réécrite)."
+    } else if exists("/etc/kernel/cmdline") {
+        "Image unifiée (UKI) : ajoute « quiet splash » à /etc/kernel/cmdline, puis régénère l'image (reconstruction de l'initramfs)."
     } else if exists("/boot/loader/entries") || exists("/efi/loader/entries") || exists("/boot/efi/loader/entries") {
         "systemd-boot : ajoute « quiet splash » à la ligne « options » de ton entrée (dossier loader/entries de la partition de démarrage)."
     } else {
@@ -413,17 +285,16 @@ pub fn plymouth_state() -> PlymouthState {
     let installed = find_in_path("plymouth-set-default-theme").is_some();
     let conf = std::fs::read_to_string(PLYMOUTH_CONF).unwrap_or_default();
     let theme = current_theme(&conf);
-    let (generator, hook) = match std::fs::read_to_string("/etc/mkinitcpio.conf") {
-        Ok(c) => (
-            Generator::Mkinitcpio,
-            match hooks_edit(&c) {
-                Ok(None) => HookState::Present,
-                Ok(Some(_)) => HookState::Missing,
-                Err(e) => HookState::Manual(e),
-            },
-        ),
-        Err(_) if find_in_path("dracut").is_some() => (Generator::Dracut, HookState::NotApplicable),
-        Err(_) => (Generator::Other, HookState::NotApplicable),
+    let mkinitcpio = std::fs::read_to_string(MKINITCPIO_CONF).ok();
+    let generator = initramfs::detect_generator(mkinitcpio.is_some(), find_in_path("dracut").is_some());
+    let (hook, kms_missing) = match &mkinitcpio {
+        Some(main) => {
+            let dropins = read_conf_dir(Path::new(MKINITCPIO_DROPINS));
+            // Fichier principal puis annexes bout à bout : la dernière ligne l'emporte, comme pour mkinitcpio.
+            let all = std::iter::once(main.as_str()).chain(dropins.iter().map(|(_, t)| t.as_str())).collect::<Vec<_>>().join("\n");
+            (initramfs::hooks_state(main, &dropins), initramfs::missing_kms_modules(&all, &initramfs::gpu_drivers()))
+        }
+        None => (HookState::NotApplicable, Vec::new()),
     };
     let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
     PlymouthState {
@@ -433,6 +304,7 @@ pub fn plymouth_state() -> PlymouthState {
         hook,
         splash: cmdline_has(&cmdline, "splash"),
         hint: bootloader_hint(|p| Path::new(p).exists()),
+        kms_missing,
     }
 }
 
@@ -443,7 +315,7 @@ pub fn plymouth_text(s: &PlymouthState) -> String {
     t += &format!(
         "{} Thème par défaut : {}\n",
         mark(s.theme.is_some()),
-        s.theme.as_deref().unwrap_or("aucun choisi")
+        s.theme.as_deref().unwrap_or("aucun choisi, Plymouth prendra son thème par défaut")
     );
     match &s.hook {
         HookState::Present => t += "✓ Hook plymouth dans l'initramfs (mkinitcpio)\n",
@@ -457,12 +329,21 @@ pub fn plymouth_text(s: &PlymouthState) -> String {
             }
         }
     }
+    if s.generator == Generator::Both {
+        t += "! mkinitcpio ET dracut sont installés : je ne sais pas lequel fabrique ton initramfs. Après « Activer Plymouth », vérifie : lsinitcpio /boot/initramfs-linux.img | grep plymouth (mkinitcpio) ou lsinitrd | grep plymouth (dracut)\n";
+    }
+    if !s.kms_missing.is_empty() {
+        t += &format!(
+            "? Pilote graphique {} absent de l'initramfs : si le thème ou la saisie du mot de passe s'affiche mal au démarrage, ajoute-le à MODULES= dans mkinitcpio.conf (wiki Arch « Plymouth »)\n",
+            s.kms_missing.join(", ")
+        );
+    }
     t += &format!(
         "{} « splash » dans la ligne de commande du noyau (au démarrage actuel)",
         mark(s.splash)
     );
     if !s.splash {
-        t += &format!("\n   À faire à la main (chaque chargeur est différent) : {}", s.hint);
+        t += &format!("\n   À faire à la main (chaque chargeur est différent ; redémarre ensuite) : {}", s.hint);
     }
     t
 }
@@ -492,7 +373,7 @@ pub fn choose_plymouth(theme: &str) -> Result<bool, String> {
         return Err("nom de thème invalide".into());
     }
     let st = plymouth_state();
-    if st.installed && matches!(st.hook, HookState::Present | HookState::NotApplicable) && st.generator != Generator::Other {
+    if st.installed && matches!(st.hook, HookState::Present | HookState::NotApplicable) && st.generator.is_unambiguous() {
         run_admin(
             "Choisir le thème de l'écran de démarrage (Plymouth) et reconstruire l'initramfs, une minute environ.",
             ENABLE_REBUILD,
@@ -520,7 +401,7 @@ pub fn enable_plymouth(theme: &str) -> Result<(), String> {
         HookState::Manual(why) => Err(why),
         HookState::Missing => {
             let conf = std::fs::read_to_string("/etc/mkinitcpio.conf").map_err(|e| format!("lecture de mkinitcpio.conf : {e}"))?;
-            let new = hooks_edit(&conf)?.ok_or("hook déjà présent")?;
+            let new = initramfs::hooks_edit(&conf)?.ok_or("hook déjà présent")?;
             run_admin(reason, ENABLE_WITH_CONF, &["/etc/mkinitcpio.conf", theme], Some(&new))
         }
         HookState::Present | HookState::NotApplicable => run_admin(reason, ENABLE_REBUILD, &[theme], None),
@@ -530,15 +411,6 @@ pub fn enable_plymouth(theme: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn session_files() {
-        let t = "[Desktop Entry]\nName=Hyprland\nComment=An independent tiling Wayland compositor\nExec=Hyprland\nType=Application\n";
-        let s = parse_session(t, "wayland").unwrap();
-        assert_eq!((s.name.as_str(), s.exec.as_str()), ("Hyprland", "Hyprland"));
-        assert!(parse_session("[Desktop Entry]\nName=X\nNoDisplay=true\n", "x11").is_none());
-        assert!(parse_session("rien", "x11").is_none());
-    }
 
     #[test]
     fn plymouth_theme_parsing() {
@@ -597,43 +469,13 @@ mod tests {
     }
 
     #[test]
-    fn hook_goes_after_udev_or_systemd_and_never_into_encrypted_setups() {
-        let base = "# conf\nMODULES=()\nHOOKS=(base udev autodetect modconf block filesystems fsck)\nCOMPRESSION=\"zstd\"\n";
-        let out = hooks_edit(base).unwrap().unwrap();
-        assert!(out.contains("HOOKS=(base udev plymouth autodetect modconf block filesystems fsck)\n"));
-        assert!(out.starts_with("# conf\nMODULES=()\n") && out.ends_with("COMPRESSION=\"zstd\"\n"));
-        assert_eq!(out.lines().count(), base.lines().count());
-        // Déjà là : rien à faire (idempotent).
-        assert_eq!(hooks_edit(&out).unwrap(), None);
-        // Hook systemd : la variante sd-plymouth, placée après systemd.
-        let sd = hooks_edit("HOOKS=(base systemd autodetect block filesystems)\n").unwrap().unwrap();
-        assert!(sd.contains("HOOKS=(base systemd sd-plymouth autodetect block filesystems)"));
-        // Ancienne forme avec guillemets.
-        let q = hooks_edit("HOOKS=\"base udev filesystems\"\n").unwrap().unwrap();
-        assert!(q.contains("HOOKS=\"base udev plymouth filesystems\""));
-        // Une ligne commentée ne compte pas ; la dernière ligne active gagne.
-        let c = hooks_edit("#HOOKS=(base udev)\nHOOKS=(base udev block)\n").unwrap().unwrap();
-        assert!(c.starts_with("#HOOKS=(base udev)\nHOOKS=(base udev plymouth block)"));
-        // Refus : chiffré, ZFS, pas d'udev, pas de HOOKS, forme inhabituelle.
-        for bad in [
-            "HOOKS=(base udev encrypt filesystems)\n",
-            "HOOKS=(base systemd sd-encrypt filesystems)\n",
-            "HOOKS=(base udev zfs filesystems)\n",
-            "HOOKS=(base filesystems)\n",
-            "MODULES=()\n",
-            "HOOKS=(base udev\n  filesystems)\n",
-            "HOOKS=base\n",
-        ] {
-            assert!(hooks_edit(bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
     fn kernel_cmdline_and_bootloader_hints() {
         assert!(cmdline_has("root=/dev/sda1 quiet splash rw", "splash"));
         assert!(!cmdline_has("root=/dev/sda1 nosplash=1 quiet", "splash"));
         assert!(bootloader_hint(|p| p == "/etc/default/grub").starts_with("GRUB"));
         assert!(bootloader_hint(|p| p == "/boot/loader/entries").starts_with("systemd-boot"));
+        assert!(bootloader_hint(|p| p == "/boot/limine.conf").starts_with("Limine"));
+        assert!(bootloader_hint(|p| p == "/etc/kernel/cmdline").starts_with("Image unifiée"));
         assert!(bootloader_hint(|_| false).starts_with("Ajoute"));
     }
 
@@ -646,12 +488,17 @@ mod tests {
             hook: HookState::Missing,
             splash: false,
             hint: "ICI",
+            kms_missing: Vec::new(),
         };
         let t = plymouth_text(&st);
         assert!(t.contains("✓ Plymouth installé") && t.contains("✓ Thème par défaut : hyprsimple"));
         assert!(t.contains("✗ Hook plymouth absent") && t.contains("✗ « splash »") && t.contains("ICI"));
-        let ok = PlymouthState { hook: HookState::Present, splash: true, ..st };
+        let ok = PlymouthState { hook: HookState::Present, splash: true, ..st.clone() };
         assert!(!plymouth_text(&ok).contains('✗'));
+        // Deux générateurs, pilote graphique à charger tôt : dit sans bloquer (pas de ✗).
+        let both = PlymouthState { generator: Generator::Both, kms_missing: vec!["amdgpu".into()], ..ok };
+        let t = plymouth_text(&both);
+        assert!(t.contains("mkinitcpio ET dracut") && t.contains("amdgpu") && !t.contains('✗'));
     }
 
     #[test]

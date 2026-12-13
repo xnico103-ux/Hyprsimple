@@ -3,6 +3,7 @@ use crate::model::{
     Comp, Draft, Session, ACTIONS, FITS, KINDS, LAYOUTS, LID_ACTIONS, LOCK_LAYOUTS, POSITIONS,
     WIDGET_LABELS, WIDGET_STYLES,
 };
+use crate::login;
 use crate::service::Env;
 use crate::store;
 use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
@@ -592,18 +593,17 @@ fn push_boot(b: &Backend) {
     b.set_plymouth_status(ss(&boot::plymouth_text(&boot::plymouth_state())));
     b.set_keyring_note(ss(boot::secrets_text(boot::secrets_state())));
     b.set_keyring_enabled(!boot::secrets_disabled_at(&boot::secrets_override_path()));
-    let sessions: Vec<SessionRow> = boot::list_sessions(&[(
-        std::path::Path::new("/usr/share/wayland-sessions"),
-        "Wayland",
-    )])
-    .into_iter()
-    .map(|s| SessionRow {
-        name: ss(&s.name),
-        comment: ss(&s.comment),
-        exec: ss(&s.exec),
-        kind: ss(s.kind),
-    })
-    .collect();
+    let login = login::login_state();
+    b.set_login_status(ss(&login::login_text(&login)));
+    let sessions: Vec<SessionRow> = login::sessions(&login)
+        .into_iter()
+        .map(|s| SessionRow {
+            name: ss(&s.name),
+            comment: ss(&s.comment),
+            exec: ss(&s.exec),
+            kind: ss(s.kind),
+        })
+        .collect();
     b.set_sessions(ModelRc::new(VecModel::from(sessions)));
 }
 

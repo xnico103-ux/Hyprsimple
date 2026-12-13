@@ -43,6 +43,9 @@ if [ -z "$dm" ]; then
         dm="tty"
     fi
 fi
+# Noms d'unité : « ly@tty2 » (modèle) devient « ly », « sddm-plymouth » (variante sans scintillement) « sddm ».
+dm="${dm%%@*}"
+dm="${dm%-plymouth}"
 case "$dm" in
     sddm) file=sddm ;;
     lightdm) file=lightdm ;;
