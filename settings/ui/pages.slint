@@ -1011,7 +1011,7 @@ export component BootPage inherits VerticalLayout {
             Text { text: s.name + "   (" + s.kind + ")"; color: Pal.text; font-weight: 700; }
             Text { text: s.comment != "" ? s.comment + " — " + s.exec : s.exec; color: Pal.muted; font-size: 12px; wrap: word-wrap; }
         }
-        Hint { text: "Liste lue dans les dossiers du gestionnaire actif (sessions Wayland et X11). La session choisie à l'écran de connexion est celle qui démarre : Hyprland pour Hyprsimple. Ces fichiers appartiennent à des paquets : pour en retirer une, désinstalle le paquet ; masquer un fichier (NoDisplay=true) est annulé par la prochaine mise à jour du paquet."; }
+        Hint { text: "Liste lue dans les dossiers du gestionnaire actif (sessions Wayland uniquement). La session choisie à l'écran de connexion est celle qui démarre : Hyprland pour Hyprsimple. Ces fichiers appartiennent à des paquets : pour en retirer une, désinstalle le paquet ; masquer un fichier (NoDisplay=true) est annulé par la prochaine mise à jour du paquet."; }
     }
 }
 

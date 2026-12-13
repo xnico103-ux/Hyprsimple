@@ -44,7 +44,6 @@ pub struct SddmCfg {
     pub autologin_user: String,
     pub autologin_session: String,
     pub wayland_dirs: Vec<String>,
-    pub x11_dirs: Vec<String>,
 }
 
 /// Fichiers de configuration dans l'ordre de lecture de SDDM : le dernier qui définit une clé gagne
@@ -53,19 +52,16 @@ pub fn parse_sddm(texts: &[&str]) -> SddmCfg {
     let last = |section: &str, key: &str| {
         texts.iter().rev().find_map(|t| ini(t, section, key)).unwrap_or_default()
     };
-    let dirs = |section: &str| -> Vec<String> {
-        last(section, "SessionDir")
-            .split(',')
-            .map(str::trim)
-            .filter(|d| !d.is_empty())
-            .map(String::from)
-            .collect()
-    };
+    let wayland_dirs = last("Wayland", "SessionDir")
+        .split(',')
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+        .map(String::from)
+        .collect();
     SddmCfg {
         autologin_user: last("Autologin", "User"),
         autologin_session: last("Autologin", "Session"),
-        wayland_dirs: dirs("Wayland"),
-        x11_dirs: dirs("X11"),
+        wayland_dirs,
     }
 }
 
@@ -78,32 +74,20 @@ fn read_sddm() -> SddmCfg {
     parse_sddm(&texts.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
-/// Dossiers de sessions que ce gestionnaire lit, avec le type affiché. Valeurs par défaut de la doc :
-/// SDDM lit `/usr/local/share` puis `/usr/share` (réglable par `SessionDir`), Ly ajoute
-/// `/etc/ly/custom-sessions` ; pour les autres, les deux dossiers usuels.
+/// Dossiers de sessions Wayland que ce gestionnaire lit (Hyprsimple est 100 % Wayland : les
+/// sessions X11 ne sont pas listées). Valeurs par défaut de la doc : SDDM lit `/usr/local/share`
+/// puis `/usr/share` (réglable par `SessionDir`), Ly ajoute `/etc/ly/custom-sessions`.
 pub fn session_dirs(dm: Option<&Known>, sddm: &SddmCfg) -> Vec<(PathBuf, &'static str)> {
-    let from = |list: &[String], defaults: &[&str], kind| -> Vec<(PathBuf, &'static str)> {
-        if list.is_empty() {
-            defaults.iter().map(|d| (PathBuf::from(d), kind)).collect()
-        } else {
-            list.iter().map(|d| (PathBuf::from(d), kind)).collect()
-        }
-    };
+    let wayland = |dirs: Vec<PathBuf>| dirs.into_iter().map(|d| (d, "Wayland")).collect::<Vec<_>>();
     match dm.map(|k| k.id) {
-        Some("sddm") => {
-            let mut v = from(&sddm.wayland_dirs, &["/usr/local/share/wayland-sessions", "/usr/share/wayland-sessions"], "Wayland");
-            v.extend(from(&sddm.x11_dirs, &["/usr/local/share/xsessions", "/usr/share/xsessions"], "X11"));
+        Some("sddm") if !sddm.wayland_dirs.is_empty() => wayland(sddm.wayland_dirs.iter().map(PathBuf::from).collect()),
+        Some("sddm") => wayland(vec!["/usr/local/share/wayland-sessions".into(), "/usr/share/wayland-sessions".into()]),
+        Some("ly") => {
+            let mut v = wayland(vec!["/usr/share/wayland-sessions".into()]);
+            v.push((PathBuf::from("/etc/ly/custom-sessions"), "Ly"));
             v
         }
-        Some("ly") => vec![
-            (PathBuf::from("/usr/share/wayland-sessions"), "Wayland"),
-            (PathBuf::from("/usr/share/xsessions"), "X11"),
-            (PathBuf::from("/etc/ly/custom-sessions"), "Ly"),
-        ],
-        _ => vec![
-            (PathBuf::from("/usr/share/wayland-sessions"), "Wayland"),
-            (PathBuf::from("/usr/share/xsessions"), "X11"),
-        ],
+        _ => wayland(vec!["/usr/share/wayland-sessions".into()]),
     }
 }
 
@@ -297,9 +281,8 @@ mod tests {
         assert_eq!(c.autologin_user, "a");
         assert_eq!(c.autologin_session, "hyprland.desktop");
         assert_eq!(c.wayland_dirs, ["/x"]);
-        assert!(c.x11_dirs.is_empty());
-        let c = parse_sddm(&["[X11]\nSessionDir=/a, /b\n"]);
-        assert_eq!(c.x11_dirs, ["/a", "/b"]);
+        let c = parse_sddm(&["[Wayland]\nSessionDir=/a, /b\n[X11]\nSessionDir=/z\n"]);
+        assert_eq!(c.wayland_dirs, ["/a", "/b"]);
         assert_eq!(parse_sddm(&[]), SddmCfg::default());
     }
 
@@ -308,14 +291,15 @@ mod tests {
         let sddm = KNOWN.iter().find(|k| k.id == "sddm");
         let d = session_dirs(sddm, &SddmCfg::default());
         assert!(d.iter().any(|(p, k)| p == Path::new("/usr/local/share/wayland-sessions") && *k == "Wayland"));
-        assert!(d.iter().any(|(p, k)| p == Path::new("/usr/share/xsessions") && *k == "X11"));
+        // Jamais de dossier X11.
+        assert!(d.iter().all(|(p, _)| !p.to_string_lossy().contains("xsessions")));
         // SessionDir de SDDM remplace les valeurs par défaut.
         let cfg = SddmCfg { wayland_dirs: vec!["/srv/ws".into()], ..SddmCfg::default() };
         let d = session_dirs(sddm, &cfg);
         assert!(d.iter().any(|(p, _)| p == Path::new("/srv/ws")) && !d.iter().any(|(p, _)| p == Path::new("/usr/share/wayland-sessions")));
         let ly = session_dirs(KNOWN.iter().find(|k| k.id == "ly"), &SddmCfg::default());
         assert!(ly.iter().any(|(p, k)| p == Path::new("/etc/ly/custom-sessions") && *k == "Ly"));
-        assert_eq!(session_dirs(None, &SddmCfg::default()).len(), 2);
+        assert_eq!(session_dirs(None, &SddmCfg::default()).len(), 1);
     }
 
     #[test]
@@ -324,8 +308,8 @@ mod tests {
         let s = parse_session(t, "Wayland").unwrap();
         assert_eq!((s.name.as_str(), s.exec.as_str()), ("Hyprland", "Hyprland"));
         assert!(s.try_exec.is_none());
-        assert!(parse_session("[Desktop Entry]\nName=X\nNoDisplay=true\n", "X11").is_none());
-        assert!(parse_session("rien", "X11").is_none());
+        assert!(parse_session("[Desktop Entry]\nName=X\nNoDisplay=true\n", "Wayland").is_none());
+        assert!(parse_session("rien", "Wayland").is_none());
     }
 
     #[test]
@@ -338,10 +322,10 @@ mod tests {
         w(&a, "hidden.desktop", "[Desktop Entry]\nName=H\nNoDisplay=true\n");
         w(&b, "hyprland.desktop", "[Desktop Entry]\nName=Autre\nExec=x\n");
         w(&b, "plasma.desktop", "[Desktop Entry]\nName=Plasma\nExec=startplasma\nTryExec=present-prog\n");
-        let dirs = [(a.clone(), "Wayland"), (b.clone(), "X11"), (PathBuf::from("/inexistant"), "X11")];
+        let dirs = [(a.clone(), "Wayland"), (b.clone(), "Wayland"), (PathBuf::from("/inexistant"), "Wayland")];
         let l = list_sessions(&dirs, |p| p == "present-prog");
         let names: Vec<(&str, &str)> = l.iter().map(|s| (s.name.as_str(), s.kind)).collect();
-        assert_eq!(names, [("Hyprland", "Wayland"), ("Plasma", "X11")]);
+        assert_eq!(names, [("Hyprland", "Wayland"), ("Plasma", "Wayland")]);
         assert_eq!(l[0].file, "hyprland.desktop");
         let _ = (std::fs::remove_dir_all(a), std::fs::remove_dir_all(b));
     }
