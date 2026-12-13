@@ -16,7 +16,7 @@ integrations/ notes sur Hyprland ; config/ exemples ; systemd/ unités ; tests/ 
 ## Installation complète (Hyprland + Hyprlock + Hypridle + Ironbar + Hyprsimple)
 
     git clone https://github.com/xnico103-ux/Hyprsimple ~/Hyprsimple && cd ~/Hyprsimple
-    ./install-all.sh            # --dry-run pour voir sans rien exécuter, --yes sans confirmation
+    ./install-all.sh 
 
 ## Mise à jour
 
