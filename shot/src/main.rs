@@ -29,7 +29,11 @@ struct Monitor {
 }
 
 fn hyprctl(args: &[&str]) -> Option<serde_json::Value> {
-    let o = Command::new("hyprctl").args(args).arg("-j").output().ok()?;
+    let o = protocols::proc::output(
+        Command::new("hyprctl").args(args).arg("-j"),
+        std::time::Duration::from_secs(3),
+    )
+    .ok()?;
     o.status
         .success()
         .then(|| serde_json::from_slice(&o.stdout).ok())?

@@ -18,6 +18,10 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::Path;
 
+/// Délai maximal d'un appel `hyprctl` : cette boucle ne doit jamais rester bloquée sur un
+/// Hyprland qui ne répond plus.
+const HYPRCTL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Essais sans succès avant d'abandonner un mode pour un écran (câble ou bande passante en cause).
 const MAX_ATTEMPTS: u32 = 3;
 
@@ -171,9 +175,10 @@ fn read(dir: &Path) -> Option<Vec<Mon>> {
 pub fn apply(dir: &Path, rules: &[Monitor], attempts: &mut HashMap<String, u32>) {
     let Some(mons) = read(dir) else { return };
     for (what, lua) in plan(&mons, rules, attempts) {
-        let out = std::process::Command::new("hyprctl")
-            .args(["eval", &lua])
-            .output();
+        let out = protocols::proc::output(
+            std::process::Command::new("hyprctl").args(["eval", &lua]),
+            HYPRCTL_TIMEOUT,
+        );
         let said = match &out {
             Ok(o) => format!(
                 "{}{}",
@@ -243,11 +248,12 @@ pub fn report(dir: &Path, rules: &[Monitor]) -> String {
             m.modes.len()
         );
     }
-    let log = std::process::Command::new("hyprctl")
-        .arg("rollinglog")
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default();
+    let log = protocols::proc::output(
+        std::process::Command::new("hyprctl").arg("rollinglog"),
+        HYPRCTL_TIMEOUT,
+    )
+    .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    .unwrap_or_default();
     let bad = rejected_lines(&log);
     if bad.is_empty() {
         t += "Journal de Hyprland : aucun mode refusé par l'écran.\n";

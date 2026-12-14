@@ -78,13 +78,15 @@ pub fn parse_monitors(json: &str) -> Vec<Mon> {
 
 /// Écrans branchés (lecture seule). Vide si Hyprland ne répond pas.
 pub fn detect() -> Vec<Mon> {
-    std::process::Command::new("hyprctl")
-        .args(["monitors", "all", "-j"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| parse_monitors(&String::from_utf8_lossy(&o.stdout)))
-        .unwrap_or_default()
+    // Délai borné : cette fonction est appelée depuis le fil de l'interface.
+    protocols::proc::output(
+        std::process::Command::new("hyprctl").args(["monitors", "all", "-j"]),
+        std::time::Duration::from_secs(3),
+    )
+    .ok()
+    .filter(|o| o.status.success())
+    .map(|o| parse_monitors(&String::from_utf8_lossy(&o.stdout)))
+    .unwrap_or_default()
 }
 
 #[cfg(test)]

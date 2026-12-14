@@ -130,7 +130,7 @@ liens symboliques, chemins `..` dans une archive, thème déjà installé ; seul
     cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
     cargo build --release --workspace && tests/e2e.sh   # sway headless + grim requis
 
-Voir `integrations/HYPRLAND.md` (ce qu'on sait d'Hyprland) et `protocols/WIDGETS.md` (écrire un widget).
+Voir `docs/ARCHITECTURE.md` (crates, fichiers, sockets, chemin d'un réglage appliqué), `integrations/HYPRLAND.md` (ce qu'on sait d'Hyprland) et `protocols/WIDGETS.md` (écrire un widget).
 
 ## État du projet
 

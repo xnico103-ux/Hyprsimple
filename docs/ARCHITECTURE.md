@@ -1,0 +1,83 @@
+# Architecture de Hyprsimple
+
+Principe directeur : **aucun composant n'est indispensable aux autres**. Chaque brique est un
+programme (ou un service systemd) indépendant ; si l'une s'arrête, les autres continuent. Le tout
+est 100 % Wayland, sans démon de notification ni autre processus de fond que les widgets.
+
+## Les crates
+
+| Crate (dossier) | Binaire | Rôle |
+|---|---|---|
+| `protocols` | — | API commune : messages JSON, structs de configuration (`config.rs`), thèmes (`themes.rs`), palette, lancement de processus avec délai (`proc.rs`). Aucune logique d'interface. |
+| `core` | `hyprsimple-core` | Cœur : lit les `.toml`, génère le Lua de Hyprland, la config/CSS d'Ironbar, Hyprlock, Hypridle, Fuzzel ; applique, sauvegarde, annule ; écoute les événements Hyprland. |
+| `wallpaper` | `hyprsimple-wallpaper` | Fond d'écran (layer-shell + EGL) : image, WebP animé, shader, vidéo. |
+| `settings` | `hyprset` | Fenêtre de réglages (Slint). Ne tourne que lorsqu'on l'ouvre ; parle au cœur par socket. |
+| `widgets/{clock,sysinfo,battery,volume}` | `hyprsimple-widget-*` | Widgets de barre : envoient du texte au cœur (`protocols/WIDGETS.md`). |
+| `widgets/panel` | `hyprsimple-panel` | Panneau rapide (Wi-Fi, Bluetooth, volume, luminosité) et menu de session. |
+| `widgets/monitor` | `hyprsimple-monitor` | Moniteur système (CPU, mémoire, GPU, stockage). |
+| `shot`, `capture` | `hyprsimple-shot`, `-capture` | Capture d'écran. |
+| `askpass` | `hyprsimple-askpass` | Fenêtre de mot de passe administrateur (`SUDO_ASKPASS`). |
+
+## Fichiers
+
+- Réglages de l'utilisateur : `~/.config/hyprsimple/{core,wallpaper,theme,hyprland,bar}.toml`.
+  `core.toml` reste à la racine ; les quatre autres vivent dans `profiles/<nom>/` si un profil est actif.
+- Thèmes : `~/.config/hyprsimple/themes/*.toml` (copiés une seule fois depuis `themes/` du dépôt).
+- Fichiers **générés**, jamais édités à la main : `generated/{ironbar.toml,ironbar.css,hyprlock.conf,
+  hypridle.conf,fuzzel.ini}` et `hypr/hyprsimple/generated.lua` (inclus par `hyprland.lua`).
+- Tous les chemins sont décidés dans `core/src/paths.rs` : ne pas les reconstruire ailleurs.
+
+## Sockets
+
+Sous `$XDG_RUNTIME_DIR/hyprsimple/`, un message JSON par ligne (`MAX_LINE` = 64 Ko) :
+- `core.sock` : widgets (`Hello`/`Update`/`Bye`) et requêtes de contrôle (`Reload`, `Apply`, `Status`…).
+  Un thread par connexion, nombre de connexions borné (`core/src/server.rs`).
+- `wallpaper.sock` : le cœur commande le fond d'écran (`WallpaperCmd`).
+
+## Appliquer un réglage (chemin le plus important)
+
+`Engine::apply` (`core/src/engine.rs`) pour un composant (`wallpaper`, `theme`, `hyprland`, `bar`, `core`) :
+
+1. validation du TOML (`Component::parse` = désérialisation + `migrate` + `validate`) ;
+2. sauvegarde de l'ancien fichier (`store.rs`, écriture atomique) ;
+3. écriture, puis régénération des fichiers générés ;
+4. activation (`Engine::activate`) : rechargement Hyprland (`hyprctl reload`), relance de la barre,
+   couleur claire/sombre des applications (gsettings), rechargement du fond d'écran… selon le composant ;
+5. si l'activation échoue : restauration de tous les fichiers et nouveau rechargement.
+
+Un verrou global (`APPLY_LOCK`) sérialise les applications. Un composant cassé au chargement retombe
+sur ses valeurs par défaut avec un avertissement, sans empêcher les autres de démarrer.
+
+## Services systemd (`systemd/`)
+
+`hyprsimple.target` regroupe `hyprsimple-{core,wallpaper,ironbar,idle}.service`. Chaque unité a une
+`ExecCondition` qui l'ignore hors Hyprland. Points d'attention :
+
+- **La barre est redémarrée à chaque changement de thème.** Tout processus lancé depuis la barre
+  reste dans le groupe de contrôle de `hyprsimple-ironbar.service` et serait tué avec elle :
+  le panneau lance donc les applications via `systemd-run --user --scope` (`widgets/panel/src/lib.rs`).
+- Les redémarrages comptent pour `StartLimitBurst` : `restart_unit` fait un `reset-failed` avant.
+- La barre génère elle-même sa config au démarrage (`hyprsimple-core generate`) : elle ne dépend pas du cœur.
+
+## Hyprland
+
+Hyprland ≥ 0.55 : configuration en **Lua** (`hyprland.lua` + `generated.lua`), dispatchers Lua
+(`hl.dsp.*`). Ce qu'on sait de ses particularités est dans `integrations/HYPRLAND.md`.
+
+## Thèmes
+
+Un thème = un fichier `theme.toml` (`protocols/src/config.rs::ThemeCfg`) qui habille fenêtres, barre
+(CSS généré par `core/src/ironbar.rs`), widgets, Hyprlock et la fenêtre de réglages. L'aperçu de la page
+Thème (`settings/ui/pages.slint`, composant `ThemePreview`) **doit rester aligné sur ce CSS**
+(rayons, tailles de carreaux, marges) : modifier l'un oblige à vérifier l'autre.
+Ajouter un thème : déposer le `.toml` dans `themes/`, l'ajouter à la liste du roundtrip dans
+`settings/src/model.rs` (test `every_bundled_theme_survives_the_form_roundtrip`) ; le test de
+lisibilité de `core/src/hyprlock.rs` couvre tous les fichiers du dossier.
+
+## Tests
+
+    cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+    cargo build --release --workspace && tests/e2e.sh     # sway headless + grim requis
+
+La CI (`.github/workflows/ci.yml`) exécute exactement ces commandes. Rien de tout cela ne remplace
+un essai sur un vrai Hyprland : voir « État du projet » du README.
