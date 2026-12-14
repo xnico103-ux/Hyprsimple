@@ -13,6 +13,9 @@ fn rgba(c: &str, alpha: f32) -> String {
     )
 }
 
+/// Hauteur de ligne (px) imposée avec une bordure de 1 px : voir `config`.
+const THIN_BORDER_LINE_HEIGHT: u32 = 25;
+
 pub fn config(t: &ThemeCfg) -> String {
     let mut o = String::new();
     let _ = writeln!(o, "# Généré par Hyprsimple : ne pas modifier.");
@@ -29,6 +32,13 @@ pub fn config(t: &ThemeCfg) -> String {
         o,
         "prompt=\"› \"\nlines=10\nwidth=36\nhorizontal-pad=18\nvertical-pad=14\ninner-pad=8"
     );
+    // Bordure de 1 px : fuzzel 1.15 perdait la bordure du bas après quelques secondes (thème
+    // nothing, Space Grotesk 13). Mesuré sur une machine : une hauteur de ligne fixe de 25 px la
+    // garde (24 non ; 28 et 32 aussi, mais la fenêtre grandit). Cause exacte non identifiée dans fuzzel.
+    // Les bordures plus épaisses n'ont pas ce défaut : hauteur naturelle de la police.
+    if t.border_size <= 1 {
+        let _ = writeln!(o, "line-height={THIN_BORDER_LINE_HEIGHT}");
+    }
     let _ = writeln!(o, "\n[colors]");
     let _ = writeln!(o, "background={}", rgba(&t.background, t.opacity.max(0.9)));
     let _ = writeln!(o, "text={}", rgba(&t.foreground, 1.0));
@@ -41,10 +51,7 @@ pub fn config(t: &ThemeCfg) -> String {
     let _ = writeln!(o, "selection-match={}", rgba(&t.background, 1.0));
     let _ = writeln!(o, "border={}", rgba(&t.accent, 1.0));
     let _ = writeln!(o, "\n[border]");
-    // 2 px au minimum : avec 1 px (thème nothing, police Space Grotesk), fuzzel 1.15 perdait la
-    // bordure du bas après quelques secondes. Constaté sur une machine : 2 px ou la police par
-    // défaut de fuzzel la gardent ; la cause exacte dans fuzzel n'est pas identifiée.
-    let _ = writeln!(o, "width={}", t.border_size.clamp(2, 4));
+    let _ = writeln!(o, "width={}", t.border_size.clamp(1, 4));
     let _ = writeln!(o, "radius={}", t.rounding.min(24));
     // Sélection arrondie comme le reste du thème (clé `selection-radius` de la section [border]).
     let _ = writeln!(o, "selection-radius={}", t.rounding.min(12));
@@ -69,17 +76,20 @@ mod tests {
     }
 
     #[test]
-    fn border_is_never_thinner_than_two_pixels() {
-        for (size, want) in [(0, 2), (1, 2), (3, 3), (9, 4)] {
-            let t = ThemeCfg {
+    fn thin_border_gets_a_fixed_line_height_and_thick_ones_do_not() {
+        let cfg = |size| {
+            config(&ThemeCfg {
                 border_size: size,
                 ..Default::default()
-            };
-            assert!(
-                config(&t).contains(&format!("[border]\nwidth={want}\n")),
-                "{size}"
-            );
+            })
+        };
+        assert!(cfg(1).contains("line-height=25\n") && cfg(1).contains("[border]\nwidth=1\n"));
+        for size in [2, 3, 4] {
+            assert!(!cfg(size).contains("line-height"), "{size}");
         }
+        // line-height reste dans [main], avant [colors].
+        let s = cfg(1);
+        assert!(s.find("line-height") < s.find("[colors]"));
     }
 
     #[test]
