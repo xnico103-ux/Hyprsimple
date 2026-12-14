@@ -1,14 +1,47 @@
 //! Thèmes installés : fichiers `<nom>.toml`.
 //!
-//! Les thèmes fournis sont copiés une seule fois dans le dossier de l'utilisateur
-//! (`~/.config/hyprsimple/themes/`), d'où on peut les supprimer comme les siens.
-//! Une fois cette copie faite (fichier `.seeded`), les dossiers du paquet ne sont plus lus :
-//! un thème supprimé ne revient pas.
+//! Chaque thème fourni est copié une seule fois dans le dossier de l'utilisateur
+//! (`~/.config/hyprsimple/themes/`), d'où on peut le supprimer comme les siens.
+//! Le fichier `.seeded` liste les thèmes déjà proposés : un thème supprimé ne revient pas, mais un
+//! thème ajouté par une mise à jour (absent de cette liste) est copié au démarrage suivant.
 use crate::config::{config_dir, is_name, Component, ThemeCfg, WidgetLabels};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 const MARKER: &str = ".seeded";
+/// Thèmes fournis avant que `.seeded` ne liste les noms (l'ancien fichier était vide) : ils ont
+/// déjà tous été proposés à l'utilisateur.
+const LEGACY_SEEDED: [&str; 14] = [
+    "nuit",
+    "clair",
+    "braise",
+    "foret",
+    "minimal",
+    "nothing",
+    "nothing-clair",
+    "industriel",
+    "naturel",
+    "android",
+    "android-clair",
+    "neon",
+    "papier",
+    "ocean",
+];
+
+/// Thèmes déjà proposés à l'utilisateur ; `None` si rien n'a encore été copié.
+fn offered(user: &Path) -> Option<BTreeSet<String>> {
+    let text = std::fs::read_to_string(user.join(MARKER)).ok()?;
+    let names: BTreeSet<String> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect();
+    if names.is_empty() {
+        return Some(LEGACY_SEEDED.iter().map(|n| n.to_string()).collect());
+    }
+    Some(names)
+}
 /// Mots de la commande `theme` : un thème ne peut pas porter ces noms.
 const RESERVED: [&str; 6] = ["list", "seed", "remove", "save", "from-color", "import"];
 /// Extensions de fond d'écran acceptées dans un pack (`wallpaper.<ext>`).
@@ -80,9 +113,11 @@ pub fn list_in(user: &Path, bundled: &[PathBuf]) -> BTreeMap<String, Entry> {
             },
         );
     }
-    if !user.join(MARKER).exists() {
-        for d in bundled {
-            for (n, path, pack) in toml_files(d) {
+    // Thèmes du paquet pas encore copiés : tous avant la première copie, puis seulement les nouveaux.
+    let offered = offered(user).unwrap_or_default();
+    for d in bundled {
+        for (n, path, pack) in toml_files(d) {
+            if !offered.contains(&n) {
                 m.entry(n).or_insert(Entry {
                     path,
                     removable: false,
@@ -98,24 +133,27 @@ pub fn list() -> BTreeMap<String, Entry> {
     list_in(&user_dir(), &bundled_dirs())
 }
 
-/// Copie les thèmes du paquet chez l'utilisateur, une seule fois. Retourne le nombre copié.
+/// Copie chez l'utilisateur les thèmes du paquet qu'il n'a pas encore reçus (chacun une seule
+/// fois). Retourne le nombre copié.
 pub fn seed_in(user: &Path, bundled: &[PathBuf]) -> Result<usize, String> {
-    if user.join(MARKER).exists() {
-        return Ok(0);
-    }
     let found = list_in(user, bundled);
-    if !found.values().any(|e| !e.removable) {
-        return Ok(0); // rien à copier (paquet introuvable) : on réessaiera plus tard
+    let pending: Vec<_> = found.iter().filter(|(_, e)| !e.removable).collect();
+    if pending.is_empty() {
+        return Ok(0); // rien de neuf (ou paquet introuvable) : on réessaiera plus tard
     }
     std::fs::create_dir_all(user).map_err(|e| format!("{}: {e}", user.display()))?;
-    let mut n = 0;
-    for (name, e) in found.iter().filter(|(_, e)| !e.removable) {
+    let mut names = offered(user).unwrap_or_default();
+    for (name, e) in &pending {
         let dst = user.join(format!("{name}.toml"));
-        std::fs::copy(&e.path, &dst).map_err(|er| format!("{}: {er}", dst.display()))?;
-        n += 1;
+        // Un fichier du même nom créé par l'utilisateur est conservé tel quel.
+        if !dst.exists() {
+            std::fs::copy(&e.path, &dst).map_err(|er| format!("{}: {er}", dst.display()))?;
+        }
+        names.insert((*name).clone());
     }
-    std::fs::write(user.join(MARKER), "").map_err(|e| e.to_string())?;
-    Ok(n)
+    let text: String = names.iter().map(|n| format!("{n}\n")).collect();
+    std::fs::write(user.join(MARKER), text).map_err(|e| e.to_string())?;
+    Ok(pending.len())
 }
 
 pub fn seed() -> Result<usize, String> {
@@ -505,6 +543,39 @@ mod tests {
         );
         assert!(remove_in(&user, &b, "a").is_err());
         assert!(remove_in(&user, &b, "../x").is_err());
+    }
+
+    #[test]
+    fn new_bundled_theme_is_copied_after_an_update_but_deleted_ones_stay_gone() {
+        let d = tmp("update");
+        let (user, b) = (d.join("user"), pkg(&d));
+        seed_in(&user, &b).unwrap();
+        remove_in(&user, &b, "a").unwrap();
+        // Mise à jour du paquet : un thème « c » apparaît.
+        std::fs::write(b[0].join("c.toml"), "").unwrap();
+        assert_eq!(list_in(&user, &b).keys().collect::<Vec<_>>(), ["b", "c"]);
+        assert_eq!(seed_in(&user, &b).unwrap(), 1);
+        assert_eq!(seed_in(&user, &b).unwrap(), 0);
+        assert_eq!(
+            list_in(&user, &b).keys().collect::<Vec<_>>(),
+            ["b", "c"],
+            "« a » supprimé ne revient pas"
+        );
+        assert!(user.join("c.toml").exists() && !user.join("a.toml").exists());
+    }
+
+    #[test]
+    fn old_empty_marker_counts_the_original_themes_as_offered() {
+        let d = tmp("legacy");
+        let (user, b) = (d.join("user"), pkg(&d));
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::write(user.join(MARKER), "").unwrap();
+        std::fs::write(b[0].join("nuit.toml"), "").unwrap(); // déjà proposé avant la mise à jour
+        std::fs::write(b[0].join("verre.toml"), "").unwrap(); // nouveau
+        let l = list_in(&user, &b);
+        assert!(l.contains_key("verre") && !l.contains_key("nuit"));
+        assert_eq!(seed_in(&user, &b).unwrap(), 3); // a, b (jamais vus ici) et verre
+        assert!(user.join("verre.toml").exists() && !user.join("nuit.toml").exists());
     }
 
     fn make_pack(d: &Path, name: &str) -> PathBuf {
