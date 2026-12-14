@@ -173,11 +173,12 @@ impl Engine {
     /// Comme `generate`, pour un appelant qui tient déjà `APPLY_LOCK`.
     fn generate_locked(&self) -> Result<Loaded, String> {
         let l = self.load();
-        store::write_atomic(
-            &self.paths.hypr_generated,
-            &lua::generate(&l.theme, &l.hyprland, &l.bar),
-        )
-        .map_err(|e| format!("generated.lua: {e}"))?;
+        let mut hypr_lua = lua::generate(&l.theme, &l.hyprland, &l.bar);
+        if let Some(dir) = &self.hypr_dir {
+            hypr_lua.push_str(&crate::modes::pinned_lua_now(dir, &l.hyprland.monitors));
+        }
+        store::write_atomic(&self.paths.hypr_generated, &hypr_lua)
+            .map_err(|e| format!("generated.lua: {e}"))?;
         store::write_atomic(
             &self.paths.ironbar_config(),
             &ironbar::config(&l.bar, &l.theme, l.hyprland.workspace_count),
@@ -508,12 +509,20 @@ mod tests {
         // Faux Hyprland : refuse tout, deux fois (apply puis rechargement de l'ancien état → ok).
         let t = std::thread::spawn(move || {
             let mut n = 0;
-            for s in l.incoming().take(2) {
+            for s in l.incoming() {
                 let mut s = s.unwrap();
                 let mut b = [0u8; 64];
-                let _ = std::io::Read::read(&mut s, &mut b);
+                let len = std::io::Read::read(&mut s, &mut b).unwrap_or(0);
+                // La relève des écrans (génération du Lua) n'est pas un rechargement.
+                if b[..len].starts_with(b"j/monitors") {
+                    let _ = s.write_all(b"[]");
+                    continue;
+                }
                 n += 1;
                 let _ = s.write_all(if n == 1 { b"erreur lua" } else { b"ok" });
+                if n == 2 {
+                    break;
+                }
             }
         });
         e.hypr_dir = Some(sock_dir);
@@ -561,12 +570,20 @@ mod tests {
         let l = UnixListener::bind(sock_dir.join(".socket.sock")).unwrap();
         let t = std::thread::spawn(move || {
             let mut n = 0;
-            for s in l.incoming().take(2) {
+            for s in l.incoming() {
                 let mut s = s.unwrap();
                 let mut b = [0u8; 64];
-                let _ = std::io::Read::read(&mut s, &mut b);
+                let len = std::io::Read::read(&mut s, &mut b).unwrap_or(0);
+                // La relève des écrans (génération du Lua) n'est pas un rechargement.
+                if b[..len].starts_with(b"j/monitors") {
+                    let _ = s.write_all(b"[]");
+                    continue;
+                }
                 n += 1;
                 let _ = s.write_all(if n == 1 { b"erreur lua" } else { b"ok" });
+                if n == 2 {
+                    break;
+                }
             }
         });
         e.hypr_dir = Some(sock_dir);

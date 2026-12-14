@@ -64,6 +64,11 @@ sur ses valeurs par défaut avec un avertissement, sans empêcher les autres de 
 Hyprland ≥ 0.55 : configuration en **Lua** (`hyprland.lua` + `generated.lua`), dispatchers Lua
 (`hl.dsp.*`). Ce qu'on sait de ses particularités est dans `integrations/HYPRLAND.md`.
 
+**Fréquence des écrans** (`core/src/modes.rs`) : Hyprland ne connaît pas « max ». `core` choisit le
+meilleur mode (comme KWin) et l'envoie par `hyprctl eval` ; `generated.lua` le répète en fin de
+fichier (`pinned_lua`), sinon chaque rechargement repasserait l'écran en `preferred` avant que
+`core` ne remette le maximum (deux changements de mode, donc deux coupures d'image).
+
 ## Thèmes
 
 Un thème = un fichier `theme.toml` (`protocols/src/config.rs::ThemeCfg`) qui habille fenêtres, barre

@@ -130,6 +130,15 @@ fn key(name: &str, m: (u32, u32, u32)) -> String {
     format!("{name}@{}x{}@{}", m.0, m.1, m.2)
 }
 
+/// Remet à zéro les essais d'un écran qui est au mode maximal. Rend `true` dans ce cas.
+fn settled(m: &Mon, attempts: &mut HashMap<String, u32>) -> bool {
+    let at_best = m.best().is_some_and(|b| (m.w, m.h, m.hz) == b);
+    if at_best {
+        attempts.retain(|k, _| !k.starts_with(&format!("{}@", m.name)));
+    }
+    at_best
+}
+
 /// Commandes Lua à envoyer. Un écran déjà au maximum remet son compteur à zéro ; un mode qui ne
 /// « prend » pas est abandonné après `MAX_ATTEMPTS` essais, pour ne jamais boucler.
 pub fn plan(
@@ -143,8 +152,7 @@ pub fn plan(
             continue;
         }
         let Some(best) = m.best() else { continue };
-        if (m.w, m.h, m.hz) == best {
-            attempts.retain(|k, _| !k.starts_with(&format!("{}@", m.name)));
+        if settled(m, attempts) {
             continue;
         }
         let n = attempts.entry(key(&m.name, best)).or_insert(0);
@@ -153,16 +161,35 @@ pub fn plan(
         }
         *n += 1;
         let (w, h, hz) = best;
-        let lua = format!(
-            "hl.monitor({{ output = \"{}\", mode = \"{w}x{h}@{hz}\", position = \"{}x{}\", scale = \"{}\" }})",
-            m.name, m.x, m.y, m.scale
-        );
         out.push((
             format!("{} : {}x{}@{} → {w}x{h}@{hz}", m.name, m.w, m.h, m.hz),
-            lua,
+            monitor_lua(m, best),
         ));
     }
     out
+}
+
+fn monitor_lua(m: &Mon, (w, h, hz): (u32, u32, u32)) -> String {
+    format!(
+        "hl.monitor({{ output = \"{}\", mode = \"{w}x{h}@{hz}\", position = \"{}x{}\", scale = \"{}\" }})",
+        m.name, m.x, m.y, m.scale
+    )
+}
+
+/// Lignes Lua qui figent, pour les écrans laissés au choix automatique, le mode maximal déjà
+/// retenu. Sans elles, chaque rechargement de la config repassait l'écran en `preferred` (souvent
+/// 60 Hz) avant que `core` ne remette le maximum : deux changements de mode, donc deux coupures
+/// d'image. Ici le rechargement redemande le mode courant et Hyprland n'a rien à changer.
+pub fn pinned_lua(mons: &[Mon], rules: &[Monitor]) -> String {
+    mons.iter()
+        .filter(|m| crate::hypr::valid_output(&m.name) && auto_max(rules, &m.name))
+        .filter_map(|m| Some(monitor_lua(m, m.best()?) + "\n"))
+        .collect()
+}
+
+/// Même chose depuis Hyprland en marche ; vide s'il ne répond pas (démarrage de session).
+pub fn pinned_lua_now(dir: &Path, rules: &[Monitor]) -> String {
+    read(dir).map_or_else(String::new, |m| pinned_lua(&m, rules))
 }
 
 fn read(dir: &Path) -> Option<Vec<Mon>> {
@@ -192,7 +219,12 @@ pub fn apply(dir: &Path, rules: &[Monitor], attempts: &mut HashMap<String, u32>)
         let name = what.split(' ').next().unwrap_or("");
         let now = read(dir).and_then(|v| v.into_iter().find(|m| m.name == name));
         let state = match now {
-            Some(m) => format!("écran maintenant en {}x{}@{}", m.w, m.h, m.hz),
+            Some(m) => {
+                // Un essai réussi ne compte pas : un rechargement de la config remet l'écran
+                // au mode « preferred », et sans cela l'abandon survenait au 4ᵉ Apply.
+                settled(&m, attempts);
+                format!("écran maintenant en {}x{}@{}", m.w, m.h, m.hz)
+            }
             None => "écran illisible".into(),
         };
         eprintln!(
@@ -298,6 +330,36 @@ mod tests {
             scale: 1.0,
             modes: M1440.to_vec(),
         }
+    }
+
+    #[test]
+    fn a_successful_change_does_not_use_up_the_attempts() {
+        // Chaque rechargement de la config remet l'écran à 60 Hz : sans remise à zéro après un
+        // essai réussi, `core` abandonnait la fréquence maximale au 4ᵉ rechargement.
+        let rules = [];
+        let mut tried = HashMap::new();
+        for _ in 0..10 {
+            assert_eq!(plan(&[mon(60)], &rules, &mut tried).len(), 1);
+            assert!(settled(&mon(165), &mut tried));
+        }
+        // Un mode qui ne « prend » jamais reste limité à MAX_ATTEMPTS.
+        let mut tried = HashMap::new();
+        let n = (0..10)
+            .filter(|_| !plan(&[mon(60)], &rules, &mut tried).is_empty())
+            .count();
+        assert_eq!(n as u32, MAX_ATTEMPTS);
+    }
+
+    #[test]
+    fn reload_keeps_the_current_max_mode_instead_of_preferred() {
+        let l = pinned_lua(&[mon(60)], &[]);
+        assert_eq!(
+            l,
+            "hl.monitor({ output = \"DP-2\", mode = \"2560x1440@165\", position = \"0x0\", scale = \"1\" })\n"
+        );
+        // Un mode imposé par l'utilisateur n'est jamais figé par `core`.
+        let fixed = [rule("DP-2", "1920x1080@60")];
+        assert_eq!(pinned_lua(&[mon(60)], &fixed), "");
     }
 
     #[test]
