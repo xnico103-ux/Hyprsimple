@@ -254,8 +254,8 @@ pub const CATALOG: [(&str, &str, &str); 13] = [
     ("clock", "Horloge (Ironbar)", "Heure et date, module natif"),
     (
         "tray",
-        "Zone de notification",
-        "Icônes des applications en arrière-plan",
+        "Applications en arrière-plan",
+        "Icônes des logiciels qui tournent en arrière-plan (tray), pas les notifications",
     ),
     (
         "widget:cpu",
@@ -283,7 +283,7 @@ pub const CATALOG: [(&str, &str, &str); 13] = [
         "Fenêtre active",
         "Titre de la fenêtre au premier plan",
     ),
-    ("tray", "Zone de notification", "Icônes des applications"),
+    ("tray", "Applications en arrière-plan", "Icônes du tray"),
 ];
 
 impl Draft {

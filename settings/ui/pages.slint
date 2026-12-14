@@ -158,6 +158,21 @@ component BarItemView inherits HorizontalLayout {
             }
         }
     }
+    // Zone des icônes (tray) : logiciels en arrière-plan, figurés par trois pastilles.
+    if root.m.kind == "tray": Rectangle {
+        width: 3 * 14px + 2 * 6px + 12px;
+        HorizontalLayout {
+            alignment: center;
+            spacing: 6px;
+            for i in [0, 1, 2]: Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 14px;
+                height: 14px;
+                border-radius: 4px;
+                background: root.m.color.with-alpha(0.6);
+            }
+        }
+    }
     // Bouton ≡ du panneau rapide : rempli en « pill », cerné en « outline ».
     if root.m.kind == "panel": Rectangle {
         width: 26px;

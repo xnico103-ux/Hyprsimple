@@ -95,7 +95,8 @@ fn spacing_px(css: &str, selector: &str) -> f32 {
 
 /// Une zone de la barre (`bar.left`, `bar.center` ou `bar.right`) telle que Ironbar l'affichera :
 /// carreaux de bureau, horloge native, widgets Hyprsimple habillés par le thème, bouton du panneau.
-/// Les modules sans rendu simple dans l'aperçu (zone de notification, modules natifs divers) sont omis.
+/// Le `tray` (icônes des logiciels en arrière-plan) est figuré par trois pastilles ; les modules natifs
+/// sans rendu simple dans l'aperçu sont omis.
 fn bar_zone(d: &Draft, key: &str) -> ModelRc<BarItem> {
     let labels = match d.get("theme.widget_labels") {
         "glyph" => protocols::config::WidgetLabels::Glyph,
@@ -129,6 +130,8 @@ fn bar_zone(d: &Draft, key: &str) -> ModelRc<BarItem> {
             // plus long, mais l'aperçu est étroit.
             "clock" => rows.push(item("chip", "12:34", fg, false)),
             "panel" => rows.push(item("panel", "≡", fg, false)),
+            // Les vraies icônes dépendent des applications ouvertes : trois pastilles les figurent.
+            "tray" => rows.push(item("tray", "", color(d.get("theme.muted")), false)),
             w if w.starts_with("widget:") => {
                 let name = &w["widget:".len()..];
                 let sample = match name {
@@ -242,11 +245,12 @@ mod preview_tests {
     #[test]
     fn bar_zone_follows_the_bar_configuration() {
         let z = zone(&["workspaces", "panel", "tray"], ThemeCfg::default());
-        // Trois carreaux (le premier actif), le bouton du panneau ; la zone de notification est omise.
-        assert_eq!(z.len(), 4);
+        // Trois carreaux (le premier actif), le bouton du panneau et la zone des icônes (tray).
+        assert_eq!(z.len(), 5);
         assert_eq!(z[0], ("ws".into(), "1".into(), true));
         assert_eq!(z[2], ("ws".into(), "3".into(), false));
         assert_eq!(z[3].0, "panel");
+        assert_eq!(z[4].0, "tray");
     }
 
     #[test]
