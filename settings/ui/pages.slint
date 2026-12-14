@@ -1,5 +1,5 @@
 import { LineEdit, ComboBox, Slider, ListView } from "std-widgets.slint";
-import { Backend, CursorRow, Pal, Card, Field, Choice, Toggle, Btn, ThemeRow, MeterRow } from "common.slint";
+import { Backend, BarItem, CursorRow, Pal, Card, Field, Choice, Toggle, Btn, ThemeRow, MeterRow } from "common.slint";
 
 component Hint inherits Text {
     color: Pal.muted;
@@ -91,13 +91,102 @@ export component WallpaperPage inherits VerticalLayout {
     }
 }
 
-/// Mini-bureau : barre (forme des widgets, barre flottante), fenêtres, puis écran de verrouillage.
+/// Un élément de la barre, dessiné comme le CSS d'Ironbar (voir `core/src/ironbar.rs`) : carreaux de
+/// bureau carrés de 24 px, widgets à marges de 3 px, et forme selon `widget-style`.
+component BarItemView inherits HorizontalLayout {
+    in property <BarItem> m;
+    property <string> ws: Backend.preview.widget-style;
+    property <length> r: min(Backend.preview.rounding, 12px);
+    property <length> bar-h: Backend.preview.bar-height;
+    // Marge verticale de 4 px des widgets, sauf « underline » et « plain » (toute la hauteur).
+    property <bool> boxed: root.ws == "pill" || root.ws == "outline";
+    alignment: start;
+    if root.m.kind == "ws": Rectangle {
+        width: 28px;
+        Rectangle {
+            x: 2px;
+            y: (parent.height - self.height) / 2;
+            width: 24px;
+            height: 24px;
+            opacity: root.m.active ? 1 : 0.55;
+            background: root.ws == "pill" && root.m.active ? Backend.preview.accent : transparent;
+            border-radius: root.r;
+            border-width: root.ws == "outline" && root.m.active ? 2px : 0px;
+            border-color: Backend.preview.accent;
+            Text {
+                text: root.m.text;
+                font-family: Backend.preview.ws-font;
+                letter-spacing: Backend.preview.ws-spacing;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                color: root.ws == "pill" && root.m.active ? Backend.preview.bg : (root.m.active ? Backend.preview.accent : Backend.preview.muted);
+            }
+            // « plain » et « underline » : trait d'accent de 2 px sous le bureau actif.
+            if (root.ws == "underline" || root.ws == "plain") && root.m.active: Rectangle {
+                x: root.r / 2;
+                width: parent.width - root.r;
+                y: parent.height - 2px;
+                height: 2px;
+                background: Backend.preview.accent;
+            }
+        }
+    }
+    if root.m.kind == "chip": Rectangle {
+        width: clk.preferred-width + (root.ws == "pill" ? 30px : (root.ws == "outline" ? 28px : (root.ws == "underline" ? 22px : 6px)));
+        Rectangle {
+            x: 3px;
+            y: (parent.height - self.height) / 2;
+            width: parent.width - 6px;
+            height: root.ws == "underline" ? root.bar-h : (root.boxed ? root.bar-h - 8px : 20px);
+            background: root.ws == "pill" ? Backend.preview.surface : transparent;
+            border-radius: root.ws == "pill" ? self.height / 2 : (root.ws == "outline" ? root.r : 0px);
+            border-width: root.ws == "outline" ? 1px : 0px;
+            border-color: Backend.preview.muted;
+            clk := Text {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2 - (root.ws == "underline" ? 1px : 0px);
+                text: root.m.text;
+                font-family: Backend.preview.font-mono;
+                font-size: 12px;
+                letter-spacing: Backend.preview.label-spacing;
+                color: root.m.color;
+            }
+            if root.ws == "underline": Rectangle {
+                y: parent.height - 2px;
+                height: 2px;
+                background: Backend.preview.muted;
+            }
+        }
+    }
+    // Bouton ≡ du panneau rapide : rempli en « pill », cerné en « outline ».
+    if root.m.kind == "panel": Rectangle {
+        width: 26px;
+        Rectangle {
+            x: 3px;
+            y: (parent.height - self.height) / 2;
+            width: 20px;
+            height: root.boxed ? root.bar-h - 8px : root.bar-h;
+            background: root.ws == "pill" ? Backend.preview.accent : transparent;
+            border-radius: root.ws == "pill" ? self.height / 2 : (root.ws == "outline" ? root.r : 0px);
+            border-width: root.ws == "outline" ? 1px : 0px;
+            border-color: Backend.preview.accent;
+            Text {
+                text: "≡";
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                color: root.ws == "pill" ? Backend.preview.bg : (root.ws == "outline" ? Backend.preview.accent : Backend.preview.fg);
+            }
+        }
+    }
+}
+
+/// Mini-bureau : barre (zones, forme des widgets, barre flottante), fenêtres, puis écran de verrouillage.
 component ThemePreview inherits VerticalLayout {
     spacing: 10px;
     property <bool> floating: Backend.preview.bar-margin > 0px;
-    property <string> ws: Backend.preview.widget-style;
     Rectangle {
-        background: Backend.preview.bg;
+        // Faux fond d'écran : la barre (translucide) se détache du bureau comme sur un vrai fond.
+        background: @linear-gradient(160deg, Backend.preview.bg.mix(Backend.preview.accent, 0.62) 0%, Backend.preview.bg.mix(Backend.preview.accent, 0.92) 100%);
         border-radius: 12px;
         border-width: 1px;
         border-color: Pal.line;
@@ -106,80 +195,36 @@ component ThemePreview inherits VerticalLayout {
         VerticalLayout {
             padding: root.floating ? min(Backend.preview.bar-margin, 14px) : 0px;
             Rectangle {
-                height: 32px;
-                background: Backend.preview.bg.mix(Backend.preview.fg, 0.88);
-                // Comme `#bar { border-radius }` d'Ironbar : toujours arrondie, flottante ou non.
-                border-radius: min(Backend.preview.rounding, 16px);
-                opacity: Backend.preview.opacity;
+                height: Backend.preview.bar-height;
+                // Fond et transparence exacts du CSS (`#bar { background-color: rgba(fond, opacité) }`) :
+                // seul le fond est translucide, pas le texte. Toujours arrondie, flottante ou non.
+                background: Backend.preview.bg.with-alpha(Backend.preview.opacity);
+                border-radius: min(Backend.preview.rounding, self.height / 2);
+                lz := HorizontalLayout {
+                    x: 8px;
+                    width: self.preferred-width;
+                    height: parent.height;
+                    for m in Backend.preview.bar-left: BarItemView { m: m; }
+                }
+                // Le centre disparaît s'il n'a pas la place (l'aperçu est bien plus étroit qu'un écran).
                 HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    spacing: 4px;
-                    alignment: start;
-                    // Carreaux de bureau : toujours carrés (24 px, bordure de 2 px comprise), arrondi du
-                    // thème, texte dans la police du thème (ou celle que son CSS impose aux carreaux).
-                    for n[i] in ["1", "2", "3"]: VerticalLayout {
-                        alignment: center;
-                        Rectangle {
-                            width: 24px;
-                            height: 24px;
-                            opacity: i == 0 ? 1 : 0.55;
-                            background: root.ws == "pill" && i == 0 ? Backend.preview.accent : transparent;
-                            border-radius: min(Backend.preview.rounding, 12px);
-                            border-width: root.ws == "outline" && i == 0 ? 2px : 0px;
-                            border-color: Backend.preview.accent;
-                            Text {
-                                text: n;
-                                font-family: Backend.preview.ws-font;
-                                letter-spacing: Backend.preview.ws-spacing;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                                color: root.ws == "pill" && i == 0 ? Backend.preview.bg : (i == 0 ? Backend.preview.accent : Backend.preview.muted);
-                            }
-                            // « plain » et « underline » : trait d'accent de 2 px sous le bureau actif.
-                            if (root.ws == "underline" || root.ws == "plain") && i == 0: Rectangle {
-                                x: min(Backend.preview.rounding, 12px) / 2;
-                                width: parent.width - min(Backend.preview.rounding, 12px);
-                                y: parent.height - 2px;
-                                height: 2px;
-                                background: Backend.preview.accent;
-                            }
-                        }
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-                    // Widgets : mêmes marges et rayons que le CSS d'Ironbar (« outline » prend l'arrondi du
-                    // thème, « pill » est une pastille, « underline » occupe toute la hauteur).
-                    for c in Backend.preview.chips: VerticalLayout {
-                        alignment: center;
-                        Rectangle {
-                            width: clk.preferred-width + (root.ws == "pill" ? 24px : (root.ws == "outline" ? 22px : (root.ws == "underline" ? 16px : 0px)));
-                            height: root.ws == "underline" ? 32px : 24px;
-                            background: root.ws == "pill" ? Backend.preview.surface : transparent;
-                            border-radius: root.ws == "pill" ? 12px : (root.ws == "outline" ? min(Backend.preview.rounding, 12px) : 0px);
-                            border-width: root.ws == "outline" ? 1px : 0px;
-                            border-color: Backend.preview.muted;
-                            clk := Text {
-                                text: c.text;
-                                font-family: Backend.preview.font-mono;
-                                font-size: 12px;
-                                letter-spacing: Backend.preview.label-spacing;
-                                color: c.color;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            if root.ws == "underline": Rectangle {
-                                y: parent.height - 2px;
-                                height: 2px;
-                                background: Backend.preview.muted;
-                            }
-                        }
-                    }
+                    x: (parent.width - self.width) / 2;
+                    width: self.preferred-width;
+                    height: parent.height;
+                    visible: self.x > lz.x + lz.width + 4px && self.x + self.width < rz.x - 4px;
+                    for m in Backend.preview.bar-center: BarItemView { m: m; }
+                }
+                rz := HorizontalLayout {
+                    x: parent.width - self.width - 8px;
+                    width: self.preferred-width;
+                    height: parent.height;
+                    for m in Backend.preview.bar-right: BarItemView { m: m; }
                 }
             }
         }
         HorizontalLayout {
             padding: Backend.preview.gap-out;
-            padding-top: (root.floating ? min(Backend.preview.bar-margin, 14px) * 2 : 0px) + 32px + Backend.preview.gap-out;
+            padding-top: (root.floating ? min(Backend.preview.bar-margin, 14px) * 2 : 0px) + Backend.preview.bar-height + Backend.preview.gap-out;
             spacing: Backend.preview.gap-in;
             Rectangle {
                 border-radius: Backend.preview.rounding;
@@ -544,6 +589,8 @@ export component ThemePage inherits HorizontalLayout {
     }
     VerticalLayout {
         horizontal-stretch: 2;
+        // Assez large pour que les trois zones de la barre ne se chevauchent pas.
+        min-width: 420px;
         alignment: start;
         spacing: 8px;
         Text { text: "Aperçu en direct"; color: Pal.muted; font-size: 12px; }

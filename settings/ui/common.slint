@@ -22,12 +22,14 @@ export struct BindRow { mods: string, key: string, action: string, arg: string }
 export struct MonitorRow { name: string, mode: string, position: string, scale: string, disabled: bool }
 export struct OutputRow { name: string, path: string, fps: string }
 /// Un widget de la barre tel que le thème l'affiche (texte habillé, couleur propre).
-export struct Chip { text: string, color: color }
+/// Un élément de la barre dans l'aperçu : `ws` (carreau de bureau), `chip` (widget ou horloge) ou `panel` (≡).
+export struct BarItem { kind: string, text: string, color: color, active: bool }
 export struct Preview {
     bg: color, fg: color, accent: color, border: color, opacity: float,
     rounding: length, border-size: length, gap-in: length, gap-out: length,
     surface: color, muted: color, warn: color, danger: color,
-    font: string, font-mono: string, widget-style: string, chips: [Chip], bar-margin: length,
+    font: string, font-mono: string, widget-style: string, bar-left: [BarItem], bar-center: [BarItem], bar-right: [BarItem],
+    bar-height: length, bar-margin: length,
     lock-layout: string, lock-size: length, lock-date: bool,
     ws-font: string, ws-spacing: length, label-spacing: length,
 }

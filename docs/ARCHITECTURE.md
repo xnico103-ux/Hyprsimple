@@ -69,7 +69,7 @@ Hyprland ≥ 0.55 : configuration en **Lua** (`hyprland.lua` + `generated.lua`),
 Un thème = un fichier `theme.toml` (`protocols/src/config.rs::ThemeCfg`) qui habille fenêtres, barre
 (CSS généré par `core/src/ironbar.rs`), widgets, Hyprlock et la fenêtre de réglages. L'aperçu de la page
 Thème (`settings/ui/pages.slint`, composant `ThemePreview`) **doit rester aligné sur ce CSS**
-(rayons, tailles de carreaux, marges) : modifier l'un oblige à vérifier l'autre.
+(rayons, tailles de carreaux, marges) et suivre la vraie configuration de la barre (zones gauche/centre/droite de `bar.toml`) : modifier l'un oblige à vérifier l'autre. `tests/preview-shot.sh <thème> <png>` capture cette page sous sway headless.
 Ajouter un thème : déposer le `.toml` dans `themes/`, l'ajouter à la liste du roundtrip dans
 `settings/src/model.rs` (test `every_bundled_theme_survives_the_form_roundtrip`) ; le test de
 lisibilité de `core/src/hyprlock.rs` couvre tous les fichiers du dossier.

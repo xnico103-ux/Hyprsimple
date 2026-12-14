@@ -1,6 +1,6 @@
 //! Aperçu et habillage : conversion des champs du formulaire (texte) en valeurs que l'interface
 //! sait afficher (couleurs, longueurs, `Preview`, `Skin`). Aucune logique métier.
-use super::{ss, Chip, Preview, Skin};
+use super::{ss, BarItem, Preview, Skin};
 use crate::model::Draft;
 use slint::{Color, ModelRc, VecModel};
 
@@ -47,7 +47,10 @@ pub(super) fn preview_from(d: &Draft) -> Preview {
         font: ss(d.get("theme.font")),
         font_mono: ss(d.get("theme.font_mono")),
         widget_style: ss(d.get("theme.widget_style")),
-        chips: chips_from(d),
+        bar_left: bar_zone(d, "bar.left"),
+        bar_center: bar_zone(d, "bar.center"),
+        bar_right: bar_zone(d, "bar.right"),
+        bar_height: px(d, "bar.height", 96.0).max(16.0),
         bar_margin: px(d, "theme.bar_margin", 64.0),
         lock_layout: ss(d.get("theme.lock_layout")),
         lock_size: px(d, "theme.lock_clock_size", 240.0),
@@ -90,8 +93,10 @@ fn spacing_px(css: &str, selector: &str) -> f32 {
         .unwrap_or(0.0)
 }
 
-/// Les widgets de la barre tels que le thème en cours d'édition les habille.
-fn chips_from(d: &Draft) -> ModelRc<Chip> {
+/// Une zone de la barre (`bar.left`, `bar.center` ou `bar.right`) telle que Ironbar l'affichera :
+/// carreaux de bureau, horloge native, widgets Hyprsimple habillés par le thème, bouton du panneau.
+/// Les modules sans rendu simple dans l'aperçu (zone de notification, modules natifs divers) sont omis.
+fn bar_zone(d: &Draft, key: &str) -> ModelRc<BarItem> {
     let labels = match d.get("theme.widget_labels") {
         "glyph" => protocols::config::WidgetLabels::Glyph,
         "tag" => protocols::config::WidgetLabels::Tag,
@@ -103,22 +108,52 @@ fn chips_from(d: &Draft) -> ModelRc<Chip> {
         .filter_map(|p| p.split_once('='))
         .map(|(k, v)| (k.trim(), v.trim()))
         .collect();
-    let rows: Vec<Chip> = [
-        ("clock", "12:34"),
-        ("sysinfo", "CPU 23%"),
-        ("volume", "70%"),
-    ]
-    .iter()
-    .map(|(w, t)| Chip {
-        text: ss(&protocols::themes::decorate(labels, w, t, false)),
-        color: color(
-            colors
-                .get(w)
-                .copied()
-                .unwrap_or_else(|| d.get("theme.foreground")),
-        ),
-    })
-    .collect();
+    let fg = color(d.get("theme.foreground"));
+    let item = |kind: &str, text: &str, color: Color, active: bool| BarItem {
+        kind: ss(kind),
+        text: ss(text),
+        color,
+        active,
+    };
+    let mut rows = Vec::new();
+    for m in d.get(key).split(',').map(str::trim) {
+        match m {
+            // Fixes : « 1 2 3 » (le premier est actif) ; l'aperçu n'a pas de vraie session.
+            "workspaces" => rows.extend(
+                ["1", "2", "3"]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, n)| item("ws", n, fg, i == 0)),
+            ),
+            // Module natif, sans habillage de widget. Heure seule : le format par défaut d'Ironbar est
+            // plus long, mais l'aperçu est étroit.
+            "clock" => rows.push(item("chip", "12:34", fg, false)),
+            "panel" => rows.push(item("panel", "≡", fg, false)),
+            w if w.starts_with("widget:") => {
+                let name = &w["widget:".len()..];
+                let sample = match name {
+                    "clock" => "12:34",
+                    "sysinfo" => "CPU 23%",
+                    "battery" => "87%",
+                    "volume" => "70%",
+                    other => other,
+                };
+                let c = color(
+                    colors
+                        .get(name)
+                        .copied()
+                        .unwrap_or(d.get("theme.foreground")),
+                );
+                rows.push(item(
+                    "chip",
+                    &protocols::themes::decorate(labels, name, sample, false),
+                    c,
+                    false,
+                ));
+            }
+            _ => {}
+        }
+    }
     ModelRc::new(VecModel::from(rows))
 }
 
@@ -167,6 +202,7 @@ pub(super) fn skin_from(t: &protocols::config::ThemeCfg) -> Skin {
 #[cfg(test)]
 mod preview_tests {
     use super::*;
+    use protocols::config::ThemeCfg;
 
     const NOTHING: &str = "#bar .label { letter-spacing: 1.5px; }\n.workspaces .item { font-family: \"Space Mono\"; letter-spacing: 1px; }";
 
@@ -178,6 +214,51 @@ mod preview_tests {
         );
         assert_eq!(spacing_px(NOTHING, ".workspaces .item"), 1.0);
         assert_eq!(spacing_px(NOTHING, "#bar .label"), 1.5);
+    }
+
+    fn zone(left: &[&str], theme: ThemeCfg) -> Vec<(String, String, bool)> {
+        use protocols::config::{BarCfg, CoreCfg, HyprlandCfg, WallpaperCfg};
+        use slint::Model;
+        let bar = BarCfg {
+            left: left.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        };
+        let d = Draft::from_configs(
+            &WallpaperCfg::default(),
+            &theme,
+            &bar,
+            &HyprlandCfg::default(),
+            &CoreCfg::default(),
+        );
+        let z = bar_zone(&d, "bar.left");
+        (0..z.row_count())
+            .map(|i| {
+                let it = z.row_data(i).unwrap();
+                (it.kind.to_string(), it.text.to_string(), it.active)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn bar_zone_follows_the_bar_configuration() {
+        let z = zone(&["workspaces", "panel", "tray"], ThemeCfg::default());
+        // Trois carreaux (le premier actif), le bouton du panneau ; la zone de notification est omise.
+        assert_eq!(z.len(), 4);
+        assert_eq!(z[0], ("ws".into(), "1".into(), true));
+        assert_eq!(z[2], ("ws".into(), "3".into(), false));
+        assert_eq!(z[3].0, "panel");
+    }
+
+    #[test]
+    fn bar_zone_dresses_widgets_with_the_theme_labels() {
+        let t = ThemeCfg {
+            widget_labels: protocols::config::WidgetLabels::Tag,
+            ..Default::default()
+        };
+        let z = zone(&["widget:sysinfo", "widget:inconnu", "clock"], t);
+        assert_eq!(z[0], ("chip".into(), "[CPU 23%]".into(), false));
+        assert_eq!(z[1].1, "[inconnu]");
+        assert_eq!(z[2].1, "12:34"); // horloge native : jamais habillée
     }
 
     #[test]
