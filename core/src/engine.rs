@@ -87,6 +87,18 @@ impl Comp {
 /// Une seule écriture/activation de réglages à la fois (les connexions sont traitées en parallèle).
 static APPLY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// Exécute une étape de l'application d'un réglage et note dans le journal celles qui durent
+/// plus de 200 ms (`journalctl --user -u hyprsimple-core`) : aide à situer une lenteur ou une coupure.
+fn timed<T>(step: &str, f: impl FnOnce() -> T) -> T {
+    let t = std::time::Instant::now();
+    let r = f();
+    let ms = t.elapsed().as_millis();
+    if ms >= 200 {
+        eprintln!("apply : {step} a pris {ms} ms");
+    }
+    r
+}
+
 pub struct Engine {
     pub paths: Paths,
     /// Dossier des sockets de Hyprland, `None` hors session Hyprland.
@@ -258,18 +270,20 @@ impl Engine {
                 Ok(())
             }
             Comp::Theme | Comp::Hyprland => {
-                self.generate_locked()?;
-                self.reload_hypr()?;
+                timed("génération", || self.generate_locked())?;
+                timed("rechargement de Hyprland", || self.reload_hypr())?;
                 if c == Comp::Theme {
                     let cfg = self.load();
-                    crate::appearance::apply_now(crate::appearance::wants_dark(
-                        &cfg.hyprland.app_scheme,
-                        &cfg.theme.background,
-                    ));
+                    timed("clair/sombre (gsettings)", || {
+                        crate::appearance::apply_now(crate::appearance::wants_dark(
+                            &cfg.hyprland.app_scheme,
+                            &cfg.theme.background,
+                        ))
+                    });
                 }
                 // La config d'Ironbar dépend aussi de Hyprland (nombre de bureaux fixes → favoris) :
                 // la barre est relancée dans les deux cas pour prendre le fichier régénéré.
-                self.restart_bar();
+                timed("redémarrage de la barre", || self.restart_bar());
                 Ok(())
             }
             Comp::Bar => {
