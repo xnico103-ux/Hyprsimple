@@ -252,7 +252,11 @@ pub const CATALOG: [(&str, &str, &str); 13] = [
         "Les bureaux d'Hyprland, cliquables",
     ),
     ("clock", "Horloge (Ironbar)", "Heure et date, module natif"),
-    ("tray", "Zone de notification", "Icônes des applications en arrière-plan"),
+    (
+        "tray",
+        "Zone de notification",
+        "Icônes des applications en arrière-plan",
+    ),
     (
         "widget:cpu",
         "Processeur (CPU)",
@@ -326,7 +330,11 @@ impl Draft {
             names.push((n, name.trim().to_string()));
         }
         names.sort();
-        let text = names.iter().map(|(i, v)| format!("{i}={v}")).collect::<Vec<_>>().join(", ");
+        let text = names
+            .iter()
+            .map(|(i, v)| format!("{i}={v}"))
+            .collect::<Vec<_>>()
+            .join(", ");
         self.set("hyprland.workspace_names", &text);
     }
 
@@ -349,7 +357,9 @@ impl Draft {
         }
         let key = format!("bar.{z}");
         let mut items = list(self.get(&key));
-        let Some(i) = items.iter().position(|m| m == id) else { return };
+        let Some(i) = items.iter().position(|m| m == id) else {
+            return;
+        };
         let j = i as i32 + delta;
         if j < 0 || j as usize >= items.len() {
             return;

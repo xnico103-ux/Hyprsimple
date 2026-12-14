@@ -7,6 +7,7 @@
 //!  2. à cette résolution, on prend la fréquence la plus haute, si elle est d'au moins 50 Hz ;
 //!  3. sinon, parmi les modes à 50 Hz ou plus, le plus grand puis le plus rapide ;
 //!  4. sinon le plus grand puis le plus rapide ; les écrans VGA ne sont pas touchés.
+//!
 //! Hyprland n'indique pas quel mode est « préféré », mais l'écran est justement sur ce mode juste
 //! après un rechargement avec `mode = "preferred"` : sa taille actuelle sert de taille native.
 //! Application par `hyprctl eval 'hl.monitor(...)'` (doc Hyprland « using-hyprctl »), appelée par la
@@ -37,13 +38,20 @@ pub struct Mon {
 fn parse_mode(s: &str) -> Option<(u32, u32, f64)> {
     let (res, hz) = s.trim().split_once('@')?;
     let (w, h) = res.split_once('x')?;
-    Some((w.parse().ok()?, h.parse().ok()?, hz.trim_end_matches("Hz").parse().ok()?))
+    Some((
+        w.parse().ok()?,
+        h.parse().ok()?,
+        hz.trim_end_matches("Hz").parse().ok()?,
+    ))
 }
 
 /// Plus grand puis plus rapide (le « findBiggestFastest » de KWin).
 fn biggest_fastest<'a>(it: impl Iterator<Item = &'a (u32, u32, f64)>) -> Option<(u32, u32, f64)> {
     it.copied().max_by(|a, b| {
-        let (pa, pb) = (u64::from(a.0) * u64::from(a.1), u64::from(b.0) * u64::from(b.1));
+        let (pa, pb) = (
+            u64::from(a.0) * u64::from(a.1),
+            u64::from(b.0) * u64::from(b.1),
+        );
         pa.cmp(&pb).then(a.2.total_cmp(&b.2))
     })
 }
@@ -59,7 +67,8 @@ pub fn choose(modes: &[(u32, u32, f64)], native: Option<(u32, u32)>) -> Option<(
     if let Some(hz) = top.filter(|hz| *hz >= 49.5) {
         return Some((size.0, size.1, hz.round() as u32));
     }
-    let m = biggest_fastest(modes.iter().filter(|m| m.2 >= 49.5)).or_else(|| biggest_fastest(modes.iter()))?;
+    let m = biggest_fastest(modes.iter().filter(|m| m.2 >= 49.5))
+        .or_else(|| biggest_fastest(modes.iter()))?;
     Some((m.0, m.1, m.2.round() as u32))
 }
 
@@ -103,7 +112,11 @@ impl Mon {
 /// Vrai si l'écran est laissé au choix automatique : pas de ligne pour lui (ni de ligne de repli),
 /// ou une ligne réglée sur « max ». Tout réglage explicite est respecté.
 pub fn auto_max(rules: &[Monitor], name: &str) -> bool {
-    match rules.iter().find(|r| r.name == name).or_else(|| rules.iter().find(|r| r.name.is_empty())) {
+    match rules
+        .iter()
+        .find(|r| r.name == name)
+        .or_else(|| rules.iter().find(|r| r.name.is_empty()))
+    {
         None => true,
         Some(r) => !r.disabled && r.mode.trim() == "max",
     }
@@ -115,7 +128,11 @@ fn key(name: &str, m: (u32, u32, u32)) -> String {
 
 /// Commandes Lua à envoyer. Un écran déjà au maximum remet son compteur à zéro ; un mode qui ne
 /// « prend » pas est abandonné après `MAX_ATTEMPTS` essais, pour ne jamais boucler.
-pub fn plan(mons: &[Mon], rules: &[Monitor], attempts: &mut HashMap<String, u32>) -> Vec<(String, String)> {
+pub fn plan(
+    mons: &[Mon],
+    rules: &[Monitor],
+    attempts: &mut HashMap<String, u32>,
+) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for m in mons {
         if !crate::hypr::valid_output(&m.name) || !auto_max(rules, &m.name) {
@@ -136,22 +153,33 @@ pub fn plan(mons: &[Mon], rules: &[Monitor], attempts: &mut HashMap<String, u32>
             "hl.monitor({{ output = \"{}\", mode = \"{w}x{h}@{hz}\", position = \"{}x{}\", scale = \"{}\" }})",
             m.name, m.x, m.y, m.scale
         );
-        out.push((format!("{} : {}x{}@{} → {w}x{h}@{hz}", m.name, m.w, m.h, m.hz), lua));
+        out.push((
+            format!("{} : {}x{}@{} → {w}x{h}@{hz}", m.name, m.w, m.h, m.hz),
+            lua,
+        ));
     }
     out
 }
 
 fn read(dir: &Path) -> Option<Vec<Mon>> {
-    crate::hypr::request_at(dir, "j/monitors all").ok().map(|j| parse_monitors(&j))
+    crate::hypr::request_at(dir, "j/monitors all")
+        .ok()
+        .map(|j| parse_monitors(&j))
 }
 
 /// Relève les écrans et applique ce qui manque. Chaque essai est vérifié et noté dans le journal.
 pub fn apply(dir: &Path, rules: &[Monitor], attempts: &mut HashMap<String, u32>) {
     let Some(mons) = read(dir) else { return };
     for (what, lua) in plan(&mons, rules, attempts) {
-        let out = std::process::Command::new("hyprctl").args(["eval", &lua]).output();
+        let out = std::process::Command::new("hyprctl")
+            .args(["eval", &lua])
+            .output();
         let said = match &out {
-            Ok(o) => format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)),
+            Ok(o) => format!(
+                "{}{}",
+                String::from_utf8_lossy(&o.stdout),
+                String::from_utf8_lossy(&o.stderr)
+            ),
             Err(e) => e.to_string(),
         };
         // Hyprland applique le mode pendant l'appel ou juste après : on revérifie un instant plus tard.
@@ -162,7 +190,10 @@ pub fn apply(dir: &Path, rules: &[Monitor], attempts: &mut HashMap<String, u32>)
             Some(m) => format!("écran maintenant en {}x{}@{}", m.w, m.h, m.hz),
             None => "écran illisible".into(),
         };
-        eprintln!("fréquence maximale {what} ; réponse de Hyprland : « {} » ; {state}", said.trim());
+        eprintln!(
+            "fréquence maximale {what} ; réponse de Hyprland : « {} » ; {state}",
+            said.trim()
+        );
     }
 }
 
@@ -171,7 +202,11 @@ pub fn apply(dir: &Path, rules: &[Monitor], attempts: &mut HashMap<String, u32>)
 pub fn rejected_lines(log: &str) -> Vec<String> {
     let v: Vec<String> = log
         .lines()
-        .filter(|l| l.contains("REJECTED") || l.contains("NO FALLBACK") || l.contains("INVALID one was requested"))
+        .filter(|l| {
+            l.contains("REJECTED")
+                || l.contains("NO FALLBACK")
+                || l.contains("INVALID one was requested")
+        })
         .map(|l| l.trim().to_string())
         .collect();
     let skip = v.len().saturating_sub(12);
@@ -188,7 +223,10 @@ pub fn report(dir: &Path, rules: &[Monitor]) -> String {
     }
     let mut t = String::new();
     for m in &mons {
-        let best = m.best().map(|b| format!("{}x{}@{}", b.0, b.1, b.2)).unwrap_or_else(|| "aucun".into());
+        let best = m
+            .best()
+            .map(|b| format!("{}x{}@{}", b.0, b.1, b.2))
+            .unwrap_or_else(|| "aucun".into());
         let verdict = if !auto_max(rules, &m.name) {
             "réglage explicite dans tes réglages : non touché"
         } else if m.best().is_some_and(|b| (m.w, m.h, m.hz) == b) {
@@ -227,13 +265,33 @@ mod tests {
     use super::*;
 
     fn rule(name: &str, mode: &str) -> Monitor {
-        Monitor { name: name.into(), mode: mode.into(), position: "auto".into(), scale: 1.0, disabled: false }
+        Monitor {
+            name: name.into(),
+            mode: mode.into(),
+            position: "auto".into(),
+            scale: 1.0,
+            disabled: false,
+        }
     }
 
-    const M1440: &[(u32, u32, f64)] = &[(2560, 1440, 59.95), (2560, 1440, 164.96), (1920, 1080, 239.76), (1920, 1080, 60.0)];
+    const M1440: &[(u32, u32, f64)] = &[
+        (2560, 1440, 59.95),
+        (2560, 1440, 164.96),
+        (1920, 1080, 239.76),
+        (1920, 1080, 60.0),
+    ];
 
     fn mon(hz: u32) -> Mon {
-        Mon { name: "DP-2".into(), w: 2560, h: 1440, hz, x: 0, y: 0, scale: 1.0, modes: M1440.to_vec() }
+        Mon {
+            name: "DP-2".into(),
+            w: 2560,
+            h: 1440,
+            hz,
+            x: 0,
+            y: 0,
+            scale: 1.0,
+            modes: M1440.to_vec(),
+        }
     }
 
     #[test]
@@ -304,7 +362,10 @@ mod tests {
             "availableModes":["2560x1440@164.96Hz","2560x1440@59.95Hz"]},{"name":"bad"}]"#;
         let r = parse_monitors(j);
         assert_eq!(r.len(), 1);
-        assert_eq!((r[0].hz, r[0].best(), r[0].scale), (60, Some((2560, 1440, 165)), 1.25));
+        assert_eq!(
+            (r[0].hz, r[0].best(), r[0].scale),
+            (60, Some((2560, 1440, 165)), 1.25)
+        );
         assert!(parse_monitors("pas du json").is_empty());
     }
 }

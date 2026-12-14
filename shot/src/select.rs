@@ -55,7 +55,11 @@ struct App {
 }
 
 /// Demande une zone sur l'écran `output` (taille logique `logical`) ; `None` si annulé.
-pub fn select_region(output: &str, img: Image, logical: (u32, u32)) -> Result<Option<Rect>, String> {
+pub fn select_region(
+    output: &str,
+    img: Image,
+    logical: (u32, u32),
+) -> Result<Option<Rect>, String> {
     let conn = Connection::connect_to_env().map_err(|e| format!("pas de session Wayland: {e}"))?;
     let (globals, mut queue) =
         registry_queue_init::<App>(&conn).map_err(|e| format!("registre Wayland: {e}"))?;
@@ -66,13 +70,11 @@ pub fn select_region(output: &str, img: Image, logical: (u32, u32)) -> Result<Op
     let shm = Shm::bind(&globals, &qh).map_err(|_| "wl_shm absent")?;
     let output_state = OutputState::new(&globals, &qh);
     // Écran portant ce nom : la sélection se fait là où est la capture.
-    let wl_out = output_state
-        .outputs()
-        .find(|o| {
-            output_state
-                .info(o)
-                .is_some_and(|i| i.name.as_deref() == Some(output))
-        });
+    let wl_out = output_state.outputs().find(|o| {
+        output_state
+            .info(o)
+            .is_some_and(|i| i.name.as_deref() == Some(output))
+    });
     let surface = compositor.create_surface(&qh);
     let layer = layer_shell.create_layer_surface(
         &qh,
@@ -137,14 +139,20 @@ impl App {
             for x in 0..lw {
                 let sx = (x * iw / lw).min(iw - 1);
                 let p = &self.img.rgba[(sy * iw + sx) * 4..];
-                self.bg
-                    .push(0xFF00_0000 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2]));
+                self.bg.push(
+                    0xFF00_0000 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2]),
+                );
             }
         }
         self.dim = self
             .bg
             .iter()
-            .map(|&c| 0xFF00_0000 | ((((c >> 16) & 0xFF) * 45 / 100) << 16) | ((((c >> 8) & 0xFF) * 45 / 100) << 8) | ((c & 0xFF) * 45 / 100))
+            .map(|&c| {
+                0xFF00_0000
+                    | ((((c >> 16) & 0xFF) * 45 / 100) << 16)
+                    | ((((c >> 8) & 0xFF) * 45 / 100) << 8)
+                    | ((c & 0xFF) * 45 / 100)
+            })
             .collect();
     }
 
@@ -159,8 +167,9 @@ impl App {
         else {
             return;
         };
-        let px: &mut [u32] =
-            unsafe { std::slice::from_raw_parts_mut(canvas.as_mut_ptr().cast::<u32>(), canvas.len() / 4) };
+        let px: &mut [u32] = unsafe {
+            std::slice::from_raw_parts_mut(canvas.as_mut_ptr().cast::<u32>(), canvas.len() / 4)
+        };
         px.copy_from_slice(&self.dim);
         if let Some(start) = self.start {
             let (rx, ry, rw, rh) = rect_of(start, self.cur, self.size);
@@ -191,7 +200,14 @@ impl App {
 }
 
 impl CompositorHandler for App {
-    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
+    fn scale_factor_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: i32,
+    ) {
+    }
     fn transform_changed(
         &mut self,
         _: &Connection,
@@ -201,8 +217,22 @@ impl CompositorHandler for App {
     ) {
     }
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
-    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
-    fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+    fn surface_enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
+    fn surface_leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
 }
 
 impl OutputHandler for App {
@@ -244,7 +274,13 @@ impl SeatHandler for App {
         &mut self.seat_state
     }
     fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
-    fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, cap: Capability) {
+    fn new_capability(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        seat: wl_seat::WlSeat,
+        cap: Capability,
+    ) {
         if cap == Capability::Keyboard && self.keyboard.is_none() {
             self.keyboard = self.seat_state.get_keyboard(qh, &seat, None).ok();
         }
@@ -252,25 +288,89 @@ impl SeatHandler for App {
             self.pointer = self.seat_state.get_pointer(qh, &seat).ok();
         }
     }
-    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, _: Capability) {}
+    fn remove_capability(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: wl_seat::WlSeat,
+        _: Capability,
+    ) {
+    }
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
 }
 
 impl KeyboardHandler for App {
-    fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32, _: &[u32], _: &[Keysym]) {}
-    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {}
-    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
+    fn enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: &wl_surface::WlSurface,
+        _: u32,
+        _: &[u32],
+        _: &[Keysym],
+    ) {
+    }
+    fn leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: &wl_surface::WlSurface,
+        _: u32,
+    ) {
+    }
+    fn press_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: u32,
+        event: KeyEvent,
+    ) {
         if event.keysym == Keysym::Escape {
             self.done = true;
         }
     }
-    fn repeat_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
-    fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
-    fn update_modifiers(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: Modifiers, _: RawModifiers, _: u32) {}
+    fn repeat_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: u32,
+        _: KeyEvent,
+    ) {
+    }
+    fn release_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: u32,
+        _: KeyEvent,
+    ) {
+    }
+    fn update_modifiers(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: u32,
+        _: Modifiers,
+        _: RawModifiers,
+        _: u32,
+    ) {
+    }
 }
 
 impl PointerHandler for App {
-    fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
+    fn pointer_frame(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_pointer::WlPointer,
+        events: &[PointerEvent],
+    ) {
         let mut redraw = false;
         for ev in events {
             self.cur = ev.position;
@@ -336,7 +436,13 @@ mod tests {
 
     #[test]
     fn rect_is_ordered_and_clamped() {
-        assert_eq!(rect_of((50.0, 40.0), (10.0, 5.0), (100, 100)), (10, 5, 40, 35));
-        assert_eq!(rect_of((-20.0, 90.0), (150.0, 200.0), (100, 100)), (0, 90, 100, 10));
+        assert_eq!(
+            rect_of((50.0, 40.0), (10.0, 5.0), (100, 100)),
+            (10, 5, 40, 35)
+        );
+        assert_eq!(
+            rect_of((-20.0, 90.0), (150.0, 200.0), (100, 100)),
+            (0, 90, 100, 10)
+        );
     }
 }

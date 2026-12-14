@@ -527,7 +527,7 @@ fn main() {
                     .and_then(|o| parse_volume(&o));
                 // DDC/CI : `ddcutil getvcp` occupe le bus I2C 1 à 2 s ; toutes les 10 s seulement, pour ne
                 // pas gêner un réglage en cours ni faire scintiller l'écran.
-                let br = if hw_backlight || tick % 5 != 0 {
+                let br = if hw_backlight || !tick.is_multiple_of(5) {
                     None
                 } else {
                     read_brightness()

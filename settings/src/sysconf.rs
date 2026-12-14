@@ -35,7 +35,12 @@ pub fn read_conf_dir(dir: &Path) -> Vec<(String, String)> {
     let mut v: Vec<(String, String)> = rd
         .flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x == "conf"))
-        .filter_map(|e| Some((e.file_name().to_string_lossy().into_owned(), std::fs::read_to_string(e.path()).ok()?)))
+        .filter_map(|e| {
+            Some((
+                e.file_name().to_string_lossy().into_owned(),
+                std::fs::read_to_string(e.path()).ok()?,
+            ))
+        })
         .collect();
     v.sort();
     v

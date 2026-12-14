@@ -278,10 +278,17 @@ mod tests {
                 };
                 let c = css(&t, 36);
                 let theme_rule = c.find(stale).expect("extra_css présent");
-                let fix = c.rfind("border-style: solid; border-width: 2px").expect("bloc final");
-                assert!(fix > theme_rule, "{style:?}: le bloc doit venir après l'extra_css");
+                let fix = c
+                    .rfind("border-style: solid; border-width: 2px")
+                    .expect("bloc final");
+                assert!(
+                    fix > theme_rule,
+                    "{style:?}: le bloc doit venir après l'extra_css"
+                );
                 if style == WidgetStyle::Outline {
-                    let last = c.rfind(".workspaces .item.focused { border-color:").unwrap();
+                    let last = c
+                        .rfind(".workspaces .item.focused { border-color:")
+                        .unwrap();
                     assert!(last > theme_rule, "contour fermé sur 4 côtés");
                 }
             }

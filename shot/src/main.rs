@@ -30,7 +30,9 @@ struct Monitor {
 
 fn hyprctl(args: &[&str]) -> Option<serde_json::Value> {
     let o = Command::new("hyprctl").args(args).arg("-j").output().ok()?;
-    o.status.success().then(|| serde_json::from_slice(&o.stdout).ok())?
+    o.status
+        .success()
+        .then(|| serde_json::from_slice(&o.stdout).ok())?
 }
 
 fn monitors() -> Vec<Monitor> {
@@ -47,7 +49,11 @@ fn parse_monitors(v: &serde_json::Value) -> Vec<Monitor> {
                         name: m.get("name")?.as_str()?.to_string(),
                         x: m.get("x")?.as_f64()?,
                         y: m.get("y")?.as_f64()?,
-                        scale: m.get("scale").and_then(|s| s.as_f64()).unwrap_or(1.0).max(0.1),
+                        scale: m
+                            .get("scale")
+                            .and_then(|s| s.as_f64())
+                            .unwrap_or(1.0)
+                            .max(0.1),
                         focused: m.get("focused").and_then(|f| f.as_bool()).unwrap_or(false),
                     })
                 })
@@ -111,7 +117,10 @@ fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' && i + 2 < b.len() {
-            if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+            if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3])
+                .ok()
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+            {
                 out.push(v);
                 i += 3;
                 continue;
@@ -159,8 +168,17 @@ mod dir_tests {
     #[test]
     fn spectacle_location_forms() {
         let h = Path::new("/home/n");
-        assert_eq!(parse_spectacle_dir("[General]\ndefaultSaveLocation=file:///home/n/Mes%20Images\n", h), Some(PathBuf::from("/home/n/Mes Images")));
-        assert_eq!(parse_spectacle_dir("defaultSaveLocation=~/Images", h), Some(PathBuf::from("/home/n/Images")));
+        assert_eq!(
+            parse_spectacle_dir(
+                "[General]\ndefaultSaveLocation=file:///home/n/Mes%20Images\n",
+                h
+            ),
+            Some(PathBuf::from("/home/n/Mes Images"))
+        );
+        assert_eq!(
+            parse_spectacle_dir("defaultSaveLocation=~/Images", h),
+            Some(PathBuf::from("/home/n/Images"))
+        );
         assert_eq!(parse_spectacle_dir("defaultSaveLocation=relatif", h), None);
         assert_eq!(parse_spectacle_dir("rien=1", h), None);
     }
@@ -168,7 +186,10 @@ mod dir_tests {
     #[test]
     fn xdg_pictures_forms() {
         let h = Path::new("/home/n");
-        assert_eq!(parse_user_pictures("XDG_PICTURES_DIR=\"$HOME/Images\"", h), Some(PathBuf::from("/home/n/Images")));
+        assert_eq!(
+            parse_user_pictures("XDG_PICTURES_DIR=\"$HOME/Images\"", h),
+            Some(PathBuf::from("/home/n/Images"))
+        );
         assert_eq!(parse_user_pictures("XDG_PICTURES_DIR=\"$HOME/\"", h), None);
         assert_eq!(parse_user_pictures("# x", h), None);
     }
@@ -205,7 +226,12 @@ fn run() -> Result<(), String> {
     let (mut delay, mut dir, mut copy) = (0u64, pictures_dir(), true);
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--delay" => delay = args.next().and_then(|v| v.parse().ok()).ok_or("--delay <secondes>")?,
+            "--delay" => {
+                delay = args
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .ok_or("--delay <secondes>")?
+            }
             "--dir" => dir = args.next().map(PathBuf::from).ok_or("--dir <dossier>")?,
             "--no-copy" => copy = false,
             "-h" | "--help" => {
@@ -224,7 +250,14 @@ fn run() -> Result<(), String> {
     let mut mons = monitors();
     if mons.is_empty() {
         // Pas de hyprctl (autre compositeur) : le premier écran, échelle 1.
-        mons.push(Monitor { id: 0, name: String::new(), x: 0.0, y: 0.0, scale: 1.0, focused: true });
+        mons.push(Monitor {
+            id: 0,
+            name: String::new(),
+            x: 0.0,
+            y: 0.0,
+            scale: 1.0,
+            focused: true,
+        });
     }
     let mon = mons
         .iter()
@@ -238,25 +271,54 @@ fn run() -> Result<(), String> {
         "screen" => full,
         "window" => {
             let w = hyprctl(&["activewindow"]).ok_or("aucune fenêtre active")?;
-            let at = w.get("at").and_then(|v| v.as_array()).ok_or("aucune fenêtre active")?;
-            let sz = w.get("size").and_then(|v| v.as_array()).ok_or("aucune fenêtre active")?;
-            let f = |v: &serde_json::Value, i: usize| v.get(i).and_then(|n| n.as_f64()).unwrap_or(0.0);
-            let wm = mons.iter().find(|m| Some(m.id) == w.get("monitor").and_then(|v| v.as_i64())).unwrap_or(mon);
+            let at = w
+                .get("at")
+                .and_then(|v| v.as_array())
+                .ok_or("aucune fenêtre active")?;
+            let sz = w
+                .get("size")
+                .and_then(|v| v.as_array())
+                .ok_or("aucune fenêtre active")?;
+            let f =
+                |v: &serde_json::Value, i: usize| v.get(i).and_then(|n| n.as_f64()).unwrap_or(0.0);
+            let wm = mons
+                .iter()
+                .find(|m| Some(m.id) == w.get("monitor").and_then(|v| v.as_i64()))
+                .unwrap_or(mon);
             if wm.id != mon.id {
                 return Err("la fenêtre active est sur un autre écran que le curseur".into());
             }
-            let (x, y) = (f(&serde_json::Value::Array(at.to_vec()), 0) - mon.x, f(&serde_json::Value::Array(at.to_vec()), 1) - mon.y);
+            let (x, y) = (
+                f(&serde_json::Value::Array(at.to_vec()), 0) - mon.x,
+                f(&serde_json::Value::Array(at.to_vec()), 1) - mon.y,
+            );
             let sz = serde_json::Value::Array(sz.to_vec());
             crop(&full, (x, y, f(&sz, 0), f(&sz, 1)), scale)?
         }
         _ => {
-            let logical = ((f64::from(full.w) / scale).round() as u32, (f64::from(full.h) / scale).round() as u32);
-            let Some((x, y, w, h)) = select::select_region(&mon.name, Image { w: full.w, h: full.h, rgba: full.rgba.clone() }, logical)? else {
+            let logical = (
+                (f64::from(full.w) / scale).round() as u32,
+                (f64::from(full.h) / scale).round() as u32,
+            );
+            let Some((x, y, w, h)) = select::select_region(
+                &mon.name,
+                Image {
+                    w: full.w,
+                    h: full.h,
+                    rgba: full.rgba.clone(),
+                },
+                logical,
+            )?
+            else {
                 return Ok(());
             };
             // Rapport exact entre l'image et la taille logique de la surface.
             let sx = f64::from(full.w) / f64::from(logical.0);
-            crop(&full, (f64::from(x), f64::from(y), f64::from(w), f64::from(h)), sx)?
+            crop(
+                &full,
+                (f64::from(x), f64::from(y), f64::from(w), f64::from(h)),
+                sx,
+            )?
         }
     };
 
@@ -291,7 +353,11 @@ fn run() -> Result<(), String> {
     notify(&format!(
         "{}{}",
         path.display(),
-        if copied { " (copiée dans le presse-papiers)" } else { "" }
+        if copied {
+            " (copiée dans le presse-papiers)"
+        } else {
+            ""
+        }
     ));
     Ok(())
 }
@@ -315,7 +381,11 @@ mod tests {
 
     #[test]
     fn crop_scales_and_clamps() {
-        let img = Image { w: 4, h: 2, rgba: (0..8u8).flat_map(|i| [i, 0, 0, 255]).collect() };
+        let img = Image {
+            w: 4,
+            h: 2,
+            rgba: (0..8u8).flat_map(|i| [i, 0, 0, 255]).collect(),
+        };
         // Échelle 2 : zone logique (1,0)-(2,1) = pixels 2..4 × 0..2.
         let c = crop(&img, (1.0, 0.0, 1.0, 1.0), 2.0).unwrap();
         assert_eq!((c.w, c.h), (2, 2));
@@ -327,7 +397,8 @@ mod tests {
     fn monitors_are_parsed() {
         let v: serde_json::Value = serde_json::from_str(
             r#"[{"id":0,"name":"DP-1","x":0,"y":0,"scale":1.5,"focused":true}]"#,
-        ).unwrap();
+        )
+        .unwrap();
         let m = parse_monitors(&v);
         assert_eq!(m.len(), 1);
         assert!(m[0].focused && (m[0].scale - 1.5).abs() < 1e-9);

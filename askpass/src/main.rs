@@ -21,7 +21,8 @@ fn color(s: &str) -> slint::Color {
 
 /// Applique le thème Hyprsimple actif (couleurs, police, arrondi, style des contours).
 fn apply_theme(win: &AskpassWindow) {
-    let t = <protocols::config::ThemeCfg as protocols::config::Component>::load().unwrap_or_default();
+    let t =
+        <protocols::config::ThemeCfg as protocols::config::Component>::load().unwrap_or_default();
     let g = win.global::<Theme>();
     g.set_bg(color(&t.background));
     g.set_surface(color(&t.surface));
@@ -30,7 +31,10 @@ fn apply_theme(win: &AskpassWindow) {
     g.set_on_accent(color(&t.background));
     g.set_radius(t.rounding.min(16) as f32);
     g.set_font(t.font.as_str().into());
-    g.set_outline(matches!(t.widget_style, protocols::config::WidgetStyle::Outline));
+    g.set_outline(matches!(
+        t.widget_style,
+        protocols::config::WidgetStyle::Outline
+    ));
 }
 
 /// Texte affiché venant d'un autre programme : une seule ligne, sans caractère de contrôle,
@@ -48,11 +52,16 @@ fn main() -> Result<(), slint::PlatformError> {
     // sudo passe son message (« [sudo] password for nix: ») en premier argument.
     let prompt = clean(&std::env::args().nth(1).unwrap_or_default(), 120);
     // Le programme appelant dit POURQUOI il demande (affichage seulement : rien ne s'y fie).
-    let reason = clean(&std::env::var("HYPRSIMPLE_ASKPASS_REASON").unwrap_or_default(), 160);
+    let reason = clean(
+        &std::env::var("HYPRSIMPLE_ASKPASS_REASON").unwrap_or_default(),
+        160,
+    );
 
     // La plateforme doit exister avant de définir l'identifiant : sans lui, la règle Hyprland
     // « popup flottant » ne reconnaît pas la fenêtre.
-    slint::BackendSelector::new().backend_name("winit".into()).select()?;
+    slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .select()?;
     if let Err(e) = slint::set_xdg_app_id("hyprsimple-askpass") {
         eprintln!("hyprsimple-askpass : identifiant d'application non défini : {e}");
     }
@@ -62,7 +71,10 @@ fn main() -> Result<(), slint::PlatformError> {
     win.set_prompt(prompt.into());
     win.on_accepted(|pw| {
         let mut out = std::io::stdout().lock();
-        let ok = out.write_all(pw.as_bytes()).and_then(|()| out.write_all(b"\n")).and_then(|()| out.flush());
+        let ok = out
+            .write_all(pw.as_bytes())
+            .and_then(|()| out.write_all(b"\n"))
+            .and_then(|()| out.flush());
         // On sort tout de suite : le mot de passe ne reste pas en mémoire plus que nécessaire.
         std::process::exit(if ok.is_ok() { 0 } else { 1 });
     });

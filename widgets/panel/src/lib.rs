@@ -396,7 +396,9 @@ mod tests {
     fn commands_speak_english() {
         let c = command("nmcli");
         let envs: Vec<_> = c.get_envs().collect();
-        assert!(envs.iter().any(|(k, v)| *k == "LC_MESSAGES" && *v == Some("C".as_ref())));
+        assert!(envs
+            .iter()
+            .any(|(k, v)| *k == "LC_MESSAGES" && *v == Some("C".as_ref())));
         assert!(envs.iter().any(|(k, _)| *k == "LANGUAGE"));
     }
 

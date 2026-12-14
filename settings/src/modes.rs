@@ -98,7 +98,12 @@ mod tests {
     #[test]
     fn best_is_highest_resolution_then_highest_rate() {
         // Un 1080p à 240 Hz ne doit pas battre le 1440p natif.
-        let m = v(&["2560x1440@59.95Hz", "2560x1440@164.96Hz", "1920x1080@239.76Hz", "1920x1080@60.00Hz"]);
+        let m = v(&[
+            "2560x1440@59.95Hz",
+            "2560x1440@164.96Hz",
+            "1920x1080@239.76Hz",
+            "1920x1080@60.00Hz",
+        ]);
         assert_eq!(best_mode(&m).as_deref(), Some("2560x1440@165"));
         assert_eq!(best_mode(&[]), None);
         assert_eq!(best_mode(&v(&["n'importe quoi"])), None);
@@ -111,7 +116,14 @@ mod tests {
             {"name":"bad"}]"#;
         let r = parse_monitors(j);
         assert_eq!(r.len(), 1);
-        assert_eq!((r[0].name.as_str(), r[0].current.as_str(), r[0].best.as_str()), ("DP-2", "2560x1440@60", "2560x1440@165"));
+        assert_eq!(
+            (
+                r[0].name.as_str(),
+                r[0].current.as_str(),
+                r[0].best.as_str()
+            ),
+            ("DP-2", "2560x1440@60", "2560x1440@165")
+        );
         assert!(parse_monitors("pas du json").is_empty());
     }
 }

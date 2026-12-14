@@ -33,7 +33,13 @@ fn copy_name(src: &Path, meta: &std::fs::Metadata) -> String {
     }
     let clean = |s: &str| -> String {
         s.chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .take(40)
             .collect()
     };
@@ -100,7 +106,9 @@ pub fn paths_of(cfg: &WallpaperCfg) -> Vec<PathBuf> {
 /// Supprime les copies que ni la configuration courante ni la précédente (retour en arrière)
 /// n'utilisent : sinon les vidéos s'accumuleraient.
 pub fn prune(dir: &Path, keep: &[PathBuf]) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in rd.flatten() {
         let p = e.path();
         if p.is_file() && !keep.contains(&p) {
@@ -172,7 +180,10 @@ mod tests {
         let mut cfg = WallpaperCfg::default();
         cfg.default.path = Some(dir.join("x.png").display().to_string());
         import_all(&mut cfg, &dir, &root).unwrap();
-        assert_eq!(cfg.default.path, Some(dir.join("x.png").display().to_string()));
+        assert_eq!(
+            cfg.default.path,
+            Some(dir.join("x.png").display().to_string())
+        );
         cfg.default.path = Some(t.join("absent.png").display().to_string());
         assert!(import_all(&mut cfg, &dir, &root).is_err());
         let _ = std::fs::remove_dir_all(&t);

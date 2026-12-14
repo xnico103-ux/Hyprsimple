@@ -17,7 +17,6 @@ pub struct PlymouthTheme {
     pub preview: Option<PathBuf>,
 }
 
-
 /// `.plymouth` + script optionnel du thème.
 pub fn parse_theme(id: &str, plymouth: &str, script: &str) -> PlymouthTheme {
     let get = |k| ini(plymouth, "Plymouth Theme", k);
@@ -171,7 +170,8 @@ pub fn set_secrets_enabled_at(path: &Path, enabled: bool) -> Result<(), String> 
         ));
     }
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("création du dossier impossible : {e}"))?;
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("création du dossier impossible : {e}"))?;
     }
     std::fs::write(path, override_content()).map_err(|e| format!("écriture impossible : {e}"))
 }
@@ -192,35 +192,51 @@ fn askpass_path() -> Option<PathBuf> {
     beside.or_else(|| find_in_path("hyprsimple-askpass"))
 }
 
-
 /// Lance `sh -c <script> sh <args…>` en administrateur. La fenêtre de mot de passe de Hyprsimple
 /// (`sudo -A` + `hyprsimple-askpass`) s'ouvre si un mot de passe est nécessaire ; à défaut de sudo
 /// ou du popup, repli sur `pkexec` (qui exige un agent d'authentification dans la session).
 /// `script` est un texte FIXE écrit dans ce fichier : jamais de valeur extérieure dedans, elles
 /// passent en arguments (`$1`, `$2`…). `stdin` est transmis au script tel quel.
-pub fn run_admin(reason: &str, script: &str, args: &[&str], stdin: Option<&str>) -> Result<(), String> {
+pub fn run_admin(
+    reason: &str,
+    script: &str,
+    args: &[&str],
+    stdin: Option<&str>,
+) -> Result<(), String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
     let mut cmd;
     if let (Some(ap), Some(_)) = (askpass_path(), find_in_path("sudo")) {
         cmd = Command::new("sudo");
         cmd.args(["-A", "--", "sh", "-c", script, "sh"]);
-        cmd.env("SUDO_ASKPASS", ap).env("HYPRSIMPLE_ASKPASS_REASON", reason);
+        cmd.env("SUDO_ASKPASS", ap)
+            .env("HYPRSIMPLE_ASKPASS_REASON", reason);
     } else if find_in_path("pkexec").is_some() {
         cmd = Command::new("pkexec");
         cmd.args(["sh", "-c", script, "sh"]);
     } else {
-        return Err("ni sudo (avec hyprsimple-askpass) ni pkexec : impossible de demander les droits".into());
+        return Err(
+            "ni sudo (avec hyprsimple-askpass) ni pkexec : impossible de demander les droits"
+                .into(),
+        );
     }
     cmd.args(args)
-        .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| format!("lancement impossible : {e}"))?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("lancement impossible : {e}"))?;
     if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
         let _ = pipe.write_all(text.as_bytes()); // fermé en quittant la portée : le script voit la fin
     }
-    let out = child.wait_with_output().map_err(|e| format!("attente impossible : {e}"))?;
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("attente impossible : {e}"))?;
     if out.status.success() {
         return Ok(());
     }
@@ -236,7 +252,11 @@ pub fn run_admin(reason: &str, script: &str, args: &[&str], stdin: Option<&str>)
 /// dernière ligne. La dernière seule masque souvent la cause (un « WARNING » final qui vient
 /// après le vrai « ERROR »).
 fn failure_summary(stderr: &str) -> String {
-    let lines: Vec<&str> = stderr.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let lines: Vec<&str> = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
     let is_err = |l: &str| {
         let u = l.to_uppercase();
         u.contains("ERROR") || u.contains("ERREUR")
@@ -295,11 +315,18 @@ pub fn bootloader_hint(exists: impl Fn(&str) -> bool) -> &'static str {
     } else if exists("/etc/default/limine") || exists("/usr/bin/limine-mkinitcpio") {
         // limine.conf est généré (et /boot n'est lisible que par root : je ne peux pas l'ouvrir ici).
         "Limine (CachyOS) : dans /etc/default/limine, ajoute « quiet splash » à KERNEL_CMDLINE[default] (par exemple KERNEL_CMDLINE[default]+=\" quiet splash\"), puis lance sudo limine-mkinitcpio (limine.conf est généré : une modification directe serait écrasée)."
-    } else if exists("/boot/limine.conf") || exists("/boot/limine/limine.conf") || exists("/efi/limine.conf") || exists("/boot/EFI/limine/limine.conf") {
+    } else if exists("/boot/limine.conf")
+        || exists("/boot/limine/limine.conf")
+        || exists("/efi/limine.conf")
+        || exists("/boot/EFI/limine/limine.conf")
+    {
         "Limine : ajoute « quiet splash » à la ligne « cmdline » de ton entrée dans limine.conf (si un outil génère ce fichier, par exemple avec /etc/default/limine, modifie sa source, sinon elle sera réécrite)."
     } else if exists("/etc/kernel/cmdline") {
         "Image unifiée (UKI) : ajoute « quiet splash » à /etc/kernel/cmdline, puis régénère l'image (reconstruction de l'initramfs)."
-    } else if exists("/boot/loader/entries") || exists("/efi/loader/entries") || exists("/boot/efi/loader/entries") {
+    } else if exists("/boot/loader/entries")
+        || exists("/efi/loader/entries")
+        || exists("/boot/efi/loader/entries")
+    {
         "systemd-boot : ajoute « quiet splash » à la ligne « options » de ton entrée (dossier loader/entries de la partition de démarrage)."
     } else {
         "Ajoute « quiet splash » aux paramètres du noyau dans la configuration de ton chargeur de démarrage."
@@ -312,13 +339,20 @@ pub fn plymouth_state() -> PlymouthState {
     let conf = std::fs::read_to_string(PLYMOUTH_CONF).unwrap_or_default();
     let theme = current_theme(&conf);
     let mkinitcpio = std::fs::read_to_string(MKINITCPIO_CONF).ok();
-    let generator = initramfs::detect_generator(mkinitcpio.is_some(), find_in_path("dracut").is_some());
+    let generator =
+        initramfs::detect_generator(mkinitcpio.is_some(), find_in_path("dracut").is_some());
     let (hook, kms_missing) = match &mkinitcpio {
         Some(main) => {
             let dropins = read_conf_dir(Path::new(MKINITCPIO_DROPINS));
             // Fichier principal puis annexes bout à bout : la dernière ligne l'emporte, comme pour mkinitcpio.
-            let all = std::iter::once(main.as_str()).chain(dropins.iter().map(|(_, t)| t.as_str())).collect::<Vec<_>>().join("\n");
-            (initramfs::hooks_state(main, &dropins, &initramfs::hook_installed), initramfs::missing_kms_modules(&all, &initramfs::gpu_drivers()))
+            let all = std::iter::once(main.as_str())
+                .chain(dropins.iter().map(|(_, t)| t.as_str()))
+                .collect::<Vec<_>>()
+                .join("\n");
+            (
+                initramfs::hooks_state(main, &dropins, &initramfs::hook_installed),
+                initramfs::missing_kms_modules(&all, &initramfs::gpu_drivers()),
+            )
         }
         None => (HookState::NotApplicable, Vec::new()),
     };
@@ -341,7 +375,9 @@ pub fn plymouth_text(s: &PlymouthState) -> String {
     t += &format!(
         "{} Thème par défaut : {}\n",
         mark(s.theme.is_some()),
-        s.theme.as_deref().unwrap_or("aucun choisi, Plymouth prendra son thème par défaut")
+        s.theme
+            .as_deref()
+            .unwrap_or("aucun choisi, Plymouth prendra son thème par défaut")
     );
     match &s.hook {
         HookState::Present => t += "✓ Hook plymouth dans l'initramfs (mkinitcpio)\n",
@@ -370,7 +406,10 @@ pub fn plymouth_text(s: &PlymouthState) -> String {
         mark(s.splash)
     );
     if !s.splash {
-        t += &format!("\n   À faire à la main (chaque chargeur est différent ; redémarre ensuite) : {}", s.hint);
+        t += &format!(
+            "\n   À faire à la main (chaque chargeur est différent ; redémarre ensuite) : {}",
+            s.hint
+        );
     }
     t
 }
@@ -434,7 +473,10 @@ pub fn choose_plymouth(theme: &str) -> Result<bool, String> {
         return Err("nom de thème invalide".into());
     }
     let st = plymouth_state();
-    if st.installed && matches!(st.hook, HookState::Present | HookState::NotApplicable) && st.generator.is_unambiguous() {
+    if st.installed
+        && matches!(st.hook, HookState::Present | HookState::NotApplicable)
+        && st.generator.is_unambiguous()
+    {
         run_admin(
             "Choisir le thème de l'écran de démarrage (Plymouth) et reconstruire l'initramfs, une minute environ.",
             &rebuild_script(uses_limine()),
@@ -457,15 +499,25 @@ pub fn enable_plymouth(theme: &str) -> Result<(), String> {
     if !st.installed {
         return Err("Plymouth n'est pas installé : lance ./install-all.sh --plymouth".into());
     }
-    let reason = "Activer l'écran de démarrage (Plymouth) : reconstruire l'initramfs, une minute environ.";
+    let reason =
+        "Activer l'écran de démarrage (Plymouth) : reconstruire l'initramfs, une minute environ.";
     match st.hook {
         HookState::Manual(why) => Err(why),
         HookState::Missing | HookState::Wrong(_) => {
-            let conf = std::fs::read_to_string("/etc/mkinitcpio.conf").map_err(|e| format!("lecture de mkinitcpio.conf : {e}"))?;
-            let new = initramfs::hooks_edit(&conf, &initramfs::hook_installed)?.ok_or("hook déjà présent")?;
-            run_admin(reason, &write_conf_script(uses_limine()), &[theme, "/etc/mkinitcpio.conf"], Some(&new))
+            let conf = std::fs::read_to_string("/etc/mkinitcpio.conf")
+                .map_err(|e| format!("lecture de mkinitcpio.conf : {e}"))?;
+            let new = initramfs::hooks_edit(&conf, &initramfs::hook_installed)?
+                .ok_or("hook déjà présent")?;
+            run_admin(
+                reason,
+                &write_conf_script(uses_limine()),
+                &[theme, "/etc/mkinitcpio.conf"],
+                Some(&new),
+            )
         }
-        HookState::Present | HookState::NotApplicable => run_admin(reason, &rebuild_script(uses_limine()), &[theme], None),
+        HookState::Present | HookState::NotApplicable => {
+            run_admin(reason, &rebuild_script(uses_limine()), &[theme], None)
+        }
     }
 }
 
@@ -493,7 +545,8 @@ mod tests {
     #[test]
     fn secrets_service_states() {
         let head = "NAME PID PROCESS USER CONNECTION UNIT SESSION DESCRIPTION\n";
-        let off = format!("{head}org.freedesktop.portal.Desktop 812 xdg-desktop-por nix :1.5 - - -\n");
+        let off =
+            format!("{head}org.freedesktop.portal.Desktop 812 xdg-desktop-por nix :1.5 - - -\n");
         assert_eq!(parse_secrets(&off), Secrets::Absent);
         let lazy = format!("{head}org.freedesktop.secrets - - - (activatable) - - -\n");
         assert_eq!(parse_secrets(&lazy), Secrets::Activatable);
@@ -521,7 +574,7 @@ mod tests {
         set_secrets_enabled_at(&f, true).unwrap();
         assert!(!f.exists());
         set_secrets_enabled_at(&f, true).unwrap(); // rien à faire
-        // Un fichier étranger n'est ni écrasé ni supprimé.
+                                                   // Un fichier étranger n'est ni écrasé ni supprimé.
         std::fs::write(&f, "[D-BUS Service]\nName=x\n").unwrap();
         assert!(set_secrets_enabled_at(&f, false).is_err());
         set_secrets_enabled_at(&f, true).unwrap();
@@ -537,7 +590,9 @@ mod tests {
         assert!(bootloader_hint(|p| p == "/boot/loader/entries").starts_with("systemd-boot"));
         assert!(bootloader_hint(|p| p == "/boot/limine.conf").starts_with("Limine"));
         // CachyOS : /boot est illisible pour l'utilisateur, on reconnaît Limine par ses outils.
-        assert!(bootloader_hint(|p| p == "/usr/bin/limine-mkinitcpio").contains("/etc/default/limine"));
+        assert!(
+            bootloader_hint(|p| p == "/usr/bin/limine-mkinitcpio").contains("/etc/default/limine")
+        );
         assert!(bootloader_hint(|p| p == "/etc/kernel/cmdline").starts_with("Image unifiée"));
         assert!(bootloader_hint(|_| false).starts_with("Ajoute"));
     }
@@ -555,11 +610,21 @@ mod tests {
         };
         let t = plymouth_text(&st);
         assert!(t.contains("✓ Plymouth installé") && t.contains("✓ Thème par défaut : hyprsimple"));
-        assert!(t.contains("✗ Hook plymouth absent") && t.contains("✗ « splash »") && t.contains("ICI"));
-        let ok = PlymouthState { hook: HookState::Present, splash: true, ..st.clone() };
+        assert!(
+            t.contains("✗ Hook plymouth absent") && t.contains("✗ « splash »") && t.contains("ICI")
+        );
+        let ok = PlymouthState {
+            hook: HookState::Present,
+            splash: true,
+            ..st.clone()
+        };
         assert!(!plymouth_text(&ok).contains('✗'));
         // Deux générateurs, pilote graphique à charger tôt : dit sans bloquer (pas de ✗).
-        let both = PlymouthState { generator: Generator::Both, kms_missing: vec!["amdgpu".into()], ..ok };
+        let both = PlymouthState {
+            generator: Generator::Both,
+            kms_missing: vec!["amdgpu".into()],
+            ..ok
+        };
         let t = plymouth_text(&both);
         assert!(t.contains("mkinitcpio ET dracut") && t.contains("amdgpu") && !t.contains('✗'));
     }
@@ -569,15 +634,27 @@ mod tests {
         // Aucune valeur extérieure n'est collée dans un script : seulement $1, $2.
         for limine in [false, true] {
             for s in [rebuild_script(limine), write_conf_script(limine)] {
-                assert!(!s.contains('{') && !s.contains("format") && !s.contains("REBUILD"), "{s}");
+                assert!(
+                    !s.contains('{') && !s.contains("format") && !s.contains("REBUILD"),
+                    "{s}"
+                );
             }
         }
         // Limine : la commande documentée par CachyOS ; sinon celle de Plymouth. Dans les deux cas
         // une seule expression (elle sert de condition : un échec remet l'ancien fichier).
-        assert!(rebuild_script(true).contains("&& limine-mkinitcpio") && !rebuild_script(true).contains(" -R "));
-        assert!(rebuild_script(false).contains("plymouth-set-default-theme -R") && !rebuild_script(false).contains("limine"));
+        assert!(
+            rebuild_script(true).contains("&& limine-mkinitcpio")
+                && !rebuild_script(true).contains(" -R ")
+        );
+        assert!(
+            rebuild_script(false).contains("plymouth-set-default-theme -R")
+                && !rebuild_script(false).contains("limine")
+        );
         let w = write_conf_script(true);
-        assert!(w.contains("if plymouth-set-default-theme \"$1\" && limine-mkinitcpio; then") && w.contains("mv \"$prev\" \"$f\""));
+        assert!(
+            w.contains("if plymouth-set-default-theme \"$1\" && limine-mkinitcpio; then")
+                && w.contains("mv \"$prev\" \"$f\"")
+        );
     }
 
     /// Lance le vrai script (sh) avec de faux `plymouth-set-default-theme` / `limine-mkinitcpio`.
@@ -594,18 +671,35 @@ mod tests {
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         };
         fake("plymouth-set-default-theme", "exit 0");
-        fake("limine-mkinitcpio", if limine_ok { "exit 0" } else { "echo 'ERROR: Hook sd-plymouth cannot be found' >&2; exit 1" });
+        fake(
+            "limine-mkinitcpio",
+            if limine_ok {
+                "exit 0"
+            } else {
+                "echo 'ERROR: Hook sd-plymouth cannot be found' >&2; exit 1"
+            },
+        );
         let conf = d.join("mkinitcpio.conf");
         std::fs::write(&conf, "HOOKS=(base udev)\n").unwrap();
         let mut c = Command::new("sh")
-            .args(["-c", &write_conf_script(true), "sh", "theme", conf.to_str().unwrap()])
+            .args([
+                "-c",
+                &write_conf_script(true),
+                "sh",
+                "theme",
+                conf.to_str().unwrap(),
+            ])
             .env("PATH", format!("{}:/usr/bin:/bin", d.display()))
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        c.stdin.take().unwrap().write_all(b"HOOKS=(base udev plymouth)\n").unwrap();
+        c.stdin
+            .take()
+            .unwrap()
+            .write_all(b"HOOKS=(base udev plymouth)\n")
+            .unwrap();
         let out = c.wait_with_output().unwrap();
         let after = std::fs::read_to_string(&conf).unwrap();
         let bak = d.join("mkinitcpio.conf.hyprsimple.bak").exists();
@@ -619,7 +713,10 @@ mod tests {
         assert!(ok && after == "HOOKS=(base udev plymouth)\n" && bak);
         let (ok, after, bak) = run_write_conf("ko", false);
         assert!(!ok, "la reconstruction a échoué : le script doit échouer");
-        assert_eq!(after, "HOOKS=(base udev)\n", "l'ancien fichier doit revenir");
+        assert_eq!(
+            after, "HOOKS=(base udev)\n",
+            "l'ancien fichier doit revenir"
+        );
         assert!(bak);
     }
 
@@ -628,7 +725,10 @@ mod tests {
         // Le cas réel : le « ERROR » est suivi d'un « WARNING » final qui le masquait.
         let err = "  -> Running build hook: [sd-vconsole]\n==> ERROR: Hook 'sd-plymouth' cannot be found\n  -> Running build hook: [filesystems]\n==> WARNING: errors were encountered during the build.\n";
         let t = failure_summary(err);
-        assert!(t.contains("Hook 'sd-plymouth' cannot be found") && t.contains("WARNING"), "{t}");
+        assert!(
+            t.contains("Hook 'sd-plymouth' cannot be found") && t.contains("WARNING"),
+            "{t}"
+        );
         // Sans erreur nommée : la dernière ligne ; sans sortie : vide.
         assert_eq!(failure_summary("a\nb\n"), "b");
         assert_eq!(failure_summary(""), "");

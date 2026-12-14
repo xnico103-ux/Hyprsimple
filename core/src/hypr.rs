@@ -250,7 +250,11 @@ pub fn kill_active(dir: &Path) -> Result<String, String> {
     if unsafe { libc::kill(pid, libc::SIGKILL) } != 0 {
         return Err(format!("kill {pid} : {}", std::io::Error::last_os_error()));
     }
-    Ok(if comm.is_empty() { pid.to_string() } else { comm })
+    Ok(if comm.is_empty() {
+        pid.to_string()
+    } else {
+        comm
+    })
 }
 
 fn valid_address(a: &str) -> bool {
@@ -548,7 +552,10 @@ mod tests {
 mod kill_tests {
     #[test]
     fn active_pid_parses_and_rejects_bad_values() {
-        assert_eq!(super::active_pid(r#"{"pid": 4242, "class":"x"}"#), Some(4242));
+        assert_eq!(
+            super::active_pid(r#"{"pid": 4242, "class":"x"}"#),
+            Some(4242)
+        );
         assert_eq!(super::active_pid(r#"{"pid": 1}"#), None);
         assert_eq!(super::active_pid("{}"), None);
         assert_eq!(super::active_pid("pas du json"), None);

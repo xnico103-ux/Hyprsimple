@@ -1,8 +1,8 @@
 //! Capture d'un écran par `wlr-screencopy` (Hyprland, Sway…) : une image RGBA en mémoire.
 //! Une connexion Wayland courte, fermée dès que l'image est copiée : aucun service en arrière-plan.
-use wayland_client::Proxy as _;
 use memmap2::MmapMut;
 use std::os::fd::{AsFd, FromRawFd, OwnedFd};
+use wayland_client::Proxy as _;
 use wayland_client::{
     globals::{registry_queue_init, GlobalListContents},
     protocol::{wl_buffer, wl_output, wl_registry, wl_shm, wl_shm_pool},
@@ -130,7 +130,9 @@ pub fn convert(
     y_invert: bool,
 ) -> Result<Image, String> {
     if w == 0 || h == 0 || u64::from(stride) < u64::from(w) * 4 {
-        return Err(format!("tampon de capture invalide ({w}×{h}, pas {stride})"));
+        return Err(format!(
+            "tampon de capture invalide ({w}×{h}, pas {stride})"
+        ));
     }
     if (src.len() as u64) < u64::from(stride) * u64::from(h) {
         return Err("tampon de capture trop court".into());

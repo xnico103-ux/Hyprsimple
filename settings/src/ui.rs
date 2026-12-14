@@ -1,9 +1,9 @@
 //! Colle entre l'interface Slint et le modèle. Aucune logique métier ici.
+use crate::login;
 use crate::model::{
     Comp, Draft, Session, ACTIONS, FITS, KINDS, LAYOUTS, LID_ACTIONS, LOCK_LAYOUTS, POSITIONS,
     WIDGET_LABELS, WIDGET_STYLES,
 };
-use crate::login;
 use crate::service::Env;
 use crate::store;
 use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
@@ -197,7 +197,10 @@ fn css_decl(css: &str, selector: &str, prop: &str) -> Option<String> {
     let mut rest = css;
     while let Some(i) = rest.find(selector) {
         let after = &rest[i + selector.len()..];
-        let before_ok = rest[..i].chars().next_back().is_none_or(|c| !c.is_alphanumeric() && c != '-');
+        let before_ok = rest[..i]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric() && c != '-');
         let tail = after.trim_start();
         if before_ok && tail.starts_with('{') {
             let body = &tail[1..tail.find('}')?];
@@ -811,7 +814,9 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
     let (w, s) = (ui.as_weak(), state.clone());
     b.on_ws_name(move |n, name| {
         let Some(ui) = w.upgrade() else { return };
-        let Ok(mut st) = s.try_borrow_mut() else { return };
+        let Ok(mut st) = s.try_borrow_mut() else {
+            return;
+        };
         st.session.draft.set_ws_name(n as u32, &name);
         push_flags(&ui.global::<Backend>(), &st);
     });
@@ -889,7 +894,11 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
         let b = ui.global::<Backend>();
         let found = crate::modes::detect();
         if found.is_empty() {
-            toast(&b, false, "Aucun écran lu : Hyprland ne répond pas à hyprctl.");
+            toast(
+                &b,
+                false,
+                "Aucun écran lu : Hyprland ne répond pas à hyprctl.",
+            );
             return;
         }
         let mut st = s.borrow_mut();
@@ -901,13 +910,23 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
                 r[1] = m.best.clone();
             } else {
                 // Nouvelle ligne : échelle et position actuelles pour ne rien bouger d'autre.
-                d.monitors.push([m.name.clone(), m.best.clone(), "auto".into(), format!("{}", m.scale), "false".into()]);
+                d.monitors.push([
+                    m.name.clone(),
+                    m.best.clone(),
+                    "auto".into(),
+                    format!("{}", m.scale),
+                    "false".into(),
+                ]);
             }
             changed.push(format!("{} : {} → {}", m.name, m.current, m.best));
         }
         push_rows(&b, &st.session.draft);
         push_flags(&b, &st);
-        toast(&b, true, &format!("{} — clique sur « Appliquer ».", changed.join(" ; ")));
+        toast(
+            &b,
+            true,
+            &format!("{} — clique sur « Appliquer ».", changed.join(" ; ")),
+        );
     });
 
     let (w, s) = (ui.as_weak(), state.clone());

@@ -314,7 +314,10 @@ pub fn run(terminal: &str, fuzzel_ini: &str, icons: bool, descriptions: bool) ->
     let mut apps = load_apps(&dirs, &locale_keys(&lang), &desktop);
     apps.sort_by_key(|a| a.name.to_lowercase());
     // Les lignes sont des noms d'une seule ligne ; l'index renvoyé par fuzzel retrouve l'entrée.
-    let lines: Vec<String> = apps.iter().map(|a| line_for(a, icons, descriptions)).collect();
+    let lines: Vec<String> = apps
+        .iter()
+        .map(|a| line_for(a, icons, descriptions))
+        .collect();
 
     let Ok(mut child) = Command::new("fuzzel")
         .args(["--config", fuzzel_ini, "--dmenu", "--index"])
@@ -400,7 +403,10 @@ mod tests {
         };
         let line = line_for(&c, false, true);
         assert!(!line.contains(['\0', '\x1f', '\n']), "{line:?}");
-        let long = App { comment: "é".repeat(200), ..b };
+        let long = App {
+            comment: "é".repeat(200),
+            ..b
+        };
         assert!(line_for(&long, false, true).chars().count() < 90);
     }
 

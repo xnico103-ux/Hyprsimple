@@ -652,7 +652,9 @@ fn main() -> ExitCode {
         }
         // Lanceur d'applications (appelé par le raccourci) : .desktop de tous les dossiers, sans doublon.
         ["launcher", terminal, ini, flags @ ..]
-            if flags.iter().all(|f| matches!(*f, "--icons" | "--descriptions")) =>
+            if flags
+                .iter()
+                .all(|f| matches!(*f, "--icons" | "--descriptions")) =>
         {
             apps::run(
                 terminal,

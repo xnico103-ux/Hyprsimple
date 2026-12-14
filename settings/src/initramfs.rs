@@ -58,15 +58,25 @@ struct Assign {
 
 fn find_assign(lines: &[&str], name: &str) -> Option<usize> {
     let prefix = format!("{name}=");
-    lines.iter().rposition(|l| l.trim_start().starts_with(&prefix))
+    lines
+        .iter()
+        .rposition(|l| l.trim_start().starts_with(&prefix))
 }
 
 /// Les mots d'une ligne `NOM=(…)` ; `None` si la forme n'est pas celle d'une ligne unique.
-fn parse_assign<'a>(lines: &[&'a str], name: &str) -> Result<Option<(Assign, Vec<&'a str>)>, String> {
+fn parse_assign<'a>(
+    lines: &[&'a str],
+    name: &str,
+) -> Result<Option<(Assign, Vec<&'a str>)>, String> {
     let Some(idx) = find_assign(lines, name) else {
         return Ok(None);
     };
-    let body = lines[idx].trim_start().strip_prefix(name).and_then(|b| b.strip_prefix('=')).unwrap_or("").trim();
+    let body = lines[idx]
+        .trim_start()
+        .strip_prefix(name)
+        .and_then(|b| b.strip_prefix('='))
+        .unwrap_or("")
+        .trim();
     let (open, close) = match body.chars().next() {
         Some('(') => ('(', ')'),
         Some('"') => ('"', '"'),
@@ -78,7 +88,14 @@ fn parse_assign<'a>(lines: &[&'a str], name: &str) -> Result<Option<(Assign, Vec
         .or_else(|| body[1..].split(close).next())
         .filter(|_| body[1..].contains(close))
         .ok_or_else(|| format!("{name}= sur plusieurs lignes ou de forme inhabituelle"))?;
-    Ok(Some((Assign { line: idx, open, close }, inner.split_whitespace().collect())))
+    Ok(Some((
+        Assign {
+            line: idx,
+            open,
+            close,
+        },
+        inner.split_whitespace().collect(),
+    )))
 }
 
 /// Un ordre que la doc Arch déconseille : `plymouth` doit venir après `udev`.
@@ -100,12 +117,18 @@ const FAMILY: [&str; 3] = ["plymouth", "sd-plymouth", "plymouth-encrypt"];
 /// Le hook à utiliser d'après ce que le système fournit : `plymouth` s'il existe (c'est le hook
 /// actuel, qui sert aussi avec systemd), sinon `sd-plymouth` (anciens systèmes). `None` : aucun.
 fn pick_hook(installed: &dyn Fn(&str) -> bool) -> Option<&'static str> {
-    ["plymouth", "sd-plymouth"].into_iter().find(|h| installed(h))
+    ["plymouth", "sd-plymouth"]
+        .into_iter()
+        .find(|h| installed(h))
 }
 
 /// Hooks de la famille Plymouth nommés dans HOOKS mais que le système ne fournit pas.
 fn missing_hooks<'a>(tokens: &[&'a str], installed: &dyn Fn(&str) -> bool) -> Vec<&'a str> {
-    tokens.iter().copied().filter(|t| FAMILY.contains(t) && !installed(t)).collect()
+    tokens
+        .iter()
+        .copied()
+        .filter(|t| FAMILY.contains(t) && !installed(t))
+        .collect()
 }
 
 /// Un hook de `/usr/lib/initcpio/install` (ou `/etc/initcpio/install`) existe-t-il ?
@@ -148,15 +171,24 @@ pub fn hooks_edit(conf: &str, installed: &dyn Fn(&str) -> bool) -> Result<Option
     if tokens.iter().any(|t| FAMILY.contains(t)) {
         return hooks_problem(&tokens).map_or(Ok(None), Err);
     }
-    if tokens.iter().any(|t| matches!(*t, "encrypt" | "sd-encrypt" | "zfs")) {
+    if tokens
+        .iter()
+        .any(|t| matches!(*t, "encrypt" | "sd-encrypt" | "zfs"))
+    {
         return Err("disque chiffré ou ZFS : l'ordre des hooks est délicat, je ne le modifie pas (voir le wiki Arch « Plymouth »)".into());
     }
     let Some(good) = pick_hook(installed) else {
         return Err("aucun hook Plymouth dans /usr/lib/initcpio/install : le paquet plymouth est-il complet ?".into());
     };
-    let after = if tokens.contains(&"systemd") { "systemd" } else { "udev" };
+    let after = if tokens.contains(&"systemd") {
+        "systemd"
+    } else {
+        "udev"
+    };
     let Some(pos) = tokens.iter().position(|t| *t == after) else {
-        return Err(format!("pas de hook « {after} » dans HOOKS : je ne devine pas où placer Plymouth"));
+        return Err(format!(
+            "pas de hook « {after} » dans HOOKS : je ne devine pas où placer Plymouth"
+        ));
     };
     tokens.insert(pos + 1, good);
     Ok(Some(render_hooks(conf, &lines, &a, &tokens)))
@@ -188,7 +220,11 @@ fn has_plymouth_hook(conf: &str) -> bool {
 /// principal puis ces fichiers par ordre alphabétique, et la dernière ligne `HOOKS=` l'emporte.
 /// `dropins` : (nom, contenu), déjà triés. Un `HOOKS=` dans un fichier annexe n'est jamais modifié
 /// automatiquement (le fichier principal ne servirait à rien).
-pub fn hooks_state(main: &str, dropins: &[(String, String)], installed: &dyn Fn(&str) -> bool) -> HookState {
+pub fn hooks_state(
+    main: &str,
+    dropins: &[(String, String)],
+    installed: &dyn Fn(&str) -> bool,
+) -> HookState {
     let defines_hooks = |t: &str| find_assign(&t.lines().collect::<Vec<_>>(), "HOOKS").is_some();
     let missing_text = |t: &str| {
         let lines: Vec<&str> = t.lines().collect();
@@ -236,7 +272,11 @@ pub fn missing_kms_modules(conf: &str, drivers: &[String]) -> Vec<String> {
         Ok(None) => Vec::new(),
         Err(_) => return Vec::new(),
     };
-    drivers.iter().filter(|d| !modules.contains(&d.as_str())).cloned().collect()
+    drivers
+        .iter()
+        .filter(|d| !modules.contains(&d.as_str()))
+        .cloned()
+        .collect()
 }
 
 /// Pilotes de cartes graphiques en service (`/sys/class/drm/cardN/device/driver`), sans doublon.
@@ -249,7 +289,10 @@ pub fn gpu_drivers() -> Vec<String> {
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         // « card0 », pas « card0-DP-1 » (sorties) ni « renderD128 ».
-        if !name.strip_prefix("card").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) {
+        if !name
+            .strip_prefix("card")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        {
             continue;
         }
         let drv = std::fs::read_link(e.path().join("device/driver"))
@@ -285,19 +328,30 @@ mod tests {
     fn hook_goes_after_udev_or_systemd_and_never_into_encrypted_setups() {
         let base = "# conf\nMODULES=()\nHOOKS=(base udev autodetect modconf block filesystems fsck)\nCOMPRESSION=\"zstd\"\n";
         let out = hooks_edit(base, &modern).unwrap().unwrap();
-        assert!(out.contains("HOOKS=(base udev plymouth autodetect modconf block filesystems fsck)\n"));
+        assert!(
+            out.contains("HOOKS=(base udev plymouth autodetect modconf block filesystems fsck)\n")
+        );
         assert!(out.starts_with("# conf\nMODULES=()\n") && out.ends_with("COMPRESSION=\"zstd\"\n"));
         assert_eq!(out.lines().count(), base.lines().count());
         // Déjà là : rien à faire (idempotent).
         assert_eq!(hooks_edit(&out, &modern).unwrap(), None);
         // Avec systemd : après systemd, avec le hook que le système fournit.
-        let sd = hooks_edit("HOOKS=(base systemd autodetect block filesystems)\n", &modern).unwrap().unwrap();
+        let sd = hooks_edit(
+            "HOOKS=(base systemd autodetect block filesystems)\n",
+            &modern,
+        )
+        .unwrap()
+        .unwrap();
         assert!(sd.contains("HOOKS=(base systemd plymouth autodetect block filesystems)"));
         // Ancienne forme avec guillemets.
-        let q = hooks_edit("HOOKS=\"base udev filesystems\"\n", &modern).unwrap().unwrap();
+        let q = hooks_edit("HOOKS=\"base udev filesystems\"\n", &modern)
+            .unwrap()
+            .unwrap();
         assert!(q.contains("HOOKS=\"base udev plymouth filesystems\""));
         // Une ligne commentée ne compte pas ; la dernière ligne active gagne.
-        let c = hooks_edit("#HOOKS=(base udev)\nHOOKS=(base udev block)\n", &modern).unwrap().unwrap();
+        let c = hooks_edit("#HOOKS=(base udev)\nHOOKS=(base udev block)\n", &modern)
+            .unwrap()
+            .unwrap();
         assert!(c.starts_with("#HOOKS=(base udev)\nHOOKS=(base udev plymouth block)"));
         // Refus : chiffré, ZFS, pas d'udev, pas de HOOKS, forme inhabituelle, aucun hook fourni.
         for bad in [
@@ -318,26 +372,47 @@ mod tests {
     fn the_hook_comes_from_what_the_system_provides_not_from_a_guess() {
         // Système ancien avec les deux : « plymouth » (le hook actuel) ; seul sd-plymouth : lui.
         let c = "HOOKS=(base systemd block)\n";
-        assert!(hooks_edit(c, &legacy).unwrap().unwrap().contains("systemd plymouth block"));
+        assert!(hooks_edit(c, &legacy)
+            .unwrap()
+            .unwrap()
+            .contains("systemd plymouth block"));
         let only_sd = |h: &str| h == "sd-plymouth";
-        assert!(hooks_edit(c, &only_sd).unwrap().unwrap().contains("systemd sd-plymouth block"));
+        assert!(hooks_edit(c, &only_sd)
+            .unwrap()
+            .unwrap()
+            .contains("systemd sd-plymouth block"));
     }
 
     #[test]
     fn badly_placed_or_unavailable_hooks_are_reported() {
         // Bien placé, avec ou sans systemd : rien à signaler (c'est la ligne d'un CachyOS à jour).
-        assert_eq!(hooks_edit("HOOKS=(base udev plymouth block)\n", &modern), Ok(None));
-        assert_eq!(hooks_edit("HOOKS=(base systemd sd-vconsole plymouth filesystems)\n", &modern), Ok(None));
+        assert_eq!(
+            hooks_edit("HOOKS=(base udev plymouth block)\n", &modern),
+            Ok(None)
+        );
+        assert_eq!(
+            hooks_edit(
+                "HOOKS=(base systemd sd-vconsole plymouth filesystems)\n",
+                &modern
+            ),
+            Ok(None)
+        );
         // Avant udev : refus (même avec les trois hooks installés). « plymouth-encrypt » introuvable : à la main.
         for (bad, inst) in [
-            ("HOOKS=(base plymouth udev block)\n", &modern as &dyn Fn(&str) -> bool),
+            (
+                "HOOKS=(base plymouth udev block)\n",
+                &modern as &dyn Fn(&str) -> bool,
+            ),
             ("HOOKS=(plymouth-encrypt base udev block)\n", &modern),
             ("HOOKS=(base plymouth-encrypt udev block)\n", &legacy),
         ] {
             assert!(hooks_edit(bad, inst).is_err(), "{bad}");
         }
         // Sur un système ancien où plymouth-encrypt existe, il reste accepté.
-        assert_eq!(hooks_edit("HOOKS=(base udev plymouth-encrypt block)\n", &legacy), Ok(None));
+        assert_eq!(
+            hooks_edit("HOOKS=(base udev plymouth-encrypt block)\n", &legacy),
+            Ok(None)
+        );
     }
 
     #[test]
@@ -351,15 +426,24 @@ mod tests {
         // Idempotent ; et l'état est « inadapté » avant, « présent » après.
         assert_eq!(hooks_edit(&out, &modern), Ok(None));
         assert_eq!(hooks_state(&out, &[], &modern), HookState::Present);
-        assert!(matches!(hooks_state(conf, &[], &modern), HookState::Wrong(m) if m.contains("sd-plymouth") && m.contains("introuvable")));
+        assert!(
+            matches!(hooks_state(conf, &[], &modern), HookState::Wrong(m) if m.contains("sd-plymouth") && m.contains("introuvable"))
+        );
         // Sur un système où sd-plymouth existe, la même ligne est acceptée telle quelle.
         assert_eq!(hooks_edit(conf, &legacy), Ok(None));
         // « plymouth » déjà là en plus : pas de doublon.
-        let dup = hooks_edit("HOOKS=(base systemd sd-plymouth plymouth block)\n", &modern).unwrap().unwrap();
+        let dup = hooks_edit("HOOKS=(base systemd sd-plymouth plymouth block)\n", &modern)
+            .unwrap()
+            .unwrap();
         assert!(dup.contains("HOOKS=(base systemd plymouth block)"));
         // Dans un fichier annexe : jamais modifié automatiquement.
-        let d = [("10.conf".to_string(), "HOOKS=(base systemd sd-plymouth)\n".to_string())];
-        assert!(matches!(hooks_state("HOOKS=(base udev)\n", &d, &modern), HookState::Manual(m) if m.contains("10.conf")));
+        let d = [(
+            "10.conf".to_string(),
+            "HOOKS=(base systemd sd-plymouth)\n".to_string(),
+        )];
+        assert!(
+            matches!(hooks_state("HOOKS=(base udev)\n", &d, &modern), HookState::Manual(m) if m.contains("10.conf"))
+        );
     }
 
     #[test]
@@ -372,9 +456,15 @@ mod tests {
         assert_eq!(hooks_state(main, &with, &modern), HookState::Present);
         // Le fichier annexe redéfinit HOOKS sans Plymouth : je ne touche pas au fichier principal.
         let without = [drop("10-hooks.conf", "HOOKS=(base udev)\n")];
-        assert!(matches!(hooks_state("HOOKS=(base udev plymouth)\n", &without, &modern), HookState::Manual(m) if m.contains("10-hooks.conf")));
+        assert!(
+            matches!(hooks_state("HOOKS=(base udev plymouth)\n", &without, &modern), HookState::Manual(m) if m.contains("10-hooks.conf"))
+        );
         // Plusieurs annexes : la dernière qui définit HOOKS décide ; les autres fichiers sont ignorés.
-        let two = [drop("10-a.conf", "HOOKS=(base udev)\n"), drop("20-b.conf", "HOOKS=(base udev plymouth)\n"), drop("30-c.conf", "MODULES=(amdgpu)\n")];
+        let two = [
+            drop("10-a.conf", "HOOKS=(base udev)\n"),
+            drop("20-b.conf", "HOOKS=(base udev plymouth)\n"),
+            drop("30-c.conf", "MODULES=(amdgpu)\n"),
+        ];
         assert_eq!(hooks_state(main, &two, &modern), HookState::Present);
     }
 
@@ -384,7 +474,11 @@ mod tests {
         assert_eq!(detect_generator(false, true), Generator::Dracut);
         assert_eq!(detect_generator(true, true), Generator::Both);
         assert_eq!(detect_generator(false, false), Generator::Other);
-        assert!(Generator::Dracut.is_unambiguous() && !Generator::Both.is_unambiguous() && !Generator::Other.is_unambiguous());
+        assert!(
+            Generator::Dracut.is_unambiguous()
+                && !Generator::Both.is_unambiguous()
+                && !Generator::Other.is_unambiguous()
+        );
     }
 
     #[test]
@@ -393,12 +487,25 @@ mod tests {
         let no_kms = "MODULES=()\nHOOKS=(base udev autodetect modconf block filesystems)\n";
         assert_eq!(missing_kms_modules(no_kms, &d(&["amdgpu"])), d(&["amdgpu"]));
         // Hook kms : il embarque les pilotes.
-        assert!(missing_kms_modules("HOOKS=(base udev autodetect kms block)\n", &d(&["amdgpu"])).is_empty());
+        assert!(
+            missing_kms_modules("HOOKS=(base udev autodetect kms block)\n", &d(&["amdgpu"]))
+                .is_empty()
+        );
         // Pilote déjà dans MODULES (annexe bout à bout : la dernière ligne gagne).
-        assert!(missing_kms_modules("MODULES=(amdgpu)\nHOOKS=(base udev)\n", &d(&["amdgpu"])).is_empty());
+        assert!(
+            missing_kms_modules("MODULES=(amdgpu)\nHOOKS=(base udev)\n", &d(&["amdgpu"]))
+                .is_empty()
+        );
         let both = "MODULES=()\nHOOKS=(base udev)\nMODULES=(i915)\n";
-        assert_eq!(missing_kms_modules(both, &d(&["amdgpu", "i915"])), d(&["amdgpu"]));
+        assert_eq!(
+            missing_kms_modules(both, &d(&["amdgpu", "i915"])),
+            d(&["amdgpu"])
+        );
         // MODULES sur plusieurs lignes : je ne devine pas.
-        assert!(missing_kms_modules("MODULES=(\n amdgpu\n)\nHOOKS=(base udev)\n", &d(&["amdgpu"])).is_empty());
+        assert!(missing_kms_modules(
+            "MODULES=(\n amdgpu\n)\nHOOKS=(base udev)\n",
+            &d(&["amdgpu"])
+        )
+        .is_empty());
     }
 }

@@ -648,7 +648,12 @@ impl Default for HyprlandCfg {
             b("SUPER", "L", BindAction::Exec, "hyprsimple-panel lock"),
             b("SUPER SHIFT", "E", BindAction::Exit, ""),
             // Appli figée (jeu qui ne répond plus) : tue le processus de la fenêtre active.
-            b("SUPER SHIFT", "Q", BindAction::Exec, "hyprsimple-core kill-active"),
+            b(
+                "SUPER SHIFT",
+                "Q",
+                BindAction::Exec,
+                "hyprsimple-core kill-active",
+            ),
             // Captures d'écran : zone, écran entier, fenêtre active (voir `hyprsimple-shot`).
             b("", "Print", BindAction::Exec, "hyprsimple-shot region"),
             b("SHIFT", "Print", BindAction::Exec, "hyprsimple-shot screen"),
@@ -699,7 +704,9 @@ pub fn workspace_names(text: &str) -> Result<Vec<(u32, String)>, String> {
             || name.chars().count() > 24
             || name.contains(['"', '\\', '\n', '\r', '\0', ',', '='])
         {
-            return Err(format!("bureau « {part} » : nom de 1 à 24 caractères, sans guillemets"));
+            return Err(format!(
+                "bureau « {part} » : nom de 1 à 24 caractères, sans guillemets"
+            ));
         }
         if out.iter().any(|(i, _)| *i == id) {
             return Err(format!("bureau {id} nommé deux fois"));
@@ -730,7 +737,11 @@ impl Component for HyprlandCfg {
         }
         // Touches multimédia : chacune n'est ajoutée que si la touche n'a pas déjà un raccourci.
         for m in media_binds() {
-            if !self.binds.iter().any(|b| b.mods.is_empty() && b.key.eq_ignore_ascii_case(&m.key)) {
+            if !self
+                .binds
+                .iter()
+                .any(|b| b.mods.is_empty() && b.key.eq_ignore_ascii_case(&m.key))
+            {
                 self.binds.push(m);
             }
         }
@@ -874,7 +885,11 @@ mod tests {
     fn old_hyprland_file_gets_media_binds_without_overriding_user_choices() {
         let old = "binds = [{ mods = \"\", key = \"XF86AudioMute\", action = \"exec\", arg = \"mon-mute\" }]\n";
         let h = HyprlandCfg::parse(old).unwrap();
-        let mute: Vec<_> = h.binds.iter().filter(|b| b.key == "XF86AudioMute").collect();
+        let mute: Vec<_> = h
+            .binds
+            .iter()
+            .filter(|b| b.key == "XF86AudioMute")
+            .collect();
         assert_eq!(mute.len(), 1);
         assert_eq!(mute[0].arg, "mon-mute");
         assert!(h.binds.iter().any(|b| b.key == "XF86AudioRaiseVolume"));
@@ -888,7 +903,10 @@ mod tests {
     #[test]
     fn old_hyprland_file_gets_screenshot_binds() {
         let h = HyprlandCfg::parse("binds = []\n").unwrap();
-        assert!(h.binds.iter().any(|b| b.key == "Print" && b.arg == "hyprsimple-shot region"));
+        assert!(h
+            .binds
+            .iter()
+            .any(|b| b.key == "Print" && b.arg == "hyprsimple-shot region"));
         let again = HyprlandCfg::parse(&h.render().unwrap()).unwrap();
         assert_eq!(again.binds.iter().filter(|b| b.key == "Print").count(), 3);
     }

@@ -17,12 +17,36 @@ pub struct Known {
 }
 
 pub const KNOWN: [Known; 6] = [
-    Known { id: "sddm", name: "SDDM", pam: Some("sddm") },
-    Known { id: "gdm", name: "GDM", pam: None },
-    Known { id: "lightdm", name: "LightDM", pam: Some("lightdm") },
-    Known { id: "greetd", name: "greetd", pam: Some("greetd") },
-    Known { id: "ly", name: "Ly", pam: Some("ly") },
-    Known { id: "lxdm", name: "LXDM", pam: Some("lxdm") },
+    Known {
+        id: "sddm",
+        name: "SDDM",
+        pam: Some("sddm"),
+    },
+    Known {
+        id: "gdm",
+        name: "GDM",
+        pam: None,
+    },
+    Known {
+        id: "lightdm",
+        name: "LightDM",
+        pam: Some("lightdm"),
+    },
+    Known {
+        id: "greetd",
+        name: "greetd",
+        pam: Some("greetd"),
+    },
+    Known {
+        id: "ly",
+        name: "Ly",
+        pam: Some("ly"),
+    },
+    Known {
+        id: "lxdm",
+        name: "LXDM",
+        pam: Some("lxdm"),
+    },
 ];
 
 /// Gestionnaire correspondant à un nom d'unité : `sddm.service`, `ly@tty2.service` (modèle) ou
@@ -35,7 +59,9 @@ pub fn known_from_unit(unit: &str) -> Option<&'static Known> {
 }
 
 fn is_plymouth_variant(unit: &str) -> bool {
-    unit.strip_suffix(".service").unwrap_or(unit).ends_with("-plymouth")
+    unit.strip_suffix(".service")
+        .unwrap_or(unit)
+        .ends_with("-plymouth")
 }
 
 /// Ce qui, dans la configuration de SDDM, change ce qu'on voit à la connexion.
@@ -50,7 +76,11 @@ pub struct SddmCfg {
 /// (`/usr/lib/sddm/sddm.conf.d`, puis `/etc/sddm.conf.d`, puis `/etc/sddm.conf`; page man sddm.conf).
 pub fn parse_sddm(texts: &[&str]) -> SddmCfg {
     let last = |section: &str, key: &str| {
-        texts.iter().rev().find_map(|t| ini(t, section, key)).unwrap_or_default()
+        texts
+            .iter()
+            .rev()
+            .find_map(|t| ini(t, section, key))
+            .unwrap_or_default()
     };
     let wayland_dirs = last("Wayland", "SessionDir")
         .split(',')
@@ -80,8 +110,13 @@ fn read_sddm() -> SddmCfg {
 pub fn session_dirs(dm: Option<&Known>, sddm: &SddmCfg) -> Vec<(PathBuf, &'static str)> {
     let wayland = |dirs: Vec<PathBuf>| dirs.into_iter().map(|d| (d, "Wayland")).collect::<Vec<_>>();
     match dm.map(|k| k.id) {
-        Some("sddm") if !sddm.wayland_dirs.is_empty() => wayland(sddm.wayland_dirs.iter().map(PathBuf::from).collect()),
-        Some("sddm") => wayland(vec!["/usr/local/share/wayland-sessions".into(), "/usr/share/wayland-sessions".into()]),
+        Some("sddm") if !sddm.wayland_dirs.is_empty() => {
+            wayland(sddm.wayland_dirs.iter().map(PathBuf::from).collect())
+        }
+        Some("sddm") => wayland(vec![
+            "/usr/local/share/wayland-sessions".into(),
+            "/usr/share/wayland-sessions".into(),
+        ]),
         Some("ly") => {
             let mut v = wayland(vec!["/usr/share/wayland-sessions".into()]);
             v.push((PathBuf::from("/etc/ly/custom-sessions"), "Ly"));
@@ -122,7 +157,10 @@ pub fn parse_session(text: &str, kind: &'static str) -> Option<Session> {
 /// Sessions des dossiers donnés. Un même nom de fichier dans plusieurs dossiers ne compte qu'une
 /// fois (le premier dossier gagne) ; une session dont le `TryExec` n'existe pas est écartée,
 /// comme les gestionnaires le font. `exists` : ce programme est-il installé ?
-pub fn list_sessions(dirs: &[(PathBuf, &'static str)], exists: impl Fn(&str) -> bool) -> Vec<Session> {
+pub fn list_sessions(
+    dirs: &[(PathBuf, &'static str)],
+    exists: impl Fn(&str) -> bool,
+) -> Vec<Session> {
     let mut out: Vec<Session> = Vec::new();
     for (dir, kind) in dirs {
         let Ok(rd) = std::fs::read_dir(dir) else {
@@ -135,11 +173,17 @@ pub fn list_sessions(dirs: &[(PathBuf, &'static str)], exists: impl Fn(&str) -> 
             .collect();
         files.sort();
         for f in files {
-            let file = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let file = f
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
             if out.iter().any(|s| s.file == file) {
                 continue;
             }
-            if let Some(mut s) = std::fs::read_to_string(&f).ok().and_then(|t| parse_session(&t, kind)) {
+            if let Some(mut s) = std::fs::read_to_string(&f)
+                .ok()
+                .and_then(|t| parse_session(&t, kind))
+            {
                 if s.try_exec.as_deref().is_some_and(|t| !exists(t)) {
                     continue;
                 }
@@ -174,7 +218,11 @@ pub struct LoginState {
 fn unit_installed(id: &str) -> bool {
     ["/usr/lib/systemd/system", "/etc/systemd/system"]
         .iter()
-        .any(|d| ["", "@"].iter().any(|at| Path::new(d).join(format!("{id}{at}.service")).exists()))
+        .any(|d| {
+            ["", "@"]
+                .iter()
+                .any(|at| Path::new(d).join(format!("{id}{at}.service")).exists())
+        })
 }
 
 pub fn login_state() -> LoginState {
@@ -185,7 +233,8 @@ pub fn login_state() -> LoginState {
         .iter()
         .filter(|k| {
             k.pam.is_some_and(|p| {
-                std::fs::read_to_string(Path::new("/etc/pam.d").join(p)).is_ok_and(|t| t.contains("pam_gnome_keyring"))
+                std::fs::read_to_string(Path::new("/etc/pam.d").join(p))
+                    .is_ok_and(|t| t.contains("pam_gnome_keyring"))
             })
         })
         .collect();
@@ -195,7 +244,11 @@ pub fn login_state() -> LoginState {
         active,
         installed: KNOWN.iter().filter(|k| unit_installed(k.id)).collect(),
         // La configuration de SDDM ne compte que si c'est lui qui démarre.
-        sddm: if active.is_some_and(|k| k.id == "sddm") { read_sddm() } else { SddmCfg::default() },
+        sddm: if active.is_some_and(|k| k.id == "sddm") {
+            read_sddm()
+        } else {
+            SddmCfg::default()
+        },
         keyring_in,
     }
 }
@@ -231,7 +284,12 @@ pub fn login_text(st: &LoginState) -> String {
     if st.unit.as_deref().is_some_and(is_plymouth_variant) {
         t += "\n  Variante « -plymouth » de l'unité : elle laisse Plymouth finir avant l'écran de connexion (pas de scintillement).";
     }
-    let others: Vec<&str> = st.installed.iter().filter(|k| Some(**k) != st.active).map(|k| k.name).collect();
+    let others: Vec<&str> = st
+        .installed
+        .iter()
+        .filter(|k| Some(**k) != st.active)
+        .map(|k| k.name)
+        .collect();
     if !others.is_empty() {
         t += &format!(
             "\n  Installés mais inactifs : {}. Un seul démarre ; pour en changer (droits administrateur) : systemctl disable <ancien>, puis systemctl enable --force <nouveau>.",
@@ -239,7 +297,11 @@ pub fn login_text(st: &LoginState) -> String {
         );
     }
     if st.active.is_some_and(|k| k.id == "sddm") && !st.sddm.autologin_session.is_empty() {
-        let who = if st.sddm.autologin_user.is_empty() { String::new() } else { format!(" pour « {} »", st.sddm.autologin_user) };
+        let who = if st.sddm.autologin_user.is_empty() {
+            String::new()
+        } else {
+            format!(" pour « {} »", st.sddm.autologin_user)
+        };
         t += &format!(
             "\n! Connexion automatique SDDM{who} : session « {} ». L'écran de choix est sauté ; pour entrer dans Hyprland, change Session= dans /etc/sddm.conf.d/ (ou /etc/sddm.conf).",
             st.sddm.autologin_session
@@ -264,13 +326,21 @@ mod tests {
 
     #[test]
     fn unit_names_map_to_their_display_manager() {
-        for u in ["sddm.service", "sddm", "sddm-plymouth.service", "ly@tty2.service", "ly@.service"] {
+        for u in [
+            "sddm.service",
+            "sddm",
+            "sddm-plymouth.service",
+            "ly@tty2.service",
+            "ly@.service",
+        ] {
             assert!(known_from_unit(u).is_some(), "{u}");
         }
         assert_eq!(known_from_unit("ly@tty2.service").unwrap().id, "ly");
         assert_eq!(known_from_unit("gdm-plymouth.service").unwrap().id, "gdm");
         assert!(known_from_unit("plasmalogin.service").is_none());
-        assert!(is_plymouth_variant("sddm-plymouth.service") && !is_plymouth_variant("sddm.service"));
+        assert!(
+            is_plymouth_variant("sddm-plymouth.service") && !is_plymouth_variant("sddm.service")
+        );
     }
 
     #[test]
@@ -290,15 +360,29 @@ mod tests {
     fn each_display_manager_reads_its_own_session_folders() {
         let sddm = KNOWN.iter().find(|k| k.id == "sddm");
         let d = session_dirs(sddm, &SddmCfg::default());
-        assert!(d.iter().any(|(p, k)| p == Path::new("/usr/local/share/wayland-sessions") && *k == "Wayland"));
+        assert!(d
+            .iter()
+            .any(|(p, k)| p == Path::new("/usr/local/share/wayland-sessions") && *k == "Wayland"));
         // Jamais de dossier X11.
-        assert!(d.iter().all(|(p, _)| !p.to_string_lossy().contains("xsessions")));
+        assert!(d
+            .iter()
+            .all(|(p, _)| !p.to_string_lossy().contains("xsessions")));
         // SessionDir de SDDM remplace les valeurs par défaut.
-        let cfg = SddmCfg { wayland_dirs: vec!["/srv/ws".into()], ..SddmCfg::default() };
+        let cfg = SddmCfg {
+            wayland_dirs: vec!["/srv/ws".into()],
+            ..SddmCfg::default()
+        };
         let d = session_dirs(sddm, &cfg);
-        assert!(d.iter().any(|(p, _)| p == Path::new("/srv/ws")) && !d.iter().any(|(p, _)| p == Path::new("/usr/share/wayland-sessions")));
+        assert!(
+            d.iter().any(|(p, _)| p == Path::new("/srv/ws"))
+                && !d
+                    .iter()
+                    .any(|(p, _)| p == Path::new("/usr/share/wayland-sessions"))
+        );
         let ly = session_dirs(KNOWN.iter().find(|k| k.id == "ly"), &SddmCfg::default());
-        assert!(ly.iter().any(|(p, k)| p == Path::new("/etc/ly/custom-sessions") && *k == "Ly"));
+        assert!(ly
+            .iter()
+            .any(|(p, k)| p == Path::new("/etc/ly/custom-sessions") && *k == "Ly"));
         assert_eq!(session_dirs(None, &SddmCfg::default()).len(), 1);
     }
 
@@ -317,12 +401,36 @@ mod tests {
         let a = tmp("a");
         let b = tmp("b");
         let w = |d: &PathBuf, f: &str, body: &str| std::fs::write(d.join(f), body).unwrap();
-        w(&a, "hyprland.desktop", "[Desktop Entry]\nName=Hyprland\nExec=Hyprland\n");
-        w(&a, "gone.desktop", "[Desktop Entry]\nName=Gone\nExec=gone\nTryExec=absent-prog\n");
-        w(&a, "hidden.desktop", "[Desktop Entry]\nName=H\nNoDisplay=true\n");
-        w(&b, "hyprland.desktop", "[Desktop Entry]\nName=Autre\nExec=x\n");
-        w(&b, "plasma.desktop", "[Desktop Entry]\nName=Plasma\nExec=startplasma\nTryExec=present-prog\n");
-        let dirs = [(a.clone(), "Wayland"), (b.clone(), "Wayland"), (PathBuf::from("/inexistant"), "Wayland")];
+        w(
+            &a,
+            "hyprland.desktop",
+            "[Desktop Entry]\nName=Hyprland\nExec=Hyprland\n",
+        );
+        w(
+            &a,
+            "gone.desktop",
+            "[Desktop Entry]\nName=Gone\nExec=gone\nTryExec=absent-prog\n",
+        );
+        w(
+            &a,
+            "hidden.desktop",
+            "[Desktop Entry]\nName=H\nNoDisplay=true\n",
+        );
+        w(
+            &b,
+            "hyprland.desktop",
+            "[Desktop Entry]\nName=Autre\nExec=x\n",
+        );
+        w(
+            &b,
+            "plasma.desktop",
+            "[Desktop Entry]\nName=Plasma\nExec=startplasma\nTryExec=present-prog\n",
+        );
+        let dirs = [
+            (a.clone(), "Wayland"),
+            (b.clone(), "Wayland"),
+            (PathBuf::from("/inexistant"), "Wayland"),
+        ];
         let l = list_sessions(&dirs, |p| p == "present-prog");
         let names: Vec<(&str, &str)> = l.iter().map(|s| (s.name.as_str(), s.kind)).collect();
         assert_eq!(names, [("Hyprland", "Wayland"), ("Plasma", "Wayland")]);
@@ -330,7 +438,12 @@ mod tests {
         let _ = (std::fs::remove_dir_all(a), std::fs::remove_dir_all(b));
     }
 
-    fn state(unit: Option<&str>, installed: &[&str], keyring: &[&str], sddm: SddmCfg) -> LoginState {
+    fn state(
+        unit: Option<&str>,
+        installed: &[&str],
+        keyring: &[&str],
+        sddm: SddmCfg,
+    ) -> LoginState {
         let k = |id: &str| KNOWN.iter().find(|k| k.id == id).unwrap();
         LoginState {
             unit: unit.map(String::from),
@@ -343,29 +456,65 @@ mod tests {
 
     #[test]
     fn card_text_flags_what_can_surprise() {
-        let ok = login_text(&state(Some("sddm.service"), &["sddm"], &["sddm"], SddmCfg::default()));
+        let ok = login_text(&state(
+            Some("sddm.service"),
+            &["sddm"],
+            &["sddm"],
+            SddmCfg::default(),
+        ));
         assert_eq!(ok, "✓ Gestionnaire actif : SDDM (sddm.service)");
         assert!(login_text(&state(None, &[], &[], SddmCfg::default())).starts_with('✗'));
-        assert!(login_text(&state(Some("plasmalogin.service"), &[], &[], SddmCfg::default())).starts_with('?'));
+        assert!(login_text(&state(
+            Some("plasmalogin.service"),
+            &[],
+            &[],
+            SddmCfg::default()
+        ))
+        .starts_with('?'));
         // Plusieurs installés, un seul actif ; variante Plymouth.
-        let t = login_text(&state(Some("sddm-plymouth.service"), &["sddm", "gdm", "greetd"], &[], SddmCfg::default()));
+        let t = login_text(&state(
+            Some("sddm-plymouth.service"),
+            &["sddm", "gdm", "greetd"],
+            &[],
+            SddmCfg::default(),
+        ));
         assert!(t.contains("Installés mais inactifs : GDM, greetd") && t.contains("-plymouth"));
         // Connexion automatique : seulement si SDDM est bien celui qui démarre.
-        let cfg = || SddmCfg { autologin_user: "nix".into(), autologin_session: "plasma.desktop".into(), ..SddmCfg::default() };
+        let cfg = || SddmCfg {
+            autologin_user: "nix".into(),
+            autologin_session: "plasma.desktop".into(),
+            ..SddmCfg::default()
+        };
         let t = login_text(&state(Some("sddm.service"), &["sddm"], &[], cfg()));
         assert!(t.contains("Connexion automatique SDDM pour « nix » : session « plasma.desktop »"));
-        assert!(!login_text(&state(Some("gdm.service"), &["gdm"], &[], cfg())).contains("automatique"));
+        assert!(
+            !login_text(&state(Some("gdm.service"), &["gdm"], &[], cfg())).contains("automatique")
+        );
     }
 
     #[test]
     fn keyring_lines_on_another_login_manager_are_reported() {
-        let t = login_text(&state(Some("greetd.service"), &["sddm", "greetd"], &["sddm"], SddmCfg::default()));
+        let t = login_text(&state(
+            Some("greetd.service"),
+            &["sddm", "greetd"],
+            &["sddm"],
+            SddmCfg::default(),
+        ));
         assert!(t.contains("branché sur SDDM mais greetd est le gestionnaire actif"));
         // Bon gestionnaire, aucun gestionnaire configuré, ou GDM (se débrouille seul) : silence.
         for (u, k) in [("sddm.service", "sddm"), ("sddm.service", "")] {
             let ks: Vec<&str> = if k.is_empty() { vec![] } else { vec![k] };
-            assert!(!login_text(&state(Some(u), &["sddm"], &ks, SddmCfg::default())).contains("Trousseau"));
+            assert!(
+                !login_text(&state(Some(u), &["sddm"], &ks, SddmCfg::default()))
+                    .contains("Trousseau")
+            );
         }
-        assert!(!login_text(&state(Some("gdm.service"), &["gdm", "sddm"], &["sddm"], SddmCfg::default())).contains("Trousseau"));
+        assert!(!login_text(&state(
+            Some("gdm.service"),
+            &["gdm", "sddm"],
+            &["sddm"],
+            SddmCfg::default()
+        ))
+        .contains("Trousseau"));
     }
 }

@@ -39,7 +39,14 @@ fn bind_keys(mods: &str, key: &str) -> String {
     let code;
     let key = match key.as_bytes() {
         [d @ b'0'..=b'9'] => {
-            code = format!("code:{}", if *d == b'0' { 19 } else { 9 + (*d - b'0') as u32 });
+            code = format!(
+                "code:{}",
+                if *d == b'0' {
+                    19
+                } else {
+                    9 + (*d - b'0') as u32
+                }
+            );
             code.as_str()
         }
         _ => key,
@@ -134,7 +141,11 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
                 "hl.monitor({{ output = {}, mode = {}, position = {}, scale = {} }})",
                 q(&m.name),
                 // « max » n'existe pas pour Hyprland : mode sûr au chargement, `core` règle ensuite.
-                q(if m.mode.trim() == "max" { "preferred" } else { &m.mode }),
+                q(if m.mode.trim() == "max" {
+                    "preferred"
+                } else {
+                    &m.mode
+                }),
                 q(&m.position),
                 q(&format!("{}", m.scale))
             );
@@ -191,7 +202,12 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
     {
         let names = protocols::config::workspace_names(&h.workspace_names).unwrap_or_default();
         let mut ids: Vec<u32> = (1..=h.workspace_count).collect();
-        ids.extend(names.iter().map(|(i, _)| *i).filter(|i| *i > h.workspace_count));
+        ids.extend(
+            names
+                .iter()
+                .map(|(i, _)| *i)
+                .filter(|i| *i > h.workspace_count),
+        );
         for id in ids {
             let mut rule = format!("workspace = {}", q(&id.to_string()));
             if id <= h.workspace_count {
@@ -242,7 +258,16 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
     // Mode redimensionnement au clavier : Super + R, puis les flèches (ou h/j/k/l), Échap pour sortir.
     let _ = writeln!(w, "hl.bind(\"SUPER + R\", hl.dsp.submap(\"resize\"))");
     let _ = writeln!(w, "hl.define_submap(\"resize\", function()");
-    for (k, x, y) in [("right", 20, 0), ("left", -20, 0), ("up", 0, -20), ("down", 0, 20), ("l", 20, 0), ("h", -20, 0), ("k", 0, -20), ("j", 0, 20)] {
+    for (k, x, y) in [
+        ("right", 20, 0),
+        ("left", -20, 0),
+        ("up", 0, -20),
+        ("down", 0, 20),
+        ("l", 20, 0),
+        ("h", -20, 0),
+        ("k", 0, -20),
+        ("j", 0, 20),
+    ] {
         let _ = writeln!(w, "  hl.bind(\"{k}\", hl.dsp.window.resize({{ x = {x}, y = {y}, relative = true }}), {{ repeating = true }})");
     }
     let _ = writeln!(w, "  hl.bind(\"Escape\", hl.dsp.submap(\"reset\"))");
@@ -411,16 +436,19 @@ mod tests {
         assert!(s.contains("[\"col.active_border\"] = \"rgba(89b4faff)\""));
         assert!(s.contains("kb_layout = \""));
         assert!(s.contains("hl.bind(\"SUPER + Return\", hl.dsp.exec_cmd(terminal))"));
-        assert!(
-            s.contains("hl.bind(\"SUPER + SHIFT + code:12\", hl.dsp.window.move({ workspace = \"3\" }))")
-        );
+        assert!(s.contains(
+            "hl.bind(\"SUPER + SHIFT + code:12\", hl.dsp.window.move({ workspace = \"3\" }))"
+        ));
         assert!(s.contains("hl.dsp.exit()"));
         assert!(s.contains("hyprland.start"));
         // Fenêtres toujours à 100 % : la transparence du fond est celle des applications.
         assert!(s.contains("inactive_opacity = 1.0,") && s.contains("\n    active_opacity = 1.0,"));
         assert!(s.contains("xray = true"));
         assert!(s.contains("shadow = { enabled = false }"));
-        assert!(s.contains("hl.bind(\"SUPER + code:10\", hl.dsp.focus({ workspace = \"1\" }))"), "{s}");
+        assert!(
+            s.contains("hl.bind(\"SUPER + code:10\", hl.dsp.focus({ workspace = \"1\" }))"),
+            "{s}"
+        );
     }
 
     #[test]
@@ -431,10 +459,16 @@ mod tests {
             ..Default::default()
         };
         let s = generate(&ThemeCfg::default(), &h, &BarCfg::default());
-        assert!(s.contains("hl.workspace_rule({ workspace = \"1\", persistent = true, default_name = \"Web\" })"));
+        assert!(s.contains(
+            "hl.workspace_rule({ workspace = \"1\", persistent = true, default_name = \"Web\" })"
+        ));
         assert!(s.contains("hl.workspace_rule({ workspace = \"2\", persistent = true })"));
         assert!(s.contains("hl.workspace_rule({ workspace = \"5\", default_name = \"Jeux\" })"));
-        let d = generate(&ThemeCfg::default(), &HyprlandCfg::default(), &BarCfg::default());
+        let d = generate(
+            &ThemeCfg::default(),
+            &HyprlandCfg::default(),
+            &BarCfg::default(),
+        );
         assert!(!d.contains("workspace_rule"));
     }
 
@@ -493,7 +527,11 @@ mod tests {
 
     #[test]
     fn hyprshot_popup_is_floating() {
-        let s = generate(&ThemeCfg::default(), &HyprlandCfg::default(), &BarCfg::default());
+        let s = generate(
+            &ThemeCfg::default(),
+            &HyprlandCfg::default(),
+            &BarCfg::default(),
+        );
         assert!(s.contains("name = \"hyprsimple-hyprshot\", match = { class = \"^hyprsimple-capture$\" }, float = true"));
         assert!(s.contains("name = \"hyprsimple-askpass\", match = { class = \"^hyprsimple-askpass$\" }, float = true"));
     }
@@ -574,10 +612,16 @@ mod tests {
 
     #[test]
     fn media_keys_work_locked_and_repeat() {
-        let s = generate(&ThemeCfg::default(), &HyprlandCfg::default(), &BarCfg::default());
+        let s = generate(
+            &ThemeCfg::default(),
+            &HyprlandCfg::default(),
+            &BarCfg::default(),
+        );
         assert!(s.contains("hl.bind(\"XF86AudioRaiseVolume\", hl.dsp.exec_cmd(\"wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"));
         assert!(s.contains("5%+ || pactl set-sink-volume @DEFAULT_SINK@ +5%\"), { locked = true, repeating = true })"));
-        assert!(s.contains("toggle || pactl set-sink-mute @DEFAULT_SINK@ toggle\"), { locked = true })"));
+        assert!(s.contains(
+            "toggle || pactl set-sink-mute @DEFAULT_SINK@ toggle\"), { locked = true })"
+        ));
         // Les autres raccourcis restent sans option.
         assert!(s.contains("hl.bind(\"SUPER + Q\", hl.dsp.window.close())"));
     }

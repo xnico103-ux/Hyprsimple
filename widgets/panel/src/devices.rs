@@ -70,9 +70,18 @@ pub fn parse_ethernet(text: &str) -> Vec<Eth> {
 
 /// Interfaces Ethernet connues de NetworkManager ; vide si l'outil manque ou s'il n'y en a pas.
 pub fn ethernet() -> Vec<Eth> {
-    out("nmcli", &["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"])
-        .map(|o| parse_ethernet(&o))
-        .unwrap_or_default()
+    out(
+        "nmcli",
+        &[
+            "-t",
+            "-f",
+            "DEVICE,TYPE,STATE,CONNECTION",
+            "device",
+            "status",
+        ],
+    )
+    .map(|o| parse_ethernet(&o))
+    .unwrap_or_default()
 }
 
 /// Ce que la tuile montre : (allumée, texte).
@@ -81,7 +90,11 @@ pub fn ethernet_summary(eth: &[Eth]) -> Option<(bool, String)> {
         return None;
     }
     if let Some(e) = eth.iter().find(|e| e.state == EthState::Connected) {
-        let name = if e.connection.is_empty() { "Connecté" } else { e.connection.as_str() };
+        let name = if e.connection.is_empty() {
+            "Connecté"
+        } else {
+            e.connection.as_str()
+        };
         return Some((true, name.to_string()));
     }
     if eth.iter().any(|e| e.state == EthState::Connecting) {
@@ -130,7 +143,11 @@ pub fn set_ethernet(connect: bool) -> Result<(), String> {
         let ok = if connect {
             run_for("nmcli", &["device", "connect", d], Duration::from_secs(20))
         } else {
-            run_for("nmcli", &["device", "disconnect", d], Duration::from_secs(10))
+            run_for(
+                "nmcli",
+                &["device", "disconnect", d],
+                Duration::from_secs(10),
+            )
         };
         failed |= !ok;
     }
@@ -388,7 +405,8 @@ pub fn bt_hint(tool: bool, service: Option<&str>, last: &str, on: bool) -> Strin
         "Bluetooth : service arrêté (sudo systemctl enable --now bluetooth)".into()
     } else if no_controller(last) {
         if on {
-            "Bluetooth : aucun adaptateur détecté (clé ou carte absente, pilote non chargé ?)".into()
+            "Bluetooth : aucun adaptateur détecté (clé ou carte absente, pilote non chargé ?)"
+                .into()
         } else {
             "Bluetooth : aucun adaptateur".into()
         }
@@ -668,7 +686,10 @@ mod tests {
 
     #[test]
     fn active_ssid_is_found() {
-        assert_eq!(active_ssid("no:Autre\nyes:Maison\\:5G\n").as_deref(), Some("Maison:5G"));
+        assert_eq!(
+            active_ssid("no:Autre\nyes:Maison\\:5G\n").as_deref(),
+            Some("Maison:5G")
+        );
         assert_eq!(active_ssid("no:Autre\n"), None);
     }
 
@@ -771,12 +792,27 @@ mod tests {
     #[test]
     fn bluetooth_hints_name_the_cause() {
         assert!(bt_hint(false, Some("active"), "", true).contains("bluez-utils"));
-        assert!(bt_hint(true, Some("inactive"), "No default controller available", true)
-            .contains("systemctl enable --now bluetooth"));
-        assert!(bt_hint(true, Some("active"), "No default controller available", true)
-            .contains("aucun adaptateur"));
-        assert!(bt_hint(true, Some("active"), "Failed to set power on: org.bluez.Error.Blocked", true)
-            .contains("Blocked"));
+        assert!(bt_hint(
+            true,
+            Some("inactive"),
+            "No default controller available",
+            true
+        )
+        .contains("systemctl enable --now bluetooth"));
+        assert!(bt_hint(
+            true,
+            Some("active"),
+            "No default controller available",
+            true
+        )
+        .contains("aucun adaptateur"));
+        assert!(bt_hint(
+            true,
+            Some("active"),
+            "Failed to set power on: org.bluez.Error.Blocked",
+            true
+        )
+        .contains("Blocked"));
         assert!(bt_hint(true, None, "", true).contains("ne répond pas"));
     }
 
@@ -791,28 +827,50 @@ mod tests {
         let t = "enp5s0:ethernet:connected:Wired connection 1\nwlan0:wifi:connected:Maison\nlo:loopback:unmanaged:\ndocker0:bridge:connected (externally):docker0\n";
         let e = parse_ethernet(t);
         assert_eq!(e.len(), 1);
-        assert_eq!(ethernet_summary(&e), Some((true, "Wired connection 1".into())));
+        assert_eq!(
+            ethernet_summary(&e),
+            Some((true, "Wired connection 1".into()))
+        );
         let t = "eno1:ethernet:unavailable:\n";
-        assert_eq!(ethernet_summary(&parse_ethernet(t)), Some((false, "Câble débranché".into())));
+        assert_eq!(
+            ethernet_summary(&parse_ethernet(t)),
+            Some((false, "Câble débranché".into()))
+        );
         let t = "eno1:ethernet:disconnected:\n";
-        assert_eq!(ethernet_summary(&parse_ethernet(t)), Some((false, "Déconnecté".into())));
+        assert_eq!(
+            ethernet_summary(&parse_ethernet(t)),
+            Some((false, "Déconnecté".into()))
+        );
         let t = "eno1:ethernet:connecting (getting IP configuration):Câble\\: 1\n";
         let e = parse_ethernet(t);
         assert_eq!(e[0].state, EthState::Connecting);
         assert_eq!(e[0].connection, "Câble: 1");
         assert_eq!(ethernet_summary(&e), Some((true, "Connexion…".into())));
         // Pas d'Ethernet (portable), ou interface non gérée : pas de tuile.
-        assert_eq!(ethernet_summary(&parse_ethernet("wlan0:wifi:connected:x\nlo:loopback:unmanaged:\n")), None);
-        assert_eq!(ethernet_summary(&parse_ethernet("eth0:ethernet:unmanaged:\n")), None);
+        assert_eq!(
+            ethernet_summary(&parse_ethernet(
+                "wlan0:wifi:connected:x\nlo:loopback:unmanaged:\n"
+            )),
+            None
+        );
+        assert_eq!(
+            ethernet_summary(&parse_ethernet("eth0:ethernet:unmanaged:\n")),
+            None
+        );
     }
 
     #[test]
     fn ethernet_targets_pick_the_right_devices() {
-        let e = parse_ethernet("a:ethernet:connected:x\nb:ethernet:disconnected:\nc:ethernet:unavailable:\n");
+        let e = parse_ethernet(
+            "a:ethernet:connected:x\nb:ethernet:disconnected:\nc:ethernet:unavailable:\n",
+        );
         assert_eq!(ethernet_targets(&e, false), Ok(vec!["a".to_string()]));
         assert_eq!(ethernet_targets(&e, true), Ok(vec!["b".to_string()]));
         let u = parse_ethernet("c:ethernet:unavailable:\n");
-        assert_eq!(ethernet_targets(&u, true), Err("câble Ethernet débranché".into()));
+        assert_eq!(
+            ethernet_targets(&u, true),
+            Err("câble Ethernet débranché".into())
+        );
         assert!(ethernet_targets(&u, false).is_err());
     }
 
