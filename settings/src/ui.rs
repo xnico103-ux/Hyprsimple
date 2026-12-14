@@ -182,7 +182,39 @@ fn preview_from(d: &Draft) -> Preview {
         lock_layout: ss(d.get("theme.lock_layout")),
         lock_size: px(d, "theme.lock_clock_size", 240.0),
         lock_date: d.get("theme.lock_show_date") == "true",
+        ws_font: ss(
+            &css_decl(d.get("theme.extra_css"), ".workspaces .item", "font-family")
+                .unwrap_or_else(|| d.get("theme.font").to_string()),
+        ),
+        ws_spacing: spacing_px(d.get("theme.extra_css"), ".workspaces .item"),
+        label_spacing: spacing_px(d.get("theme.extra_css"), "#bar .label"),
     }
+}
+
+/// Valeur de `prop` dans la première règle `selecteur { … }` du CSS du thème (sans guillemets) :
+/// l'aperçu reprend ainsi la police et l'espacement que le thème impose à la barre.
+fn css_decl(css: &str, selector: &str, prop: &str) -> Option<String> {
+    let mut rest = css;
+    while let Some(i) = rest.find(selector) {
+        let after = &rest[i + selector.len()..];
+        let before_ok = rest[..i].chars().next_back().is_none_or(|c| !c.is_alphanumeric() && c != '-');
+        let tail = after.trim_start();
+        if before_ok && tail.starts_with('{') {
+            let body = &tail[1..tail.find('}')?];
+            return body.split(';').find_map(|d| {
+                let (k, v) = d.split_once(':')?;
+                (k.trim() == prop).then(|| v.trim().trim_matches(['"', '\'']).to_string())
+            });
+        }
+        rest = after;
+    }
+    None
+}
+
+fn spacing_px(css: &str, selector: &str) -> f32 {
+    css_decl(css, selector, "letter-spacing")
+        .and_then(|v| v.trim_end_matches("px").trim().parse::<f32>().ok())
+        .unwrap_or(0.0)
 }
 
 /// Les widgets de la barre tels que le thème en cours d'édition les habille.
@@ -1210,4 +1242,29 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
     });
 
     ui.run()
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+
+    const NOTHING: &str = "#bar .label { letter-spacing: 1.5px; }\n.workspaces .item { font-family: \"Space Mono\"; letter-spacing: 1px; }";
+
+    #[test]
+    fn preview_reads_font_and_spacing_from_the_theme_css() {
+        assert_eq!(
+            css_decl(NOTHING, ".workspaces .item", "font-family").as_deref(),
+            Some("Space Mono")
+        );
+        assert_eq!(spacing_px(NOTHING, ".workspaces .item"), 1.0);
+        assert_eq!(spacing_px(NOTHING, "#bar .label"), 1.5);
+    }
+
+    #[test]
+    fn preview_ignores_other_selectors_and_missing_css() {
+        // `.item.focused` n'est pas `.item` ; rien n'est inventé sans règle.
+        let css = ".workspaces .item.focused { letter-spacing: 9px; }";
+        assert_eq!(spacing_px(css, ".workspaces .item"), 0.0);
+        assert_eq!(css_decl("", "#bar .label", "letter-spacing"), None);
+    }
 }
