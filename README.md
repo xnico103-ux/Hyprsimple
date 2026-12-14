@@ -103,12 +103,12 @@ Configuration : `~/.config/hyprsimple/{core,wallpaper,theme,hyprland,bar}.toml`
 ### Thèmes
 
 Un thème est un seul fichier `theme.toml` qui habille tout : fenêtres Hyprland, barre Ironbar, widgets,
-écran de verrouillage Hyprlock et la fenêtre de réglages. Quatorze sont fournis, aucun n'est choisi d'office
+écran de verrouillage Hyprlock et la fenêtre de réglages. Dix-huit sont fournis, aucun n'est choisi d'office
 (le défaut reste `nuit`) : `nuit`, `clair`, `braise`, `foret`, `minimal`, `nothing`, `nothing-clair`,
-`industriel`, `naturel`, `android`, `android-clair`, `neon`, `papier`, `ocean`.
+`industriel`, `naturel`, `android`, `android-clair`, `neon`, `papier`, `ocean`, `brutaliste`, `phosphore`, `hanko`, `verre`.
 Ils sont copiés une seule fois dans `~/.config/hyprsimple/themes/` : on les supprime comme ses propres thèmes
 (page Thème de l'interface, ou `theme remove`). Polices recommandées, facultatives (repli automatique) :
-Space Grotesk, Space Mono, IBM Plex Mono, Roboto, JetBrains Mono.
+Space Grotesk, Space Mono, IBM Plex Mono, Roboto, JetBrains Mono, Archivo Black, Noto Serif, Inter.
 (exemples dans `config/examples/`). Avec un profil actif, tout sauf `core.toml` vit dans
 `profiles/<nom>/`. Les sauvegardes sont dans `.backups/` à côté de chaque fichier.
 

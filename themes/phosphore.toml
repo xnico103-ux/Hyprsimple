@@ -1,0 +1,30 @@
+name = "phosphore"
+description = "Phosphore : écran CRT vert sur noir, chasse fixe partout, un filet lumineux, rien d'autre."
+background = "#040a05"
+foreground = "#b8ffc2"
+accent = "#3dff6e"
+border_inactive = "#12331a"
+surface = "#0a1a0d"
+muted = "#4fa860"
+warn = "#e6ff3d"
+danger = "#ff5a3d"
+opacity = 0.98
+rounding = 0
+border_size = 1
+gaps_in = 4
+gaps_out = 4
+blur = false
+font = "JetBrains Mono"
+font_mono = "JetBrains Mono"
+widget_style = "underline"
+bar_margin = 0
+lock_layout = "left"
+lock_clock_size = 88
+lock_show_date = true
+widget_labels = "tag"
+
+extra_css = "#bar { border-bottom: 1px solid #3dff6e; }\n#bar .label { letter-spacing: 1px; }\n.workspaces .item { letter-spacing: 1px; }"
+
+[widget_colors]
+clock = "#3dff6e"
+sysinfo = "#e6ff3d"

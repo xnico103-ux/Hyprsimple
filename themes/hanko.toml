@@ -1,0 +1,29 @@
+name = "hanko"
+description = "Hanko : encre sumi, papier de riz, un sceau vermillon, serif, beaucoup de vide."
+background = "#15110f"
+foreground = "#eadfcc"
+accent = "#d6342a"
+border_inactive = "#3a322b"
+surface = "#211b17"
+muted = "#a0927f"
+warn = "#d9a441"
+danger = "#ff6a55"
+opacity = 1.0
+rounding = 3
+border_size = 1
+gaps_in = 10
+gaps_out = 24
+blur = false
+font = "Noto Serif"
+font_mono = "Noto Sans Mono"
+widget_style = "plain"
+bar_margin = 12
+lock_layout = "center"
+lock_clock_size = 120
+lock_show_date = true
+widget_labels = "plain"
+
+extra_css = "#bar .label { letter-spacing: 2px; }"
+
+[widget_colors]
+clock = "#d6342a"

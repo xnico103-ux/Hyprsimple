@@ -820,6 +820,10 @@ mod tests {
             include_str!("../../themes/industriel.toml"),
             include_str!("../../themes/naturel.toml"),
             include_str!("../../themes/papier.toml"),
+            include_str!("../../themes/brutaliste.toml"),
+            include_str!("../../themes/phosphore.toml"),
+            include_str!("../../themes/hanko.toml"),
+            include_str!("../../themes/verre.toml"),
         ] {
             let t = ThemeCfg::parse(src).unwrap();
             let mut se = session();

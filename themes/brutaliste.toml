@@ -1,0 +1,30 @@
+name = "brutaliste"
+description = "Brutaliste : béton clair, noir épais, bleu Klein, angles droits, aucun adoucissement."
+background = "#ebe8df"
+foreground = "#000000"
+accent = "#1f3bff"
+border_inactive = "#111111"
+surface = "#ffe14d"
+muted = "#4a4840"
+warn = "#8a5a00"
+danger = "#d4001a"
+opacity = 1.0
+rounding = 0
+border_size = 4
+gaps_in = 8
+gaps_out = 8
+blur = false
+font = "Archivo Black"
+font_mono = "Space Mono"
+widget_style = "outline"
+bar_margin = 0
+lock_layout = "left"
+lock_clock_size = 160
+lock_show_date = true
+widget_labels = "tag"
+
+extra_css = "#bar { border-bottom: 4px solid #000000; }\n#bar .label { font-weight: 800; }\n.workspaces .item { font-weight: 800; }"
+
+[widget_colors]
+clock = "#1f3bff"
+sysinfo = "#d4001a"
