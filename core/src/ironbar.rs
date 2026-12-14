@@ -105,6 +105,7 @@ pub fn css(t: &ThemeCfg, bar_height: u32) -> String {
         "/* Généré par Hyprsimple : ne pas modifier. */\n\
 * {{ font-family: \"{font}\"; border: none; box-shadow: none; background-image: none; text-shadow: none; }}\n\
 button {{ background-color: transparent; color: {fg}; min-height: 0; min-width: 0; }}\n\
+window, window.background {{ background-color: transparent; }}\n\
 #bar {{ background-color: rgba({r}, {g}, {b}, {op:.2}); color: {fg}; border-radius: {rad}px; }}\n\
 #bar .label, #bar .clock {{ font-family: \"{mono}\"; font-size: 12px; letter-spacing: 0.3px; color: {fg}; }}\n\
 #bar .label.urgent {{ color: {danger}; }}\n\
@@ -217,6 +218,14 @@ mod tests {
         .unwrap()
         .get("margin")
         .is_none());
+    }
+
+    #[test]
+    fn bar_window_is_transparent_so_rounded_corners_show_the_desktop() {
+        // Sans cela le thème GTK peint la fenêtre : coins carrés gris autour de la barre arrondie.
+        let c = css(&ThemeCfg::default(), 32);
+        let w = c.find("window, window.background { background-color: transparent; }");
+        assert!(w.is_some() && w < c.find("#bar {"), "{c}");
     }
 
     #[test]

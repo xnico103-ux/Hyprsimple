@@ -104,18 +104,55 @@ pub const LAUNCH: [(&str, &str, &str); 2] = [
 ];
 
 /// Lance un raccourci d'application sans l'attendre (il doit survivre à la fermeture du panneau).
+///
+/// Le panneau est lancé par Ironbar : un processus fils reste dans le groupe de contrôle de
+/// `hyprsimple-ironbar.service`, que les réglages redémarrent à chaque changement de thème
+/// (`systemctl restart`) ; systemd tuait alors l'application avec la barre (hyprset se fermait
+/// à chaque « Appliquer »). `systemd-run --scope` la place dans sa propre unité, hors de la barre.
 pub fn launch(id: &str) -> Result<(), String> {
     let (_, _, prog) = LAUNCH
         .iter()
         .find(|l| l.0 == id)
         .ok_or_else(|| format!("raccourci inconnu : {id}"))?;
-    Command::new(prog)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+    let quiet = |mut c: Command| {
+        c.stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        c
+    };
+    let (scope_prog, scope_args) = scope_command(prog);
+    let mut scoped = quiet(Command::new(scope_prog));
+    scoped.args(scope_args);
+    if let Ok(mut child) = scoped.spawn() {
+        if started_ok(&mut child) {
+            return Ok(());
+        }
+    }
+    // Sans systemd-run : lancement direct (il suivra alors le sort de la barre).
+    quiet(Command::new(prog))
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("{prog} : {e}"))
+}
+
+/// Vrai si le processus tourne encore après un court délai, ou s'est terminé sans erreur. Si
+/// systemd-run échoue (pas de gestionnaire utilisateur…), il sort en erreur presque aussitôt,
+/// alors qu'une application lancée reste ouverte.
+fn started_ok(child: &mut std::process::Child) -> bool {
+    for _ in 0..6 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        if let Ok(Some(st)) = child.try_wait() {
+            return st.success();
+        }
+    }
+    true
+}
+
+/// `systemd-run --user --scope` : le programme remplace `systemd-run` (aucun processus en plus)
+/// et vit dans son propre scope ; `--collect` libère l'unité même en cas d'échec.
+fn scope_command(prog: &str) -> (&'static str, Vec<String>) {
+    let args = ["--user", "--scope", "--quiet", "--collect", "--", prog];
+    ("systemd-run", args.iter().map(|a| a.to_string()).collect())
 }
 
 /// Luminosité en pourcentage lue directement dans sysfs (aucun processus) : sert au suivi en
@@ -338,6 +375,13 @@ pub fn placement(bar: &protocols::config::BarCfg, bar_margin: u32) -> Placement 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn launch_goes_through_a_systemd_scope() {
+        let (p, a) = super::scope_command("hyprset");
+        assert_eq!(p, "systemd-run");
+        assert!(a.contains(&"--scope".to_string()) && a.last().unwrap() == "hyprset");
+    }
+
     use super::*;
 
     #[test]
