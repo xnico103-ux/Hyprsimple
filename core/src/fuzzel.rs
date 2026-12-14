@@ -41,7 +41,10 @@ pub fn config(t: &ThemeCfg) -> String {
     let _ = writeln!(o, "selection-match={}", rgba(&t.background, 1.0));
     let _ = writeln!(o, "border={}", rgba(&t.accent, 1.0));
     let _ = writeln!(o, "\n[border]");
-    let _ = writeln!(o, "width={}", t.border_size.clamp(1, 4));
+    // 2 px au minimum : avec 1 px (thème nothing, police Space Grotesk), fuzzel 1.15 perdait la
+    // bordure du bas après quelques secondes. Constaté sur une machine : 2 px ou la police par
+    // défaut de fuzzel la gardent ; la cause exacte dans fuzzel n'est pas identifiée.
+    let _ = writeln!(o, "width={}", t.border_size.clamp(2, 4));
     let _ = writeln!(o, "radius={}", t.rounding.min(24));
     // Sélection arrondie comme le reste du thème (clé `selection-radius` de la section [border]).
     let _ = writeln!(o, "selection-radius={}", t.rounding.min(12));
@@ -63,6 +66,20 @@ mod tests {
         assert!(s.contains("selection-text=11111bff"), "{s}");
         assert!(s.contains("selection-radius=10"), "{s}");
         assert!(s.starts_with("# Généré"));
+    }
+
+    #[test]
+    fn border_is_never_thinner_than_two_pixels() {
+        for (size, want) in [(0, 2), (1, 2), (3, 3), (9, 4)] {
+            let t = ThemeCfg {
+                border_size: size,
+                ..Default::default()
+            };
+            assert!(
+                config(&t).contains(&format!("[border]\nwidth={want}\n")),
+                "{size}"
+            );
+        }
     }
 
     #[test]
