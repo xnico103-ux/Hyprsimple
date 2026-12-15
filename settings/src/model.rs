@@ -834,6 +834,12 @@ mod tests {
             include_str!("../../themes/phosphore.toml"),
             include_str!("../../themes/hanko.toml"),
             include_str!("../../themes/verre.toml"),
+            include_str!("../../themes/cyanotype.toml"),
+            include_str!("../../themes/risographie.toml"),
+            include_str!("../../themes/deco.toml"),
+            include_str!("../../themes/jrpg.toml"),
+            include_str!("../../themes/ardoise.toml"),
+            include_str!("../../themes/etiqueteuse.toml"),
         ] {
             let t = ThemeCfg::parse(src).unwrap();
             let mut se = session();

@@ -1,0 +1,31 @@
+name = "cyanotype"
+description = "Cyanotype : bleu de Prusse, traits blancs sur quadrillage de calque, pointillés de plan d'architecte."
+background = "#0b2a55"
+foreground = "#eaf3ff"
+accent = "#ffffff"
+border_inactive = "#35629f"
+surface = "#103a73"
+muted = "#9bbbe6"
+warn = "#ffd24a"
+danger = "#ff7a7a"
+opacity = 0.97
+rounding = 0
+border_size = 1
+gaps_in = 6
+gaps_out = 10
+blur = false
+font = "IBM Plex Mono"
+font_mono = "IBM Plex Mono"
+widget_style = "outline"
+bar_margin = 0
+lock_layout = "left"
+lock_clock_size = 96
+lock_show_date = true
+widget_labels = "tag"
+
+# Quadrillage de papier calque sous la barre et les popups ; cotes en pointillés, texte en capitales.
+extra_css = "#bar { background-image: linear-gradient(rgba(234, 243, 255, 0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(234, 243, 255, 0.07) 1px, transparent 1px); background-size: 12px 12px; border-bottom: 1px dashed #eaf3ff; }\n#bar .label, #bar .clock { border-style: dashed; border-color: #9bbbe6; text-transform: uppercase; letter-spacing: 1.5px; }\npopover.background > contents { border-style: dashed; background-image: linear-gradient(rgba(234, 243, 255, 0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(234, 243, 255, 0.06) 1px, transparent 1px); background-size: 12px 12px; }\ncalendar > grid > label.today { border-radius: 0; }\n.workspaces .item { letter-spacing: 1px; }"
+
+[widget_colors]
+clock = "#ffffff"
+sysinfo = "#ffd24a"

@@ -240,6 +240,6 @@ mod tests {
             }
             n += 1;
         }
-        assert!(n >= 18);
+        assert!(n >= 24);
     }
 }

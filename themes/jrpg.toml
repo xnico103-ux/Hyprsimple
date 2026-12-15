@@ -1,0 +1,30 @@
+name = "jrpg"
+description = "Menu de JRPG 16 bits : fenêtres bleu dégradé, cadre blanc, texte ombré, curseur doré."
+background = "#0a1166"
+foreground = "#ffffff"
+accent = "#ffd84a"
+border_inactive = "#8c98e6"
+surface = "#1d2cae"
+muted = "#b3bdff"
+warn = "#ffb347"
+danger = "#ff7b7b"
+opacity = 0.97
+rounding = 6
+border_size = 3
+gaps_in = 6
+gaps_out = 10
+blur = false
+font = "DejaVu Sans Mono"
+font_mono = "DejaVu Sans Mono"
+widget_style = "plain"
+bar_margin = 6
+lock_layout = "center"
+lock_clock_size = 104
+lock_show_date = true
+widget_labels = "glyph"
+
+# Fenêtre de menu : dégradé bleu du haut vers le bas, cadre blanc, ombre portée noire sur le texte.
+extra_css = "#bar { background-image: linear-gradient(to bottom, #2b3dd1, #0a1166); border: 2px solid #ffffff; border-radius: 6px; }\n#bar .label, #bar .clock, .workspaces .item label { text-shadow: 1px 1px 0 #000000; font-weight: 700; }\npopover.background > contents { background-image: linear-gradient(to bottom, #2b3dd1, #0a1166); border: 2px solid #ffffff; }\npopover modelbutton, calendar > grid > label, tooltip.background label { text-shadow: 1px 1px 0 #000000; }\n.workspaces .item.focused { border-color: #ffd84a; }"
+
+[widget_colors]
+clock = "#ffd84a"

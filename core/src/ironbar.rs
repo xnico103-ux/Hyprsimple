@@ -88,6 +88,65 @@ fn rgb(c: &str) -> (u8, u8, u8) {
     (p(0), p(2), p(4))
 }
 
+/// Tout ce que la barre ouvre ou survole, et que le thème GTK par défaut habillerait sinon à sa
+/// façon (clair, gris, arrondi Adwaita) : popups d'Ironbar (calendrier de l'horloge), menus du tray,
+/// infobulles, survol et état « urgent ».
+///
+/// Les sélecteurs viennent de la documentation, pas de l'expérience : Ironbar ≥ 0.18 est en GTK 4
+/// et ses popups sont des `GtkPopover` (`popover.background > contents`, flèche `arrow`, entrées
+/// de menu `modelbutton`) ; le calendrier est `calendar.view > header | grid > label.today …`
+/// (docs.gtk.org, classes Popover et Calendar) ; tray, bureaux et horloge : wiki d'Ironbar.
+/// Un thème qui veut autre chose le surcharge dans `extra_css`, avec une spécificité au moins
+/// égale (ex. `popover.background > contents`, pas `popover > contents`).
+fn surfaces(t: &ThemeCfg) -> String {
+    let (r, g, b) = rgb(&t.background);
+    let (fg, bg, accent, muted, danger, surface) = (
+        &t.foreground[..7],
+        &t.background[..7],
+        &t.accent[..7],
+        &t.muted[..7],
+        &t.danger[..7],
+        &t.surface[..7],
+    );
+    let rad = t.rounding.min(18);
+    // Un seul rayon pour les éléments intérieurs, toujours plus petit que celui du cadre.
+    let inner = rad.saturating_sub(4).min(8);
+    // Cadre : contour d'accent épais dans le style « contour », trait fin discret ailleurs.
+    let (bw, bc) = match t.widget_style {
+        WidgetStyle::Outline => (t.border_size.clamp(1, 3), accent),
+        _ => (1, &t.border_inactive[..7]),
+    };
+    // Les popups restent lisibles même quand la barre est translucide.
+    let pop = t.opacity.max(0.92);
+    format!(
+        "button:hover, button:active {{ background-color: transparent; }}\n\
+.workspaces .item, .tray .item {{ transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease, opacity 120ms ease; }}\n\
+.workspaces .item:not(.focused):hover {{ opacity: 1; border-color: {muted}; }}\n\
+.workspaces .item.urgent {{ color: {danger}; border-color: {danger}; opacity: 1; }}\n\
+.tray .item {{ padding: 0 6px; margin: 2px 1px; border-radius: {rad}px; }}\n\
+.tray .item:hover {{ background-color: {surface}; }}\n\
+.tray .item.urgent {{ background-color: {danger}; }}\n\
+popover.background {{ background-color: transparent; }}\n\
+popover.background > arrow {{ background-color: transparent; }}\n\
+popover.background > contents {{ background-color: rgba({r}, {g}, {b}, {pop:.2}); color: {fg}; border: {bw}px solid {bc}; border-radius: {rad}px; padding: 6px; }}\n\
+popover modelbutton {{ color: {fg}; min-height: 0; padding: 4px 10px; border-radius: {inner}px; }}\n\
+popover modelbutton:hover {{ background-color: {surface}; color: {accent}; }}\n\
+popover separator {{ background-color: {muted}; min-height: 1px; opacity: 0.4; }}\n\
+.popup-clock .calendar-clock {{ font-family: \"{mono}\"; color: {accent}; padding: 4px 8px; }}\n\
+calendar {{ color: {fg}; background-color: transparent; padding: 2px; }}\n\
+calendar > header button {{ color: {fg}; background-color: transparent; min-width: 0; min-height: 0; padding: 2px 6px; border-radius: {inner}px; }}\n\
+calendar > header button:hover {{ background-color: {surface}; color: {accent}; }}\n\
+calendar > grid > label {{ padding: 2px 4px; border-radius: {inner}px; }}\n\
+calendar > grid > label.day-name, calendar > grid > label.week-number {{ color: {muted}; }}\n\
+calendar > grid > label.other-month {{ color: {muted}; opacity: 0.55; }}\n\
+calendar > grid > label:selected {{ background-color: {surface}; color: {accent}; }}\n\
+calendar > grid > label.today {{ background-color: {accent}; color: {bg}; opacity: 1; }}\n\
+tooltip.background {{ background-color: rgba({r}, {g}, {b}, {pop:.2}); border: {bw}px solid {bc}; border-radius: {inner}px; }}\n\
+tooltip.background label {{ color: {fg}; }}\n",
+        mono = t.font_mono,
+    )
+}
+
 /// `bar_height` : hauteur de la barre, pour que les cases des bureaux soient de vrais carrés.
 pub fn css(t: &ThemeCfg, bar_height: u32) -> String {
     // Case de 24 px (bordure de 2 px comprise) centrée dans la barre : largeur = hauteur.
@@ -143,10 +202,20 @@ window, window.background {{ background-color: transparent; }}\n\
 .workspaces .item.focused {{ border-bottom-color: {accent}; }}\n"
         ),
     });
-    o.push_str("#bar .clock .label { background: none; border: none; padding: 0; margin: 0; }\n");
-    // Couleur propre à chaque widget (`#hs-<nom>` : voir `module`).
+    // Le texte de l'horloge native est une étiquette DANS le bouton `.clock` : la forme du widget
+    // (fond, cadre, ombre) ne doit pas être dessinée deux fois.
+    o.push_str("#bar .clock .label { background: none; border: none; box-shadow: none; padding: 0; margin: 0; }\n");
+    o.push_str(&surfaces(t));
+    // Couleur propre à chaque widget (`#hs-<nom>` : voir `module`). Il faut `#bar #hs-<nom>` : le
+    // sélecteur `#bar .label` (id + classe) l'emporte sur `#hs-<nom>` seul (mesuré avec GTK 4 :
+    // l'ancienne règle `#hs-clock { color }` n'avait aucun effet). `label` couvre le cas où Ironbar
+    // poserait le nom sur un conteneur plutôt que sur l'étiquette.
     for (w, c) in &t.widget_colors {
-        let _ = writeln!(o, "#hs-{w} {{ color: {}; }}", &c[..7]);
+        let _ = writeln!(
+            o,
+            "#bar #hs-{w}, #bar #hs-{w} label {{ color: {}; }}",
+            &c[..7]
+        );
     }
     // Direction artistique supplémentaire du thème, en dernier pour pouvoir tout surcharger.
     if !t.extra_css.trim().is_empty() {
@@ -296,6 +365,53 @@ mod tests {
     }
 
     #[test]
+    fn popups_menus_tooltips_and_tray_follow_the_theme() {
+        let c = css(&ThemeCfg::default(), 32);
+        // Sélecteurs de la doc GTK 4 (Popover, Calendar) et d'Ironbar (tray, horloge).
+        for sel in [
+            "popover.background > contents {",
+            "popover modelbutton:hover {",
+            "calendar > grid > label.today {",
+            ".popup-clock .calendar-clock {",
+            "tooltip.background {",
+            ".tray .item:hover {",
+            ".workspaces .item.urgent {",
+        ] {
+            assert!(c.contains(sel), "{sel}\n{c}");
+        }
+        assert!(c.contains("border: 1px solid #45475a"), "{c}");
+        // Le survol d'un bureau ne doit pas écraser le trait du bureau actif.
+        assert!(c.contains(".workspaces .item:not(.focused):hover"), "{c}");
+        // Style « contour » : le cadre des popups reprend l'accent et l'épaisseur du thème.
+        let t = ThemeCfg {
+            widget_style: WidgetStyle::Outline,
+            border_size: 4,
+            ..Default::default()
+        };
+        assert!(css(&t, 32).contains("border: 3px solid #89b4fa"));
+        // Popups lisibles même sur une barre translucide.
+        let t = ThemeCfg {
+            opacity: 0.4,
+            ..Default::default()
+        };
+        assert!(css(&t, 32).contains("rgba(17, 17, 27, 0.92)"));
+    }
+
+    #[test]
+    fn theme_css_can_override_popups_and_tray() {
+        let t = ThemeCfg {
+            extra_css: "popover.background > contents { border: 3px double #c9a24a; }".into(),
+            ..Default::default()
+        };
+        let c = css(&t, 32);
+        let (ours, theirs) = (
+            c.find("popover.background > contents { background-color"),
+            c.find("border: 3px double #c9a24a"),
+        );
+        assert!(ours.is_some() && theirs > ours, "{c}");
+    }
+
+    #[test]
     fn fixed_workspaces_become_favorites() {
         let s = config(&BarCfg::default(), &ThemeCfg::default(), 3);
         assert!(
@@ -312,7 +428,7 @@ mod tests {
         t.extra_css = "#bar { letter-spacing: 1px; }".into();
         let s = css(&t, 32);
         let (a, b) = (
-            s.find("#hs-clock { color: #ff7a1a; }"),
+            s.find("#bar #hs-clock, #bar #hs-clock label { color: #ff7a1a; }"),
             s.find("#bar { letter-spacing: 1px; }"),
         );
         assert!(a.is_some() && b.is_some() && a < b);

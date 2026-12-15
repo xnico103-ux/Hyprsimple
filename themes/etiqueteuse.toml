@@ -1,0 +1,28 @@
+name = "etiqueteuse"
+description = "Étiqueteuse : bureau graphite, chaque widget est une bande d'étiquette blanche, rouge ou jaune."
+background = "#16181a"
+foreground = "#f2f2ee"
+accent = "#e63946"
+border_inactive = "#3a3f44"
+surface = "#262a2e"
+muted = "#9aa0a6"
+warn = "#ffd60a"
+danger = "#ff6b6b"
+opacity = 1.0
+rounding = 2
+border_size = 2
+gaps_in = 6
+gaps_out = 10
+blur = false
+font = "Archivo Black"
+font_mono = "Archivo Black"
+widget_style = "plain"
+bar_margin = 0
+lock_layout = "left"
+lock_clock_size = 110
+lock_show_date = true
+widget_labels = "plain"
+
+# Bandes d'étiqueteuse : fond clair, texte noir en capitales, tranche plus sombre en bas ; l'horloge
+# est une bande rouge, les mesures une bande jaune.
+extra_css = "#bar .label, #bar .clock { background-color: #f2f2ee; color: #111111; border-radius: 2px; padding: 3px 12px; margin: 5px 3px; text-transform: uppercase; letter-spacing: 2px; font-size: 11px; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.22); }\n#bar #hs-clock, #bar .clock, #bar .clock .label { background-color: #e63946; color: #ffffff; }\n#bar #hs-sysinfo { background-color: #ffd60a; color: #111111; }\n#hs-panel button { background-color: #f2f2ee; color: #111111; border-radius: 2px; margin: 5px 3px; }\n.workspaces .item.focused { border-color: #e63946; }"

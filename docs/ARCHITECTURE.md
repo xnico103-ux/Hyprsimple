@@ -75,6 +75,19 @@ Un thème = un fichier `theme.toml` (`protocols/src/config.rs::ThemeCfg`) qui ha
 (CSS généré par `core/src/ironbar.rs`), widgets, Hyprlock et la fenêtre de réglages. L'aperçu de la page
 Thème (`settings/ui/pages.slint`, composant `ThemePreview`) **doit rester aligné sur ce CSS**
 (rayons, tailles de carreaux, marges) et suivre la vraie configuration de la barre (zones gauche/centre/droite de `bar.toml`) : modifier l'un oblige à vérifier l'autre. `tests/preview-shot.sh <thème> <png>` capture cette page sous sway headless.
+**CSS d'Ironbar.** Ironbar ≥ 0.18 est en **GTK 4** (4.20+) : son CSS est un sous-ensemble du CSS du web
+(`gap`, `backdrop-filter`, `width` n'existent pas ; `text-transform`, dégradés, `box-shadow` multiples,
+`transition`, `filter`, `:not()` oui). Les sélecteurs viennent de la doc, pas de l'habitude :
+`popover.background > contents` (popups et menus du tray, ce sont des `GtkPopover`), `calendar > grid >
+label.today`, `tooltip.background`, `.tray .item`, `.workspaces .item.{focused,inactive,urgent}`
+(`core/src/ironbar.rs::surfaces` les habille tous). Deux pièges mesurés avec un vrai GTK 4 : `#bar .label`
+(id + classe) l'emporte sur `#hs-<nom>` seul, d'où `#bar #hs-<nom>` pour `widget_colors` ; et une
+surcharge dans `extra_css` doit avoir une spécificité au moins égale à la règle générée
+(`popover.background > contents`, pas `popover > contents`).
+**Vérifier un thème** : `tests/gtk-css/run.sh check` fait analyser le CSS généré de chaque thème par la
+libgtk-4 (une propriété inconnue est sinon ignorée en silence par la barre) ; `tests/gtk-css/run.sh shot
+<thème>` en capture une maquette (barre + popup calendrier) sous sway headless.
+
 Ajouter un thème : déposer le `.toml` dans `themes/`, l'ajouter à la liste du roundtrip dans
 `settings/src/model.rs` (test `every_bundled_theme_survives_the_form_roundtrip`) ; le test de
 lisibilité de `core/src/hyprlock.rs` couvre tous les fichiers du dossier.

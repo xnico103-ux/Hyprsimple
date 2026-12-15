@@ -42,6 +42,13 @@ pub fn config(t: &ThemeCfg) -> String {
     let _ = writeln!(o, "\n[colors]");
     let _ = writeln!(o, "background={}", rgba(&t.background, t.opacity.max(0.9)));
     let _ = writeln!(o, "text={}", rgba(&t.foreground, 1.0));
+    // Le texte saisi, l'invite, le texte d'aide et le compteur ont chacun leur couleur dans fuzzel
+    // (man fuzzel.ini, [colors]) et, laissés à zéro, prennent les gris de Solarized clair : illisibles
+    // sur un fond sombre. Ils suivent donc le thème, comme le reste.
+    let _ = writeln!(o, "input={}", rgba(&t.foreground, 1.0));
+    let _ = writeln!(o, "prompt={}", rgba(&t.accent, 1.0));
+    let _ = writeln!(o, "placeholder={}", rgba(&t.muted, 1.0));
+    let _ = writeln!(o, "counter={}", rgba(&t.muted, 1.0));
     let _ = writeln!(o, "match={}", rgba(&t.accent, 1.0));
     // Ligne sélectionnée bien visible : aplat de la couleur d'accent, texte dans la couleur de fond
     // (contraste maximal dans les thèmes sombres comme clairs). La lettre trouvée reste lisible :
@@ -73,6 +80,23 @@ mod tests {
         assert!(s.contains("selection-text=11111bff"), "{s}");
         assert!(s.contains("selection-radius=10"), "{s}");
         assert!(s.starts_with("# Généré"));
+    }
+
+    #[test]
+    fn typed_text_prompt_and_hints_follow_the_theme() {
+        // Sans ces clés fuzzel garde les gris de Solarized clair (illisibles sur fond sombre).
+        let s = config(&ThemeCfg::default());
+        for (key, want) in [
+            ("input", "cdd6f4ff"),
+            ("prompt", "89b4faff"),
+            ("placeholder", "7f849cff"),
+            ("counter", "7f849cff"),
+        ] {
+            let line = format!("\n{key}={want}\n");
+            assert!(s.contains(&line), "{key}: {s}");
+        }
+        // Toutes ces clés sont dans [colors].
+        assert!(s.find("input=") > s.find("[colors]"));
     }
 
     #[test]

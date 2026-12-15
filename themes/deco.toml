@@ -1,0 +1,30 @@
+name = "deco"
+description = "Art déco : noir laqué, or champagne, filets doubles, capitales espacées, symétrie."
+background = "#0e0d0b"
+foreground = "#f1e6c8"
+accent = "#d4af37"
+border_inactive = "#5b4a1c"
+surface = "#1a1712"
+muted = "#a8976b"
+warn = "#e8c15a"
+danger = "#e5604d"
+opacity = 1.0
+rounding = 0
+border_size = 2
+gaps_in = 6
+gaps_out = 12
+blur = false
+font = "Josefin Sans"
+font_mono = "Josefin Sans"
+widget_style = "outline"
+bar_margin = 0
+lock_layout = "center"
+lock_clock_size = 120
+lock_show_date = true
+widget_labels = "plain"
+
+# Filet double sous la barre, cadres à double trait (un trait plein, un trait fin en retrait) en or.
+extra_css = "#bar { border-bottom: 3px double #d4af37; background-image: linear-gradient(to bottom, rgba(212, 175, 55, 0.10), rgba(212, 175, 55, 0)); }\n#bar .label, #bar .clock { border-color: #d4af37; padding: 2px 14px; text-transform: uppercase; letter-spacing: 3px; box-shadow: inset 0 0 0 2px #0e0d0b, inset 0 0 0 3px rgba(212, 175, 55, 0.55); }\npopover.background > contents { border: 1px solid #d4af37; box-shadow: inset 0 0 0 3px #0e0d0b, inset 0 0 0 4px rgba(212, 175, 55, 0.55); padding: 10px; }\ncalendar > grid > label.today { border-radius: 0; }\n.workspaces .item { letter-spacing: 1px; }"
+
+[widget_colors]
+clock = "#d4af37"

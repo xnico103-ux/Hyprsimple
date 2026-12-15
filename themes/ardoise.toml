@@ -1,0 +1,30 @@
+name = "ardoise"
+description = "Ardoise d'école : vert-noir, traits de craie jaune et blanche, soulignements, pointillés tracés à la main."
+background = "#1e2926"
+foreground = "#eeece2"
+accent = "#f7df7a"
+border_inactive = "#51615b"
+surface = "#293632"
+muted = "#a3b4ab"
+warn = "#f7df7a"
+danger = "#ff9a8f"
+opacity = 0.98
+rounding = 5
+border_size = 2
+gaps_in = 8
+gaps_out = 12
+blur = false
+font = "Caveat"
+font_mono = "Caveat"
+widget_style = "underline"
+bar_margin = 6
+lock_layout = "left"
+lock_clock_size = 140
+lock_show_date = true
+widget_labels = "plain"
+
+# Poussière de craie : voile clair en diagonale sur la barre, texte légèrement diffus, traits en pointillés.
+extra_css = "#bar { background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 45%, rgba(255, 255, 255, 0.04)); border: 2px dashed #51615b; }\n#bar .label, #bar .clock { font-size: 16px; text-shadow: 0 0 2px rgba(238, 236, 226, 0.35); border-bottom-style: dashed; }\npopover.background > contents { border-style: dashed; }\n.workspaces .item label { font-size: 15px; }"
+
+[widget_colors]
+clock = "#f7df7a"
