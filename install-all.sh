@@ -28,11 +28,6 @@ REPO="${HYPRSIMPLE_REPO:-xnico103-ux/Hyprsimple}"
 BRANCH="${HYPRSIMPLE_BRANCH:-main}"
 SRC="${HYPRSIMPLE_SRC:-$HOME/.local/src/hyprsimple}"
 IRONBAR_REF="${HYPRSIMPLE_IRONBAR_REF:-v0.19.1}"
-# Correctif d'Ironbar (PR #1633, fusionné après la v0.19.1, pas encore publié) : sous Hyprland, un
-# bureau déjà actif ne reste plus « urgent » (Hyprland n'envoie jamais l'événement qui l'efface, d'où
-# deux numéros allumés). Appliqué en cherry-pick sur la version fixée ; vide = ne pas l'appliquer.
-IRONBAR_FIX="${HYPRSIMPLE_IRONBAR_FIX:-6ccf7c154f804c1caae15613d4f3d5b46dda90f5}"
-IRONBAR_STAMP="${XDG_DATA_HOME:-$HOME/.local/share}/hyprsimple/ironbar-build"
 DRY=0 YES=0 SYSTEM=1 IRONBAR=1 PLYMOUTH=0 KEYRING=1 KEYRING_UNLOCK=0 BUILD=0 NOCONF=""
 
 for a in "$@"; do
@@ -145,13 +140,6 @@ ensure_rust() {
 }
 
 # ---------- Ironbar depuis les sources ----------
-# Vrai si l'Ironbar de ~/.local/bin (celui que ce script compile) ne correspond plus à la version
-# et au correctif demandés : on le recompile. Un Ironbar installé par la distribution n'est jamais touché.
-ironbar_stale() {
-    [ "$IRONBAR" = 1 ] && [ -x "$HOME/.local/bin/ironbar" ] \
-        && [ "$(cat "$IRONBAR_STAMP" 2>/dev/null)" != "$IRONBAR_REF $IRONBAR_FIX" ]
-}
-
 build_ironbar() {
     [ "$IRONBAR" = 1 ] || { warn "Ironbar ignoré (--no-ironbar). La barre ne s'affichera pas."; return 0; }
     say "Ironbar : compilation depuis les sources (GTK 4.20+ requis)"
@@ -160,23 +148,12 @@ build_ironbar() {
     # Version fixée (HYPRSIMPLE_IRONBAR_REF pour en changer) : deux installations donnent le même Ironbar.
     run git clone --depth 1 --branch "$IRONBAR_REF" https://github.com/JakeStanger/ironbar "$tmp/ironbar"
     if [ "$DRY" = 1 ]; then
-        [ -z "$IRONBAR_FIX" ] || echo "   \$ (cd $tmp/ironbar && git fetch --depth 2 origin $IRONBAR_FIX && git cherry-pick --no-commit FETCH_HEAD)"
         echo "   \$ (cd $tmp/ironbar && cargo build --locked --release) && install -Dm755 target/release/ironbar ~/.local/bin/ironbar"
         rm -rf "$tmp"
         return 0
     fi
-    if [ -n "$IRONBAR_FIX" ]; then
-        # Si le correctif ne s'applique pas proprement, on garde la version fixée telle quelle.
-        if ! (cd "$tmp/ironbar" && git fetch --quiet --depth 2 origin "$IRONBAR_FIX" \
-            && git -c user.name=hyprsimple -c user.email=hyprsimple@localhost cherry-pick --no-commit FETCH_HEAD); then
-            warn "Correctif Ironbar $IRONBAR_FIX non appliqué : Ironbar $IRONBAR_REF sans correctif (un bureau actif peut rester « urgent »)."
-            (cd "$tmp/ironbar" && git cherry-pick --quit 2>/dev/null; git reset --quiet --hard HEAD) || true
-        fi
-    fi
     if (cd "$tmp/ironbar" && cargo build --locked --release); then
         install -Dm755 "$tmp/ironbar/target/release/ironbar" "$HOME/.local/bin/ironbar"
-        mkdir -p "$(dirname "$IRONBAR_STAMP")"
-        printf '%s %s\n' "$IRONBAR_REF" "$IRONBAR_FIX" > "$IRONBAR_STAMP"
         say "Ironbar installé dans ~/.local/bin/ironbar"
     else
         warn "La compilation d'Ironbar a échoué (GTK 4 trop ancien ?). Hyprsimple fonctionne sans barre."
@@ -224,10 +201,6 @@ install_arch() {
         gst-plugins-good gst-plugins-bad gst-libav gst-plugin-va $BUILD_ARCH
     if [ "$IRONBAR" != 1 ]; then
         warn "Ironbar ignoré (--no-ironbar). La barre ne s'affichera pas."
-    elif ironbar_stale; then
-        say "Ironbar de ~/.local/bin : mise à jour ($IRONBAR_REF + correctif d'urgence)"
-        ensure_rust
-        build_ironbar
     elif have ironbar; then
         say "Ironbar déjà présent."
     elif pacman -Si ironbar >/dev/null 2>&1; then
@@ -256,7 +229,7 @@ install_fedora() {
     run $SUDO dnf $y install hyprland hyprlock hypridle xdg-desktop-portal-hyprland xdg-desktop-portal-gtk \
         pipewire wireplumber pulseaudio-libs libnotify foot fuzzel zenity brightnessctl hwdata \
         gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav $BUILD_FEDORA
-    if [ "$IRONBAR" = 1 ] && { ! have ironbar || ironbar_stale; }; then
+    if [ "$IRONBAR" = 1 ] && ! have ironbar; then
         if dnf info ironbar >/dev/null 2>&1; then
             run $SUDO dnf $y install ironbar
         else
@@ -288,7 +261,7 @@ install_debian() {
         warn "Compile-les depuis https://github.com/hyprwm (Hyprland, hyprlock, hypridle) ou utilise"
         warn "Arch/CachyOS/Fedora. Hyprsimple sera quand même installé."
     fi
-    if [ "$IRONBAR" = 1 ] && { ! have ironbar || ironbar_stale; }; then
+    if [ "$IRONBAR" = 1 ] && ! have ironbar; then
         if apt-cache show ironbar >/dev/null 2>&1; then
             run $SUDO apt-get install $y ironbar
         elif apt-cache show libgtk4-layer-shell-dev >/dev/null 2>&1; then
