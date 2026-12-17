@@ -122,7 +122,8 @@ fn surfaces(t: &ThemeCfg) -> String {
         "button:hover, button:active {{ background-color: transparent; }}\n\
 .workspaces .item, .tray .item {{ transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease, opacity 120ms ease; }}\n\
 .workspaces .item:not(.focused):hover {{ opacity: 1; border-color: {muted}; }}\n\
-.workspaces .item.urgent {{ color: {danger}; border-color: {danger}; opacity: 1; }}\n\
+/* Un bureau actif « urgent » (Hyprland n'efface jamais l'urgence) garde l'allure du bureau actif. */\n\
+.workspaces .item.urgent:not(.focused) {{ color: {danger}; border-color: {danger}; opacity: 1; }}\n\
 .tray .item {{ padding: 0 6px; margin: 2px 1px; border-radius: {rad}px; }}\n\
 .tray .item:hover {{ background-color: {surface}; }}\n\
 .tray .item.urgent {{ background-color: {danger}; }}\n\
@@ -375,7 +376,7 @@ mod tests {
             ".popup-clock .calendar-clock {",
             "tooltip.background {",
             ".tray .item:hover {",
-            ".workspaces .item.urgent {",
+            ".workspaces .item.urgent:not(.focused) {",
         ] {
             assert!(c.contains(sel), "{sel}\n{c}");
         }
