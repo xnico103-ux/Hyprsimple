@@ -179,14 +179,11 @@ component ActButton inherits Rectangle {
     callback tapped;
     height: 44px;
     border-radius: skin.style == 0 ? 22px : skin.radius;
-    // Fond de repos ; au survol il s'éclaircit vers la couleur du texte (toutes les actions,
-    // pas seulement les « danger », dont seul le texte rougit en plus).
-    property <color> rest: skin.style == 1 ? skin.bg : skin.surface;
-    background: armed ? skin.danger : (ta.has-hover ? rest.mix(skin.text, 0.1) : rest);
+    background: armed ? skin.danger : (skin.style == 1 ? skin.bg : skin.surface);
     border-width: skin.style == 0 ? 0px : 1px;
-    border-color: armed ? skin.danger : (ta.has-hover ? skin.accent : skin.line);
+    border-color: armed ? skin.danger : skin.line;
     animate background { duration: 120ms; }
-    property <color> fg: armed ? skin.bg : (a.danger && ta.has-hover ? skin.danger : skin.text);
+    property <color> fg: armed ? skin.bg : (ta.has-hover ? skin.danger : skin.text);
     ta := TouchArea { clicked => { root.tapped(); } }
     HorizontalLayout {
         alignment: center;
