@@ -196,6 +196,14 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
     // supplémentaire derrière chaque fenêtre, à chaque image. Purement décoratif, donc coupé.
     let _ = writeln!(w, "    shadow = {{ enabled = false }},");
     let _ = writeln!(w, "  }},");
+    // Le fond d'écran est celui de `hyprsimple-wallpaper` : sans ces deux options, Hyprland affiche
+    // son propre fond (logo, ou image aléatoire par défaut) tant que le service n'a pas démarré,
+    // d'où un éclair à la connexion. Mêmes clés que l'exemple officiel `hyprland.lua` (qui garde
+    // -1 = fond aléatoire et le logo) ; ici 0 = aucun fond par défaut.
+    let _ = writeln!(
+        w,
+        "  misc = {{ force_default_wallpaper = 0, disable_hyprland_logo = true }},"
+    );
     let _ = writeln!(w, "}})\n");
 
     // Bureaux virtuels : persistants (toujours présents) et/ou nommés.
@@ -294,6 +302,17 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
     let _ = writeln!(
         w,
         "hl.window_rule({{ name = \"hyprsimple-idle-fullscreen\", match = {{ class = \".*\" }}, idle_inhibit = \"fullscreen\" }})"
+    );
+    // Règles recommandées par l'exemple officiel de Hyprland (absentes de notre config sans cela) :
+    // une application ne se maximise pas d'elle-même (Discord, Electron…), et la fenêtre fantôme
+    // XWayland qui apparaît pendant un glisser-déposer ne vole plus le focus.
+    let _ = writeln!(
+        w,
+        "hl.window_rule({{ name = \"hyprsimple-suppress-maximize\", match = {{ class = \".*\" }}, suppress_event = \"maximize\" }})"
+    );
+    let _ = writeln!(
+        w,
+        "hl.window_rule({{ name = \"hyprsimple-xwayland-drag\", match = {{ class = \"^$\", title = \"^$\", xwayland = true, float = true, fullscreen = false, pin = false }}, no_focus = true }})"
     );
     let _ = writeln!(w);
     for b in &h.binds {
@@ -495,6 +514,28 @@ mod tests {
         assert!(s.contains("hyprsimple-core session-end"));
         // Plus de règle de position : le panneau se place lui-même (layer-shell).
         assert!(!s.contains("name = \"hyprsimple-panel\""));
+    }
+
+    #[test]
+    fn official_defaults_are_kept_and_hyprland_own_background_is_off() {
+        let s = generate(
+            &ThemeCfg::default(),
+            &HyprlandCfg::default(),
+            &BarCfg::default(),
+        );
+        assert!(
+            s.contains("misc = { force_default_wallpaper = 0, disable_hyprland_logo = true }"),
+            "{s}"
+        );
+        assert!(s.contains("suppress_event = \"maximize\""), "{s}");
+        assert!(
+            s.contains(
+                "xwayland = true, float = true, fullscreen = false, pin = false }, no_focus = true"
+            ),
+            "{s}"
+        );
+        // Un seul hl.config : `misc` y est inclus, pas dans un second appel.
+        assert_eq!(s.matches("hl.config({").count(), 1, "{s}");
     }
 
     #[test]
