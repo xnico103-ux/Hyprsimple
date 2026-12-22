@@ -228,6 +228,20 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
         }
     }
 
+    // Le flou de Hyprland ne touche que les fenêtres : barre et lanceur sont des « calques » et
+    // demandent leur propre règle (wiki 0.57, Layer rules). Espaces de noms vérifiés : Ironbar
+    // prend le nom de son paquet (`ironbar`), fuzzel `launcher` par défaut (man fuzzel, --namespace).
+    // `ignore_alpha` : les pixels (presque) transparents, comme les marges d'une barre flottante,
+    // ne sont pas floutés.
+    if theme.blur {
+        for (name, ns) in [("bar", "ironbar"), ("launcher", "launcher")] {
+            let _ = writeln!(
+                w,
+                "hl.layer_rule({{ name = \"hyprsimple-{name}-blur\", match = {{ namespace = \"^{ns}$\" }}, blur = true, ignore_alpha = 0.2 }})"
+            );
+        }
+    }
+
     if h.animations.enabled {
         let _ = writeln!(
             w,
@@ -536,6 +550,27 @@ mod tests {
         );
         // Un seul hl.config : `misc` y est inclus, pas dans un second appel.
         assert_eq!(s.matches("hl.config({").count(), 1, "{s}");
+    }
+
+    #[test]
+    fn blur_also_covers_the_bar_and_the_launcher_only_when_the_theme_blurs() {
+        let with = |blur: bool| {
+            generate(
+                &ThemeCfg {
+                    blur,
+                    ..ThemeCfg::default()
+                },
+                &HyprlandCfg::default(),
+                &BarCfg::default(),
+            )
+        };
+        let on = with(true);
+        assert!(
+            on.contains("match = { namespace = \"^ironbar$\" }, blur = true, ignore_alpha = 0.2"),
+            "{on}"
+        );
+        assert!(on.contains("namespace = \"^launcher$\""), "{on}");
+        assert!(!with(false).contains("hl.layer_rule"));
     }
 
     #[test]
