@@ -5,6 +5,7 @@ use protocols::config::is_name;
 use protocols::{Message, Request, Response, Status, WidgetInfo, API_VERSION, MAX_LINE};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Sender};
@@ -41,16 +42,43 @@ impl Drop for Slot {
 #[derive(Default)]
 pub struct State {
     pub widgets: BTreeMap<String, WidgetInfo>,
-    subs: BTreeMap<String, Vec<Sender<WidgetInfo>>>,
+    subs: BTreeMap<String, Vec<Subscriber>>,
     pub fullscreen: bool,
 }
 
 impl State {
     fn publish(&mut self, info: &WidgetInfo) {
         if let Some(v) = self.subs.get_mut(&info.name) {
-            v.retain(|tx| tx.send(info.clone()).is_ok());
+            v.retain(|sub| sub.tx.send(info.clone()).is_ok());
         }
     }
+
+    /// Retire les abonnés dont la connexion est fermée. Un widget qui change rarement (volume,
+    /// batterie) n'écrit jamais : sans ce ménage, chaque redémarrage de la barre laisserait un
+    /// fil bloqué et une connexion comptée, jusqu'à ce que le cœur refuse tout le monde.
+    fn drop_closed(&mut self) {
+        for v in self.subs.values_mut() {
+            v.retain(|sub| !hung_up(&sub.peer));
+        }
+    }
+}
+
+/// Un abonnement `watch` : le canal vers son fil, et sa connexion pour savoir s'il est parti.
+struct Subscriber {
+    tx: Sender<WidgetInfo>,
+    peer: UnixStream,
+}
+
+/// L'autre bout a-t-il fermé la connexion ? Ne lit rien et ne bloque pas.
+fn hung_up(s: &UnixStream) -> bool {
+    let mut p = libc::pollfd {
+        fd: s.as_raw_fd(),
+        events: 0,
+        revents: 0,
+    };
+    // SAFETY: un seul descripteur, ouvert tant que `s` existe, et un délai nul.
+    let n = unsafe { libc::poll(&mut p, 1, 0) };
+    n > 0 && p.revents & (libc::POLLHUP | libc::POLLERR) != 0
 }
 
 pub type Shared = Arc<Mutex<State>>;
@@ -134,9 +162,15 @@ fn handle_request(
                 );
             }
             let (tx, rx) = channel();
+            let peer = s.try_clone()?;
             let current = {
                 let mut g = st.lock().unwrap_or_else(|e| e.into_inner());
-                g.subs.entry(widget.clone()).or_default().push(tx);
+                // Les nouveaux abonnés arrivent quand la barre redémarre : moment du ménage.
+                g.drop_closed();
+                g.subs
+                    .entry(widget.clone())
+                    .or_default()
+                    .push(Subscriber { tx, peer });
                 g.widgets.get(&widget).cloned()
             };
             reply(
@@ -383,6 +417,24 @@ mod tests {
         let gone: Response = serde_json::from_str(&read_line(&mut wr).unwrap().unwrap()).unwrap();
         assert!(matches!(gone, Response::Widget(i) if i.text.is_empty()));
         assert!(st.lock().unwrap().widgets.is_empty());
+    }
+
+    #[test]
+    fn closed_watchers_are_forgotten_even_if_the_widget_stays_quiet() {
+        let (path, st) = start("gone");
+        let watch = || {
+            let mut w = UnixStream::connect(&path).unwrap();
+            w.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            writeln!(w, r#"{{"type":"watch","widget":"volume"}}"#).unwrap();
+            read_line(&mut BufReader::new(w.try_clone().unwrap())).unwrap();
+            w
+        };
+        // Cinq barres successives : aucune mise à jour du widget entre-temps.
+        for _ in 0..5 {
+            drop(watch());
+        }
+        let _last = watch();
+        assert_eq!(st.lock().unwrap().subs["volume"].len(), 1);
     }
 
     #[test]

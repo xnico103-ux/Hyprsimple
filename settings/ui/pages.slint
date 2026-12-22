@@ -407,6 +407,7 @@ export component ThemePage inherits HorizontalLayout {
                 }
                 Btn {
                     y: 20px;
+                    width: 130px;
                     text: "Enregistrer";
                     clicked => { Backend.theme-save(save-name.text); }
                 }
@@ -420,6 +421,7 @@ export component ThemePage inherits HorizontalLayout {
                 }
                 Btn {
                     y: 20px;
+                    width: 130px;
                     text: "Importer";
                     clicked => { Backend.theme-import(import-path.text); }
                 }
@@ -437,7 +439,7 @@ export component ThemePage inherits HorizontalLayout {
                 text <=> Backend.form.th-description;
                 edited(t) => { Backend.edit("theme.description", t); }
             }
-            Hint { text: "Le mode clair ou sombre des autres applications (GTK, Qt, Discord…) se règle dans la page Hyprland, carte « Thème des applications » : auto suit la couleur de fond de ce thème."; }
+            Hint { text: "Le mode clair ou sombre des autres applications (GTK, Qt, Discord…) se règle dans la page Applications, carte « Thème des applications » : auto suit la couleur de fond de ce thème."; }
         }
         Card {
             title: "Couleurs";
@@ -701,21 +703,21 @@ export component BindsPage inherits VerticalLayout {
     alignment: start;
     Card {
         title: "Raccourcis clavier";
-        Hint { text: "Modificateurs : SUPER, SHIFT, CTRL, ALT. Pour « Lancer », l'argument est la commande ($terminal et $launcher sont remplacés par vos choix de la page Hyprland)."; }
+        Hint { text: "Modificateurs : SUPER, SHIFT, CTRL, ALT. Pour « Lancer », l'argument est la commande ($terminal et $launcher sont remplacés par vos choix de la page Applications)."; }
         HorizontalLayout {
             spacing: 8px;
-            ColHead { text: "Modificateurs"; width: 150px; }
-            ColHead { text: "Touche"; width: 110px; }
-            ColHead { text: "Action"; width: 190px; }
+            ColHead { text: "Modificateurs"; width: 130px; }
+            ColHead { text: "Touche"; width: 190px; }
+            ColHead { text: "Action"; width: 140px; }
             ColHead { text: "Argument"; horizontal-stretch: 1; }
             Rectangle { width: 40px; }
         }
         for row[i] in Backend.binds: HorizontalLayout {
             spacing: 8px;
-            LineEdit { width: 150px; text: row.mods; edited(t) => { Backend.row-edit("binds", i, 0, t); } }
-            LineEdit { width: 110px; text: row.key; edited(t) => { Backend.row-edit("binds", i, 1, t); } }
+            LineEdit { width: 130px; text: row.mods; edited(t) => { Backend.row-edit("binds", i, 0, t); } }
+            LineEdit { width: 190px; text: row.key; edited(t) => { Backend.row-edit("binds", i, 1, t); } }
             ComboBox {
-                width: 190px;
+                width: 140px;
                 model: Backend.actions;
                 current-value: row.action;
                 selected(v) => { Backend.row-edit("binds", i, 2, v); }
@@ -936,7 +938,7 @@ export component ProfilesPage inherits VerticalLayout {
             spacing: 8px;
             Rectangle {
                 horizontal-stretch: 1;
-                Text { text: "Configuration principale"; horizontal-alignment: left; vertical-alignment: center; color: Pal.text; }
+                Text { text: "Configuration principale"; width: parent.width; horizontal-alignment: left; vertical-alignment: center; color: Pal.text; }
             }
             Btn {
                 text: Backend.active-profile == "" ? "Actif" : "Activer";
@@ -948,7 +950,7 @@ export component ProfilesPage inherits VerticalLayout {
             spacing: 8px;
             Rectangle {
                 horizontal-stretch: 1;
-                Text { text: p; horizontal-alignment: left; vertical-alignment: center; color: Pal.text; }
+                Text { text: p; width: parent.width; horizontal-alignment: left; vertical-alignment: center; color: Pal.text; }
             }
             Btn {
                 text: Backend.active-profile == p ? "Actif" : "Activer";
@@ -1017,10 +1019,13 @@ export component BootPage inherits VerticalLayout {
     Card {
         title: "Plymouth : état";
         Text { text: Backend.plymouth-status; color: Pal.text; wrap: word-wrap; }
-        Btn {
-            text: Backend.plymouth-busy ? "Reconstruction en cours…" : "Activer Plymouth";
-            enabled: !Backend.plymouth-busy;
-            clicked => { Backend.plymouth-enable(); }
+        HorizontalLayout {
+            alignment: start;
+            Btn {
+                text: Backend.plymouth-busy ? "Reconstruction en cours…" : "Activer Plymouth";
+                enabled: !Backend.plymouth-busy;
+                clicked => { Backend.plymouth-enable(); }
+            }
         }
         Hint { text: "Une fenêtre te demande ton mot de passe, puis l'initramfs est reconstruit (une minute environ, la fenêtre reste utilisable). Une copie de /etc/mkinitcpio.conf est gardée à côté (.hyprsimple.bak). Les paramètres du noyau (« quiet splash ») restent à ajouter à la main : le texte ci-dessus dit où."; }
     }

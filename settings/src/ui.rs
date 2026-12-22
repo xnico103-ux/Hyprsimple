@@ -20,6 +20,55 @@ struct State {
     env: Env,
     /// La fenêtre prend les couleurs du thème actif (sauf si --scheme est donné).
     skin: bool,
+    /// Fond d'un pack mis dans le brouillon par « Utiliser », et celui qu'il remplace.
+    pack_wallpaper: Option<PackWallpaper>,
+}
+
+struct PackWallpaper {
+    path: String,
+    previous: (String, String),
+}
+
+impl State {
+    /// Valide et applique un composant, puis met le brouillon à jour.
+    fn apply(&mut self, comp: Comp) -> Result<crate::service::Via, String> {
+        let toml = self.session.toml(comp)?;
+        let via = self.env.apply(&self.session.profile, comp, &toml)?;
+        self.session.mark_applied(comp);
+        // Le fichier écrit pointe vers la copie : le champ affiche ce qui est réellement lu.
+        if comp == Comp::Wallpaper {
+            let l = store::load_as(&self.env.root, Some(&self.session.profile));
+            let fresh = Session::new(&l.wallpaper, &l.theme, &l.bar, &l.hyprland, &l.core);
+            self.session.revert_component(comp, &fresh);
+        }
+        Ok(via)
+    }
+
+    /// Le brouillon contient-il encore le fond mis par « Utiliser » ?
+    fn has_pack_wallpaper(&self) -> bool {
+        self.pack_wallpaper
+            .as_ref()
+            .is_some_and(|p| self.session.draft.get("wallpaper.path") == p.path)
+    }
+
+    /// Choisit (ou abandonne) le fond d'un pack dans le brouillon.
+    fn set_pack_wallpaper(&mut self, wallpaper: Option<String>) {
+        // Le fond du thème essayé juste avant ne doit pas rester.
+        let ours = self.has_pack_wallpaper();
+        if let Some(old) = self.pack_wallpaper.take().filter(|_| ours) {
+            self.session.draft.set("wallpaper.path", &old.previous.0);
+            self.session.draft.set("wallpaper.kind", &old.previous.1);
+        }
+        let Some(path) = wallpaper else { return };
+        let d = &mut self.session.draft;
+        let previous = (
+            d.get("wallpaper.path").to_string(),
+            d.get("wallpaper.kind").to_string(),
+        );
+        d.set("wallpaper.path", &path);
+        d.set("wallpaper.kind", "auto");
+        self.pack_wallpaper = Some(PackWallpaper { path, previous });
+    }
 }
 type Shared = Rc<RefCell<State>>;
 
@@ -597,7 +646,12 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
     );
     let _ = protocols::themes::seed(); // thèmes du paquet → chez l'utilisateur (supprimables)
     let skin = args.scheme.is_none();
-    let state: Shared = Rc::new(RefCell::new(State { session, env, skin }));
+    let state: Shared = Rc::new(RefCell::new(State {
+        session,
+        env,
+        skin,
+        pack_wallpaper: None,
+    }));
 
     let ui = App::new()?;
     {
@@ -813,18 +867,19 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
         };
         let mut st = s.borrow_mut();
         let b = ui.global::<Backend>();
-        let res = st
-            .session
-            .toml(comp)
-            .and_then(|t| st.env.apply(&st.session.profile, comp, &t));
+        // « Appliquer » sur la page Thème emporte aussi le fond du pack choisi.
+        let with_wallpaper = comp == Comp::Theme && st.has_pack_wallpaper();
+        let res = st.apply(comp).and_then(|via| {
+            if with_wallpaper {
+                st.apply(Comp::Wallpaper)
+                    .map_err(|e| format!("thème appliqué, mais pas son fond d'écran : {e}"))?;
+                st.pack_wallpaper = None;
+            }
+            Ok(via)
+        });
         match res {
             Ok(via) => {
-                st.session.mark_applied(comp);
-                // Le fichier écrit pointe vers la copie : le champ affiche ce qui est réellement lu.
-                if comp == Comp::Wallpaper {
-                    let l = store::load_as(&st.env.root, Some(&st.session.profile));
-                    let fresh = Session::new(&l.wallpaper, &l.theme, &l.bar, &l.hyprland, &l.core);
-                    st.session.revert_component(comp, &fresh);
+                if comp == Comp::Wallpaper || with_wallpaper {
                     push_all(&b, &st);
                 }
                 if comp == Comp::Theme && st.skin {
@@ -909,6 +964,7 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
             Ok(via) => {
                 let l = store::load_as(&st.env.root, Some(&name));
                 st.session = Session::new(&l.wallpaper, &l.theme, &l.bar, &l.hyprland, &l.core);
+                st.pack_wallpaper = None;
                 b.set_warning(ss(&l.warnings.join("\n")));
                 push_all(&b, &st);
                 let n = if name.is_empty() {
@@ -935,11 +991,8 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
             Ok(t) => {
                 st.session.draft.set_theme(&t);
                 // Un pack peut apporter son fond d'écran : il suit le thème à « Appliquer ».
-                if let Some(w) = protocols::themes::pack_wallpaper(&name) {
-                    st.session
-                        .draft
-                        .set("wallpaper.path", &w.display().to_string());
-                }
+                let wallpaper = protocols::themes::pack_wallpaper(&name);
+                st.set_pack_wallpaper(wallpaper.map(|w| w.display().to_string()));
                 push_all(&b, &st);
                 toast(
                     &b,
@@ -1104,4 +1157,39 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
     });
 
     ui.run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pack_wallpaper_follows_the_theme_being_tried() {
+        let mut st = State {
+            session: Session::new(
+                &Default::default(),
+                &Default::default(),
+                &Default::default(),
+                &Default::default(),
+                &Default::default(),
+            ),
+            env: Env::from_system(),
+            skin: false,
+            pack_wallpaper: None,
+        };
+        st.session.draft.set("wallpaper.path", "/a.png");
+        st.session.draft.set("wallpaper.kind", "image");
+        st.set_pack_wallpaper(Some("/pack.mp4".into()));
+        assert!(st.has_pack_wallpaper());
+        assert_eq!(st.session.draft.get("wallpaper.kind"), "auto");
+        // Un thème sans fond rend celui d'avant.
+        st.set_pack_wallpaper(None);
+        assert_eq!(st.session.draft.get("wallpaper.path"), "/a.png");
+        assert_eq!(st.session.draft.get("wallpaper.kind"), "image");
+        // Un fond choisi à la main après « Utiliser » n'est jamais écrasé.
+        st.set_pack_wallpaper(Some("/pack.mp4".into()));
+        st.session.draft.set("wallpaper.path", "/mine.png");
+        st.set_pack_wallpaper(None);
+        assert_eq!(st.session.draft.get("wallpaper.path"), "/mine.png");
+    }
 }
