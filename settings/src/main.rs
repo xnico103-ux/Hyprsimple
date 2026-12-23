@@ -3,6 +3,7 @@ mod boot;
 mod client;
 mod cursor;
 mod initramfs;
+mod labels;
 mod login;
 mod model;
 mod modes;

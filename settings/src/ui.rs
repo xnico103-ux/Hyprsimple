@@ -1,4 +1,5 @@
 //! Colle entre l'interface Slint et le modèle. Aucune logique métier ici.
+use crate::labels;
 use crate::login;
 use crate::model::{
     Comp, Draft, Session, ACTIONS, FITS, KINDS, LAYOUTS, LID_ACTIONS, LOCK_LAYOUTS, POSITIONS,
@@ -82,19 +83,24 @@ thread_local! {
     static STATE: RefCell<Option<Shared>> = const { RefCell::new(None) };
 }
 
+/// Modèle d'une liste déroulante, avec les noms affichés.
 fn strs(v: &[&str]) -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(
-        v.iter().map(|s| SharedString::from(*s)).collect::<Vec<_>>(),
+        v.iter()
+            .map(|s| SharedString::from(labels::label(s)))
+            .collect::<Vec<_>>(),
     ))
 }
 
 fn form_from(d: &Draft) -> Form {
     let g = |k: &str| SharedString::from(d.get(k));
     let b = |k: &str| d.get(k) == "true";
+    // Listes déroulantes : le nom affiché, pas l'identifiant du fichier.
+    let c = |k: &str| SharedString::from(labels::label(d.get(k)));
     Form {
         wp_path: g("wallpaper.path"),
-        wp_kind: g("wallpaper.kind"),
-        wp_fit: g("wallpaper.fit"),
+        wp_kind: c("wallpaper.kind"),
+        wp_fit: c("wallpaper.fit"),
         wp_fps: g("wallpaper.fps"),
         wp_pause_fs: b("wallpaper.pause_on_fullscreen"),
         wp_pause_off: b("wallpaper.pause_when_screen_off"),
@@ -121,33 +127,33 @@ fn form_from(d: &Draft) -> Form {
         th_warn: g("theme.warn"),
         th_danger: g("theme.danger"),
         th_font_mono: g("theme.font_mono"),
-        th_widget_style: g("theme.widget_style"),
-        th_widget_labels: g("theme.widget_labels"),
+        th_widget_style: c("theme.widget_style"),
+        th_widget_labels: c("theme.widget_labels"),
         th_bar_margin: g("theme.bar_margin"),
-        th_lock_layout: g("theme.lock_layout"),
+        th_lock_layout: c("theme.lock_layout"),
         th_lock_size: g("theme.lock_clock_size"),
         th_lock_date: b("theme.lock_show_date"),
         bar_enabled: b("bar.enabled"),
-        bar_position: g("bar.position"),
+        bar_position: c("bar.position"),
         bar_height: g("bar.height"),
         bar_left: g("bar.left"),
         bar_center: g("bar.center"),
         bar_right: g("bar.right"),
         hy_anim: b("hyprland.animations_enabled"),
         hy_speed: g("hyprland.animations_speed"),
-        hy_layout: g("hyprland.layout"),
+        hy_layout: c("hyprland.layout"),
         hy_titlebars: b("hyprland.titlebars"),
         hy_floating: d.get("hyprland.window_mode") == "floating",
         hy_terminal: g("hyprland.terminal"),
         hy_launcher: g("hyprland.launcher"),
         hy_launcher_icons: b("hyprland.launcher_icons"),
         hy_launcher_desc: b("hyprland.launcher_descriptions"),
-        hy_vrr: g("hyprland.vrr"),
+        hy_vrr: c("hyprland.vrr"),
         hy_scanout: b("hyprland.direct_scanout"),
         hy_keyboard: g("hyprland.keyboard_layout"),
         hy_shortcuts: window_shortcuts(d).into(),
         hy_cursor_size: g("hyprland.cursor_size"),
-        hy_scheme: g("hyprland.app_scheme"),
+        hy_scheme: c("hyprland.app_scheme"),
         hy_ws_count: g("hyprland.workspace_count"),
         hy_ws_names: g("hyprland.workspace_names"),
         co_backups: g("core.backups_kept"),
@@ -155,7 +161,7 @@ fn form_from(d: &Draft) -> Form {
         co_lock: g("core.lock_after"),
         co_screen_off: g("core.screen_off_after"),
         co_suspend: g("core.suspend_after"),
-        co_lid: g("core.lid_action"),
+        co_lid: c("core.lid_action"),
         co_lid_external: b("core.lid_keep_awake_external"),
     }
 }
@@ -258,7 +264,7 @@ fn push_rows(b: &Backend, d: &Draft) {
             .map(|r| BindRow {
                 mods: ss(&r[0]),
                 key: ss(&r[1]),
-                action: ss(&r[2]),
+                action: ss(labels::label(&r[2])),
                 arg: ss(&r[3]),
             })
             .collect::<Vec<_>>(),
@@ -697,7 +703,12 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
     b.on_edit(move |key, value| {
         let Some(ui) = w.upgrade() else { return };
         let mut st = s.borrow_mut();
-        if st.session.draft.set(&key, &value) {
+        let value = if labels::CHOICE_FIELDS.contains(&key.as_str()) {
+            labels::id(&value)
+        } else {
+            value.as_str()
+        };
+        if st.session.draft.set(&key, value) {
             ui.global::<Backend>().set_toast(ss(""));
             push_flags(&ui.global::<Backend>(), &st);
             if key.starts_with("bar.") {
@@ -787,7 +798,12 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
             _ => None,
         };
         if let Some(cell) = cell {
-            *cell = value.to_string();
+            // Seule la colonne « Action » des raccourcis est une liste déroulante.
+            *cell = if list.as_str() == "binds" && c == 2 {
+                labels::id(&value).to_string()
+            } else {
+                value.to_string()
+            };
             ui.global::<Backend>().set_toast(ss(""));
             push_flags(&ui.global::<Backend>(), &st);
         }

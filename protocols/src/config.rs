@@ -609,7 +609,7 @@ pub struct HyprlandCfg {
 pub const VRR_MODES: [&str; 3] = ["off", "fullscreen", "games"];
 /// Nom par défaut de l'espace « tiroir ».
 pub const SCRATCHPAD: &str = "tiroir";
-const BINDS_VERSION: u32 = 1;
+const BINDS_VERSION: u32 = 2;
 fn no_binds_version() -> u32 {
     0
 }
@@ -642,6 +642,16 @@ fn window_binds() -> Vec<Bind> {
         v.push(b("", key, BindAction::Exec, cmd));
     }
     v
+}
+
+/// Série 2 : l'aide-mémoire des raccourcis.
+fn help_binds() -> Vec<Bind> {
+    vec![Bind {
+        mods: "SUPER".into(),
+        key: "F1".into(),
+        action: BindAction::Exec,
+        arg: "hyprsimple-core shortcuts".into(),
+    }]
 }
 
 /// Même combinaison, quels que soient la casse et l'ordre des modificateurs.
@@ -727,6 +737,7 @@ impl Default for HyprlandCfg {
         ];
         binds.extend(media_binds());
         binds.extend(window_binds());
+        binds.extend(help_binds());
         for i in 1..=9 {
             let k = i.to_string();
             binds.push(b("SUPER", &k, BindAction::Workspace, &k));
@@ -791,14 +802,17 @@ impl Component for HyprlandCfg {
     /// Un fichier écrit avant `hyprsimple-shot` n'a pas les raccourcis de capture : on les ajoute
     /// (seulement si aucune touche Impr. écran n'est déjà utilisée).
     fn migrate(&mut self) {
-        if self.binds_version < BINDS_VERSION {
-            for n in window_binds() {
+        for (version, set) in [(1, window_binds()), (2, help_binds())] {
+            if self.binds_version >= version {
+                continue;
+            }
+            for n in set {
                 if !self.binds.iter().any(|b| same_keys(b, &n)) {
                     self.binds.push(n);
                 }
             }
-            self.binds_version = BINDS_VERSION;
         }
+        self.binds_version = self.binds_version.max(BINDS_VERSION);
         // Raccourci « tuer la fenêtre figée » : ajouté seulement si la combinaison est libre.
         let kill = "hyprsimple-core kill-active";
         let taken = self

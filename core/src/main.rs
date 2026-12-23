@@ -19,6 +19,7 @@ mod modes;
 mod paths;
 mod server;
 mod session;
+mod shortcuts;
 mod store;
 mod supervisor;
 mod system;
@@ -49,6 +50,7 @@ const USAGE: &str = "usage: hyprsimple-core [run]
        hyprsimple-core dispatch close|fullscreen|exit   action de fenêtre ou de session
        hyprsimple-core launcher <terminal> <fuzzel.ini> [--icons] [--descriptions]
                                                           lanceur d'applications sans doublon (fuzzel)
+       hyprsimple-core shortcuts                aide-mémoire des raccourcis (fuzzel)
        hyprsimple-core memory                   mémoire utilisée par chaque processus du bureau (Hyprsimple, barre…)
        hyprsimple-core session-end              arrête les services Hyprsimple et nettoie l'environnement systemd
        hyprsimple-core modes [--apply]          écrans : mode actuel, meilleur mode (méthode KWin) ; --apply l'applique
@@ -663,6 +665,7 @@ fn main() -> ExitCode {
                 flags.contains(&"--descriptions"),
             )
         }
+        ["shortcuts"] => shortcuts::show(),
         ["memory"] => {
             print!("{}", memory::report());
             ExitCode::SUCCESS

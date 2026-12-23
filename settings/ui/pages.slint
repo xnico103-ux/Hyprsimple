@@ -709,21 +709,21 @@ export component BindsPage inherits VerticalLayout {
     alignment: start;
     Card {
         title: "Raccourcis clavier";
-        Hint { text: "Modificateurs : SUPER, SHIFT, CTRL, ALT. Pour « Lancer », l'argument est la commande ($terminal et $launcher sont remplacés par vos choix de la page Applications). focus et move_window : left, right, up ou down. scratchpad : montre ou cache un espace « tiroir »."; }
+        Hint { text: "Modificateurs : SUPER, SHIFT, CTRL, ALT. Super + F1 affiche l'aide-mémoire. Pour « Lancer », l'argument est la commande ($terminal et $launcher sont remplacés par vos choix de la page Applications). « Changer de fenêtre » et « Déplacer » : left, right, up ou down. « Tiroir » : montre ou cache un espace à part."; }
         HorizontalLayout {
             spacing: 8px;
             ColHead { text: "Modificateurs"; width: 130px; }
-            ColHead { text: "Touche"; width: 190px; }
-            ColHead { text: "Action"; width: 140px; }
+            ColHead { text: "Touche"; width: 210px; }
+            ColHead { text: "Action"; width: 190px; }
             ColHead { text: "Argument"; horizontal-stretch: 1; }
             Rectangle { width: 40px; }
         }
         for row[i] in Backend.binds: HorizontalLayout {
             spacing: 8px;
             LineEdit { width: 130px; text: row.mods; edited(t) => { Backend.row-edit("binds", i, 0, t); } }
-            LineEdit { width: 190px; text: row.key; edited(t) => { Backend.row-edit("binds", i, 1, t); } }
+            LineEdit { width: 210px; text: row.key; edited(t) => { Backend.row-edit("binds", i, 1, t); } }
             ComboBox {
-                width: 140px;
+                width: 190px;
                 model: Backend.actions;
                 current-value: row.action;
                 selected(v) => { Backend.row-edit("binds", i, 2, v); }
@@ -823,7 +823,7 @@ export component HyprlandPage inherits VerticalLayout {
             value <=> Backend.form.hy-vrr;
             selected(v) => { Backend.edit("hyprland.vrr", v); }
         }
-        Hint { text: "fullscreen : quand une fenêtre est en plein écran. games : seulement si elle se déclare comme jeu ou vidéo. off : jamais (à choisir si l'écran scintille). Sans effet sur un écran non compatible."; }
+        Hint { text: "Plein écran : quand une fenêtre occupe l'écran. Jeux et vidéos : seulement si elle se déclare comme telle. Choisir Désactivé si l'écran scintille. Sans effet sur un écran non compatible."; }
         Toggle {
             text: "Affichage direct des jeux en plein écran (moins de latence)";
             checked <=> Backend.form.hy-scanout;
