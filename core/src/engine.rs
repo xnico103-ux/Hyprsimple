@@ -373,9 +373,18 @@ impl Engine {
         let dir = self.dir_for(c, &core.profile);
         let target = dir.join(format!("{}.toml", c.file()));
         let backups = self.paths.backups(&dir);
-        let bak = store::latest_backup(&backups, &target)
-            .ok_or_else(|| "aucune sauvegarde".to_string())?;
-        let text = std::fs::read_to_string(bak).map_err(|e| e.to_string())?;
+        let text = store::previous_state(&backups, &target)
+            .ok_or_else(|| "aucun réglage précédent".to_string())?;
+        // La copie d'un ancien fond a pu être supprimée : mieux vaut refuser qu'un écran noir.
+        if c == Comp::Wallpaper {
+            let cfg = WallpaperCfg::parse(&text)?;
+            if let Some(p) = protocols::wallpaper_store::paths_of(&cfg)
+                .into_iter()
+                .find(|p| p.is_absolute() && !p.exists())
+            {
+                return Err(format!("l'ancien fond n'existe plus : {}", p.display()));
+            }
+        }
         self.apply_locked(name, &text)
     }
 

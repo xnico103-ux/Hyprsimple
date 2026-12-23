@@ -438,6 +438,25 @@ mod tests {
     }
 
     #[test]
+    fn rollback_goes_back_and_forth() {
+        let (path, _) = start("undo");
+        let apply = |n: u32| {
+            let req = format!(r#"{{"type":"apply","component":"theme","toml":"rounding = {n}"}}"#);
+            assert_eq!(ask(&path, &req), Response::Ok);
+        };
+        let undo = || ask(&path, r#"{"type":"rollback","component":"theme"}"#);
+        let file = path.with_file_name("hyprsimple").join("theme.toml");
+        let read = || std::fs::read_to_string(&file).unwrap();
+        apply(5);
+        assert!(matches!(undo(), Response::Error { .. }));
+        apply(7);
+        assert_eq!(undo(), Response::Ok);
+        assert_eq!(read(), "rounding = 5");
+        assert_eq!(undo(), Response::Ok);
+        assert_eq!(read(), "rounding = 7");
+    }
+
+    #[test]
     fn requests_and_garbage() {
         let (path, _) = start("req");
         assert!(

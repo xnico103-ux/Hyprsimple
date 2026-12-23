@@ -44,8 +44,9 @@ fn prune(backups: &Path, target: &Path, keep: usize) {
     }
 }
 
-/// Sauvegarde la plus récente de `target`, si elle existe.
-pub fn latest_backup(backups: &Path, target: &Path) -> Option<PathBuf> {
+/// Contenu de la sauvegarde la plus récente qui diffère du fichier actuel : appliquer deux fois
+/// le même réglage ne doit pas donner un retour arrière sans effet.
+pub fn previous_state(backups: &Path, target: &Path) -> Option<String> {
     let prefix = backup_prefix(target);
     let mut files: Vec<PathBuf> = fs::read_dir(backups)
         .ok()?
@@ -57,7 +58,12 @@ pub fn latest_backup(backups: &Path, target: &Path) -> Option<PathBuf> {
         })
         .collect();
     files.sort();
-    files.pop()
+    let current = fs::read_to_string(target).ok();
+    files
+        .iter()
+        .rev()
+        .filter_map(|p| fs::read_to_string(p).ok())
+        .find(|text| Some(text) != current.as_ref())
 }
 
 /// Applique `content` sur `target`.
@@ -122,6 +128,21 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn previous_state_skips_copies_of_the_current_file() {
+        let d = temp_dir("prev");
+        let (t, b) = (d.join("a.toml"), d.join("bak"));
+        let set = |v| apply(&t, v, &b, 5, |_| Ok(()), || Ok(())).unwrap();
+        set("v1");
+        assert_eq!(previous_state(&b, &t), None);
+        set("v2");
+        set("v2");
+        assert_eq!(previous_state(&b, &t).as_deref(), Some("v1"));
+        // Revenir en arrière puis recommencer ramène au réglage quitté.
+        set("v1");
+        assert_eq!(previous_state(&b, &t).as_deref(), Some("v2"));
     }
 
     #[test]

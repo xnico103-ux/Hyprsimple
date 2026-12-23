@@ -186,6 +186,11 @@ export component App inherits Window {
                     color: Pal.accent;
                     vertical-alignment: center;
                 }
+                if root.comp >= 0 && root.comp < 4 && !Backend.states[root.comp].dirty: Btn {
+                    y: (parent.height - self.height) / 2;
+                    text: "↶ Précédent";
+                    clicked => { Backend.rollback(root.comp); }
+                }
                 if root.comp >= 0: Btn {
                     y: (parent.height - self.height) / 2;
                     text: "Annuler";
@@ -209,14 +214,14 @@ export component App inherits Window {
                 text: Backend.toast;
                 tone: Backend.toast-ok ? Pal.ok : Pal.error;
             }
-            ScrollView {
+            content := ScrollView {
                 vertical-stretch: 1;
                 VerticalLayout {
                     padding-right: 12px;
                     padding-bottom: 12px;
                     alignment: start;
                     if root.page == 0: WallpaperPage { }
-                    if root.page == 1: ThemePage { }
+                    if root.page == 1: ThemePage { scrolled: -content.content-y; }
                     if root.page == 2: BarPage { }
                     if root.page == 3: BindsPage { }
                     if root.page == 4: MonitorsPage { }

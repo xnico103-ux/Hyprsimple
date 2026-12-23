@@ -380,6 +380,8 @@ export component ThemePage inherits HorizontalLayout {
     spacing: 16px;
     alignment: stretch;
     property <string> confirming: "";
+    /// Défilement de la page : l'aperçu le suit pour rester visible pendant qu'on règle les couleurs.
+    in property <length> scrolled;
     VerticalLayout {
         spacing: 16px;
         alignment: start;
@@ -604,14 +606,18 @@ export component ThemePage inherits HorizontalLayout {
             }
         }
     }
-    VerticalLayout {
+    Rectangle {
         horizontal-stretch: 2;
         // Assez large pour que les trois zones de la barre ne se chevauchent pas.
         min-width: 420px;
-        alignment: start;
-        spacing: 8px;
-        Text { text: "Aperçu en direct"; color: Pal.muted; font-size: 12px; }
-        ThemePreview { }
+        preview := VerticalLayout {
+            y: max(0px, min(root.scrolled, parent.height - self.height));
+            width: parent.width;
+            height: self.preferred-height;
+            spacing: 8px;
+            Text { text: "Aperçu en direct"; color: Pal.muted; font-size: 12px; }
+            ThemePreview { }
+        }
     }
 }
 

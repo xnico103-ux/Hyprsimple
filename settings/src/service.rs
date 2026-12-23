@@ -75,6 +75,20 @@ impl Env {
         }
     }
 
+    /// Remet le réglage d'avant le dernier changement. Seul le cœur sait le faire.
+    pub fn rollback(&self, comp: Comp) -> Result<(), String> {
+        let req = Request::Rollback {
+            component: comp.name().into(),
+        };
+        match request_at(&self.sock, &req) {
+            Ok(Response::Ok) => Ok(()),
+            Ok(Response::Error { message }) => Err(message),
+            Ok(_) => Err("réponse inattendue du gestionnaire".into()),
+            Err(ClientError::Failed(e)) => Err(format!("gestionnaire: {e}")),
+            Err(ClientError::Unreachable(_)) => Err("le gestionnaire n'est pas lancé".into()),
+        }
+    }
+
     /// Active un profil (`core.toml` change de profil, le cœur recharge).
     pub fn activate_profile(&self, name: &str, core_toml: &str) -> Result<Via, String> {
         match request_at(&self.sock, &Request::SetProfile { name: name.into() }) {

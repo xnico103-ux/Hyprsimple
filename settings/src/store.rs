@@ -59,29 +59,6 @@ pub fn load_as(root: &Path, profile: Option<&str>) -> Loaded {
     }
 }
 
-/// Date UTC `AAAAMMJJ-HHMMSS-mmm` (largeur fixe : l'ordre alphabétique est chronologique).
-pub fn stamp(now: SystemTime) -> String {
-    let d = now.duration_since(UNIX_EPOCH).unwrap_or_default();
-    let (secs, ms) = (d.as_secs() as i64, d.subsec_millis());
-    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-    // Jour civil depuis l'époque (algorithme de H. Hinnant).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!(
-        "{year:04}{month:02}{day:02}-{:02}{:02}{:02}-{ms:03}",
-        rem / 3600,
-        rem / 60 % 60,
-        rem % 60
-    )
-}
-
 /// Vérifie qu'un TOML est valide pour ce composant.
 pub fn validate(comp: Comp, toml: &str) -> Result<(), String> {
     match comp {
@@ -130,9 +107,13 @@ pub fn write_component(dir: &Path, comp: Comp, toml: &str, keep: usize) -> Resul
     validate(comp, toml).map_err(|e| format!("invalide: {e}"))?;
     let file = dir.join(format!("{}.toml", comp.name()));
     if let Ok(prev) = fs::read_to_string(&file) {
-        let backups = dir.join("backups");
+        // Même dossier et mêmes noms que le cœur : son retour arrière voit aussi ces écritures.
+        let backups = dir.join(".backups");
         let prefix = format!("{}.toml.", comp.name());
-        let name = format!("{prefix}{}.bak", stamp(SystemTime::now()));
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let name = format!("{prefix}{nanos:030}.bak");
         write_atomic(&backups.join(name), &prev).map_err(|e| format!("sauvegarde: {e}"))?;
         prune(&backups, &prefix, keep.max(1));
     }
@@ -213,21 +194,11 @@ mod tests {
     }
 
     #[test]
-    fn stamp_is_utc_and_fixed_width() {
-        let t = UNIX_EPOCH + std::time::Duration::from_millis(1_764_713_045_123); // 2025-12-02 22:04:05.123
-        assert_eq!(stamp(t), "20251202-220405-123");
-        assert_eq!(stamp(UNIX_EPOCH), "19700101-000000-000");
-        // 29 février d'une année bissextile
-        let t = UNIX_EPOCH + std::time::Duration::from_secs(1_709_164_800); // 2024-02-29
-        assert!(stamp(t).starts_with("20240229-"));
-    }
-
-    #[test]
     fn write_backs_up_and_prunes() {
         let d = tmp("write");
         let t = ThemeCfg::default().render().unwrap();
         write_component(&d, Comp::Theme, &t, 2).unwrap(); // premier : pas de sauvegarde
-        assert!(!d.join("backups").exists());
+        assert!(!d.join(".backups").exists());
         for i in 0..4 {
             let c = ThemeCfg {
                 rounding: i,
@@ -236,7 +207,7 @@ mod tests {
             write_component(&d, Comp::Theme, &c.render().unwrap(), 2).unwrap();
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
-        assert_eq!(fs::read_dir(d.join("backups")).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(d.join(".backups")).unwrap().count(), 2);
         assert!(ThemeCfg::load_from(&d).unwrap().rounding == 3);
         assert!(!d.join("theme.toml.tmp").exists());
     }
@@ -249,7 +220,7 @@ mod tests {
         let err = write_component(&d, Comp::Theme, "accent = 'rouge'", 5).unwrap_err();
         assert!(err.starts_with("invalide"));
         assert_eq!(fs::read_to_string(d.join("theme.toml")).unwrap(), t);
-        assert!(!d.join("backups").exists());
+        assert!(!d.join(".backups").exists());
     }
 
     #[test]

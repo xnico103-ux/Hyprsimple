@@ -37,11 +37,16 @@ impl State {
         self.session.mark_applied(comp);
         // Le fichier écrit pointe vers la copie : le champ affiche ce qui est réellement lu.
         if comp == Comp::Wallpaper {
-            let l = store::load_as(&self.env.root, Some(&self.session.profile));
-            let fresh = Session::new(&l.wallpaper, &l.theme, &l.bar, &l.hyprland, &l.core);
-            self.session.revert_component(comp, &fresh);
+            self.reload(comp);
         }
         Ok(via)
+    }
+
+    /// Relit un composant sur le disque, sans toucher aux autres brouillons.
+    fn reload(&mut self, comp: Comp) {
+        let l = store::load_as(&self.env.root, Some(&self.session.profile));
+        let fresh = Session::new(&l.wallpaper, &l.theme, &l.bar, &l.hyprland, &l.core);
+        self.session.revert_component(comp, &fresh);
     }
 
     /// Le brouillon contient-il encore le fond mis par « Utiliser » ?
@@ -898,6 +903,37 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
                 false,
                 &format!("{} non appliqué : {e}", page_label(comp)),
             ),
+        }
+        push_flags(&b, &st);
+    });
+
+    let (w, s) = (ui.as_weak(), state.clone());
+    b.on_rollback(move |comp| {
+        let Some(ui) = w.upgrade() else { return };
+        let Some(&comp) = Comp::ALL.get(comp as usize) else {
+            return;
+        };
+        let mut st = s.borrow_mut();
+        let b = ui.global::<Backend>();
+        match st.env.rollback(comp) {
+            Ok(()) => {
+                st.reload(comp);
+                push_all(&b, &st);
+                if comp == Comp::Theme && st.skin {
+                    if let Ok(t) = st.session.draft.build_theme() {
+                        apply_skin(&ui, &t);
+                    }
+                }
+                toast(
+                    &b,
+                    true,
+                    &format!(
+                        "{} : réglage précédent rétabli. Reclique pour revenir.",
+                        page_label(comp)
+                    ),
+                );
+            }
+            Err(e) => toast(&b, false, &format!("{} inchangé : {e}", page_label(comp))),
         }
         push_flags(&b, &st);
     });
