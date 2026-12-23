@@ -709,7 +709,7 @@ export component BindsPage inherits VerticalLayout {
     alignment: start;
     Card {
         title: "Raccourcis clavier";
-        Hint { text: "Modificateurs : SUPER, SHIFT, CTRL, ALT. Pour « Lancer », l'argument est la commande ($terminal et $launcher sont remplacés par vos choix de la page Applications)."; }
+        Hint { text: "Modificateurs : SUPER, SHIFT, CTRL, ALT. Pour « Lancer », l'argument est la commande ($terminal et $launcher sont remplacés par vos choix de la page Applications). focus et move_window : left, right, up ou down. scratchpad : montre ou cache un espace « tiroir »."; }
         HorizontalLayout {
             spacing: 8px;
             ColHead { text: "Modificateurs"; width: 130px; }
@@ -814,6 +814,22 @@ export component HyprlandPage inherits VerticalLayout {
             value <=> Backend.form.hy-layout;
             selected(v) => { Backend.edit("hyprland.layout", v); }
         }
+    }
+    Card {
+        title: "Jeux et écran";
+        Choice {
+            label: "Adaptation de la fréquence (VRR / FreeSync)";
+            options: Backend.vrr-modes;
+            value <=> Backend.form.hy-vrr;
+            selected(v) => { Backend.edit("hyprland.vrr", v); }
+        }
+        Hint { text: "fullscreen : quand une fenêtre est en plein écran. games : seulement si elle se déclare comme jeu ou vidéo. off : jamais (à choisir si l'écran scintille). Sans effet sur un écran non compatible."; }
+        Toggle {
+            text: "Affichage direct des jeux en plein écran (moins de latence)";
+            checked <=> Backend.form.hy-scanout;
+            flipped(c) => { Backend.edit("hyprland.direct_scanout", c ? "true" : "false"); }
+        }
+        Hint { text: "À désactiver si un jeu affiche un écran noir ou des défauts d'image."; }
     }
 }
 

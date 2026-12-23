@@ -55,15 +55,19 @@ impl Comp {
 pub const KINDS: [&str; 4] = ["auto", "image", "video", "shader"];
 pub const FITS: [&str; 3] = ["fill", "contain", "stretch"];
 pub const POSITIONS: [&str; 2] = ["top", "bottom"];
-pub const LAYOUTS: [&str; 2] = ["dwindle", "master"];
+pub const LAYOUTS: [&str; 4] = ["dwindle", "master", "scrolling", "monocle"];
 pub use protocols::config::LID_ACTIONS;
-pub const ACTIONS: [&str; 7] = [
+pub use protocols::config::VRR_MODES;
+pub const ACTIONS: [&str; 10] = [
     "exec",
     "close",
     "fullscreen",
     "float",
     "workspace",
     "move_to_workspace",
+    "focus",
+    "move_window",
+    "scratchpad",
     "exit",
 ];
 
@@ -207,6 +211,9 @@ fn action_name(a: BindAction) -> &'static str {
         BindAction::Float => "float",
         BindAction::Workspace => "workspace",
         BindAction::MoveToWorkspace => "move_to_workspace",
+        BindAction::Focus => "focus",
+        BindAction::MoveWindow => "move_window",
+        BindAction::Scratchpad => "scratchpad",
         BindAction::Exit => "exit",
     }
 }
@@ -218,6 +225,9 @@ fn parse_action(t: &str) -> Result<BindAction, String> {
         "float" => BindAction::Float,
         "workspace" => BindAction::Workspace,
         "move_to_workspace" => BindAction::MoveToWorkspace,
+        "focus" => BindAction::Focus,
+        "move_window" => BindAction::MoveWindow,
+        "scratchpad" => BindAction::Scratchpad,
         "exit" => BindAction::Exit,
         _ => return Err(format!("action inconnue « {t} »")),
     })
@@ -437,6 +447,8 @@ impl Draft {
         put("hyprland.titlebars", s(h.titlebars));
         put("hyprland.animations_speed", s(h.animations.speed));
         put("hyprland.layout", h.layout.clone());
+        put("hyprland.vrr", h.vrr.clone());
+        put("hyprland.direct_scanout", s(h.direct_scanout));
         put("hyprland.window_mode", h.window_mode.name().to_string());
         put("hyprland.terminal", h.terminal.clone());
         put("hyprland.launcher", h.launcher.clone());
@@ -654,6 +666,10 @@ impl Draft {
             launcher_icons: parse_bool(self.get("hyprland.launcher_icons")),
             launcher_descriptions: parse_bool(self.get("hyprland.launcher_descriptions")),
             layout: self.get("hyprland.layout").to_string(),
+            vrr: self.get("hyprland.vrr").to_string(),
+            direct_scanout: parse_bool(self.get("hyprland.direct_scanout")),
+            // Le brouillon vient d'un fichier déjà complété par `migrate`.
+            binds_version: HyprlandCfg::default().binds_version,
             keyboard_layout: self.get("hyprland.keyboard_layout").trim().to_string(),
             keyboard_variant: self.get("hyprland.keyboard_variant").trim().to_string(),
             titlebars: parse_bool(self.get("hyprland.titlebars")),

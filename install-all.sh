@@ -197,7 +197,7 @@ install_arch() {
     say "Paquets (pacman) : Hyprland, Hyprlock, Hypridle + dépendances de compilation"
     # shellcheck disable=SC2086
     run $SUDO pacman -S --needed $NOCONF hyprland hyprlock hypridle \
-        xdg-desktop-portal-hyprland xdg-desktop-portal-gtk pipewire wireplumber libpulse libnotify foot fuzzel zenity brightnessctl hwdata \
+        xdg-desktop-portal-hyprland xdg-desktop-portal-gtk pipewire wireplumber libpulse libnotify foot fuzzel zenity brightnessctl playerctl hwdata \
         gst-plugins-good gst-plugins-bad gst-libav gst-plugin-va $BUILD_ARCH
     if [ "$IRONBAR" != 1 ]; then
         warn "Ironbar ignoré (--no-ironbar). La barre ne s'affichera pas."
@@ -227,7 +227,7 @@ install_fedora() {
     fi
     # shellcheck disable=SC2086
     run $SUDO dnf $y install hyprland hyprlock hypridle xdg-desktop-portal-hyprland xdg-desktop-portal-gtk \
-        pipewire wireplumber pulseaudio-libs libnotify foot fuzzel zenity brightnessctl hwdata \
+        pipewire wireplumber pulseaudio-libs libnotify foot fuzzel zenity brightnessctl playerctl hwdata \
         gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav $BUILD_FEDORA
     if [ "$IRONBAR" = 1 ] && ! have ironbar; then
         if dnf info ironbar >/dev/null 2>&1; then

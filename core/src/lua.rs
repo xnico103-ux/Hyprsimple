@@ -3,7 +3,7 @@
 //!
 //! Les valeurs ont déjà été validées par `protocols::config` (pas de guillemet, d'antislash
 //! ni de saut de ligne) ; `q()` échappe malgré tout, par défense en profondeur.
-use protocols::config::{BarCfg, BindAction, HyprlandCfg, ThemeCfg, WindowMode};
+use protocols::config::{BarCfg, BindAction, HyprlandCfg, ThemeCfg, WindowMode, SCRATCHPAD};
 use std::fmt::Write;
 
 fn q(s: &str) -> String {
@@ -172,6 +172,8 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
     let _ = writeln!(w, "    resize_on_border = true,");
     // Zone de saisie des bords élargie (15 px par défaut) : plus facile à attraper à la souris.
     let _ = writeln!(w, "    extend_border_grab_area = 20,");
+    // Les fenêtres flottantes s'aimantent entre elles et aux bords de l'écran.
+    let _ = writeln!(w, "    snap = {{ enabled = true }},");
     let _ = writeln!(w, "  }},");
     let _ = writeln!(
         w,
@@ -200,9 +202,20 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
     // son propre fond (logo, ou image aléatoire par défaut) tant que le service n'a pas démarré,
     // d'où un éclair à la connexion. Mêmes clés que l'exemple officiel `hyprland.lua` (qui garde
     // -1 = fond aléatoire et le logo) ; ici 0 = aucun fond par défaut.
+    let vrr = match h.vrr.as_str() {
+        "fullscreen" => 2,
+        "games" => 3,
+        _ => 0,
+    };
     let _ = writeln!(
         w,
-        "  misc = {{ force_default_wallpaper = 0, disable_hyprland_logo = true }},"
+        "  misc = {{ force_default_wallpaper = 0, disable_hyprland_logo = true, vrr = {vrr} }},"
+    );
+    // 2 = « auto » : seulement pour une fenêtre plein écran déclarée comme jeu.
+    let _ = writeln!(
+        w,
+        "  render = {{ direct_scanout = {} }},",
+        if h.direct_scanout { 2 } else { 0 }
     );
     let _ = writeln!(w, "}})\n");
 
@@ -266,6 +279,18 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
             "hl.window_rule({{ name = \"hyprsimple-floating\", match = {{ class = \".*\" }}, float = true }})"
         );
     }
+
+    // Touchpad : trois doigts, à l'horizontale pour changer de bureau (exemple officiel), à la
+    // verticale pour le « tiroir ». Sans touchpad, Hyprland n'en fait rien.
+    let _ = writeln!(
+        w,
+        "hl.gesture({{ fingers = 3, direction = \"horizontal\", action = \"workspace\" }})"
+    );
+    let _ = writeln!(
+        w,
+        "hl.gesture({{ fingers = 3, direction = \"vertical\", action = \"special\", workspace_name = {} }})",
+        q(SCRATCHPAD)
+    );
 
     // Déplacer / redimensionner à la souris (Super + clic gauche / droit), tiling ou flottant.
     let _ = writeln!(
@@ -344,6 +369,14 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
             BindAction::Workspace => format!("hl.dsp.focus({{ workspace = {} }})", q(arg)),
             BindAction::MoveToWorkspace => {
                 format!("hl.dsp.window.move({{ workspace = {} }})", q(arg))
+            }
+            BindAction::Focus => format!("hl.dsp.focus({{ direction = {} }})", q(arg)),
+            BindAction::MoveWindow => {
+                format!("hl.dsp.window.move({{ direction = {} }})", q(arg))
+            }
+            BindAction::Scratchpad => {
+                let name = if arg.is_empty() { SCRATCHPAD } else { arg };
+                format!("hl.dsp.workspace.toggle_special({})", q(name))
             }
             BindAction::Exit => "hl.dsp.exit()".into(),
         };
@@ -538,7 +571,7 @@ mod tests {
             &BarCfg::default(),
         );
         assert!(
-            s.contains("misc = { force_default_wallpaper = 0, disable_hyprland_logo = true }"),
+            s.contains("force_default_wallpaper = 0, disable_hyprland_logo = true, vrr = 2"),
             "{s}"
         );
         assert!(s.contains("suppress_event = \"maximize\""), "{s}");
@@ -700,6 +733,29 @@ mod tests {
         ));
         // Les autres raccourcis restent sans option.
         assert!(s.contains("hl.bind(\"SUPER + Q\", hl.dsp.window.close())"));
+    }
+
+    #[test]
+    fn window_management_and_screen_options() {
+        let mut h = HyprlandCfg::default();
+        let s = generate(&ThemeCfg::default(), &h, &BarCfg::default());
+        for line in [
+            "hl.bind(\"SUPER + left\", hl.dsp.focus({ direction = \"left\" }))",
+            "hl.bind(\"SUPER + SHIFT + up\", hl.dsp.window.move({ direction = \"up\" }))",
+            "hl.bind(\"SUPER + S\", hl.dsp.workspace.toggle_special(\"tiroir\"))",
+            "hl.bind(\"SUPER + mouse_down\", hl.dsp.focus({ workspace = \"e+1\" }))",
+            "action = \"special\", workspace_name = \"tiroir\"",
+            "render = { direct_scanout = 0 }",
+        ] {
+            assert!(s.contains(line), "{line}\n{s}");
+        }
+        h.vrr = "off".into();
+        h.direct_scanout = true;
+        let s = generate(&ThemeCfg::default(), &h, &BarCfg::default());
+        assert!(
+            s.contains("vrr = 0") && s.contains("direct_scanout = 2"),
+            "{s}"
+        );
     }
 
     #[test]

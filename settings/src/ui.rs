@@ -142,6 +142,8 @@ fn form_from(d: &Draft) -> Form {
         hy_launcher: g("hyprland.launcher"),
         hy_launcher_icons: b("hyprland.launcher_icons"),
         hy_launcher_desc: b("hyprland.launcher_descriptions"),
+        hy_vrr: g("hyprland.vrr"),
+        hy_scanout: b("hyprland.direct_scanout"),
         hy_keyboard: g("hyprland.keyboard_layout"),
         hy_shortcuts: window_shortcuts(d).into(),
         hy_cursor_size: g("hyprland.cursor_size"),
@@ -668,6 +670,7 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
         b.set_app_schemes(strs(&["auto", "dark", "light"]));
         b.set_lid_actions(strs(&LID_ACTIONS));
         b.set_actions(strs(&ACTIONS));
+        b.set_vrr_modes(strs(&crate::model::VRR_MODES));
         b.set_widget_styles(strs(&WIDGET_STYLES));
         b.set_widget_labels(strs(&WIDGET_LABELS));
         b.set_lock_layouts(strs(&LOCK_LAYOUTS));

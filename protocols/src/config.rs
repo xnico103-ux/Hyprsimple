@@ -510,6 +510,12 @@ pub enum BindAction {
     Float,
     Workspace,
     MoveToWorkspace,
+    /// Donne le focus à la fenêtre voisine (`arg` : `left`, `right`, `up`, `down`).
+    Focus,
+    /// Déplace la fenêtre active dans la disposition (mêmes directions).
+    MoveWindow,
+    /// Montre ou cache l'espace « tiroir » (`arg` : son nom, `tiroir` par défaut).
+    Scratchpad,
     Exit,
 }
 
@@ -590,6 +596,66 @@ pub struct HyprlandCfg {
     pub workspace_count: u32,
     /// Noms des bureaux : `1=Web, 2=Code`. Un bureau sans nom garde son numéro.
     pub workspace_names: String,
+    /// Adaptation de la fréquence de l'écran (VRR / FreeSync) : `off`, `fullscreen` (fenêtre en
+    /// plein écran) ou `games` (plein écran qui se déclare comme jeu ou vidéo).
+    pub vrr: String,
+    /// Envoie l'image d'un jeu en plein écran directement à l'écran (moins de latence).
+    pub direct_scanout: bool,
+    /// Dernière série de raccourcis par défaut ajoutée à ce fichier : un raccourci supprimé
+    /// ensuite par l'utilisateur ne revient pas.
+    #[serde(default = "no_binds_version")]
+    pub binds_version: u32,
+}
+pub const VRR_MODES: [&str; 3] = ["off", "fullscreen", "games"];
+/// Nom par défaut de l'espace « tiroir ».
+pub const SCRATCHPAD: &str = "tiroir";
+const BINDS_VERSION: u32 = 1;
+fn no_binds_version() -> u32 {
+    0
+}
+
+/// Série 1 : focus et déplacement au clavier, espace « tiroir », molette sur les bureaux et
+/// lecture multimédia (`playerctl`). Dispatchers de l'exemple Lua officiel de Hyprland.
+fn window_binds() -> Vec<Bind> {
+    let b = |mods: &str, key: &str, action, arg: &str| Bind {
+        mods: mods.into(),
+        key: key.into(),
+        action,
+        arg: arg.into(),
+    };
+    let mut v = Vec::new();
+    for d in ["left", "right", "up", "down"] {
+        v.push(b("SUPER", d, BindAction::Focus, d));
+        v.push(b("SUPER SHIFT", d, BindAction::MoveWindow, d));
+    }
+    v.push(b("SUPER", "S", BindAction::Scratchpad, ""));
+    let drawer = format!("special:{SCRATCHPAD}");
+    v.push(b("SUPER SHIFT", "S", BindAction::MoveToWorkspace, &drawer));
+    v.push(b("SUPER", "mouse_down", BindAction::Workspace, "e+1"));
+    v.push(b("SUPER", "mouse_up", BindAction::Workspace, "e-1"));
+    for (key, cmd) in [
+        ("XF86AudioPlay", "playerctl play-pause"),
+        ("XF86AudioPause", "playerctl play-pause"),
+        ("XF86AudioNext", "playerctl next"),
+        ("XF86AudioPrev", "playerctl previous"),
+    ] {
+        v.push(b("", key, BindAction::Exec, cmd));
+    }
+    v
+}
+
+/// Même combinaison, quels que soient la casse et l'ordre des modificateurs.
+fn same_keys(a: &Bind, b: &Bind) -> bool {
+    let mods = |x: &Bind| {
+        let mut m: Vec<String> = x
+            .mods
+            .split_whitespace()
+            .map(str::to_ascii_uppercase)
+            .collect();
+        m.sort();
+        m
+    };
+    a.key.eq_ignore_ascii_case(&b.key) && mods(a) == mods(b)
 }
 /// Touches multimédia du clavier : volume, micro, luminosité. PipeWire (`wpctl`) d'abord, PulseAudio
 /// (`pactl`) en repli ; la luminosité passe par `brightnessctl` (courbe exponentielle, jamais éteint).
@@ -660,6 +726,7 @@ impl Default for HyprlandCfg {
             b("SUPER", "Print", BindAction::Exec, "hyprsimple-shot window"),
         ];
         binds.extend(media_binds());
+        binds.extend(window_binds());
         for i in 1..=9 {
             let k = i.to_string();
             binds.push(b("SUPER", &k, BindAction::Workspace, &k));
@@ -683,6 +750,9 @@ impl Default for HyprlandCfg {
             app_scheme: "auto".into(),
             workspace_count: 0,
             workspace_names: String::new(),
+            vrr: "fullscreen".into(),
+            direct_scanout: false,
+            binds_version: BINDS_VERSION,
         }
     }
 }
@@ -721,6 +791,14 @@ impl Component for HyprlandCfg {
     /// Un fichier écrit avant `hyprsimple-shot` n'a pas les raccourcis de capture : on les ajoute
     /// (seulement si aucune touche Impr. écran n'est déjà utilisée).
     fn migrate(&mut self) {
+        if self.binds_version < BINDS_VERSION {
+            for n in window_binds() {
+                if !self.binds.iter().any(|b| same_keys(b, &n)) {
+                    self.binds.push(n);
+                }
+            }
+            self.binds_version = BINDS_VERSION;
+        }
         // Raccourci « tuer la fenêtre figée » : ajouté seulement si la combinaison est libre.
         let kill = "hyprsimple-core kill-active";
         let taken = self
@@ -765,8 +843,14 @@ impl Component for HyprlandCfg {
         if !(1..=50).contains(&self.animations.speed) {
             return Err("animations.speed doit être entre 1 et 50".into());
         }
-        if !matches!(self.layout.as_str(), "dwindle" | "master") {
-            return Err("layout: dwindle ou master".into());
+        if !matches!(
+            self.layout.as_str(),
+            "dwindle" | "master" | "scrolling" | "monocle"
+        ) {
+            return Err("layout: dwindle, master, scrolling ou monocle".into());
+        }
+        if !VRR_MODES.contains(&self.vrr.as_str()) {
+            return Err("vrr : off, fullscreen ou games".into());
         }
         // Les chaînes finissent dans un fichier Lua : pas de caractères qui sortent d'un littéral.
         let safe = |s: &str| !s.contains(['"', '\\', '\n', '\r', '\0']);
@@ -823,6 +907,11 @@ impl Component for HyprlandCfg {
             );
             if needs_arg && b.arg.is_empty() {
                 return Err(format!("bind {}: arg requis", b.key));
+            }
+            if matches!(b.action, BindAction::Focus | BindAction::MoveWindow)
+                && !matches!(b.arg.as_str(), "left" | "right" | "up" | "down")
+            {
+                return Err(format!("bind {}: arg = left, right, up ou down", b.key));
             }
         }
         Ok(())
@@ -881,6 +970,27 @@ impl Component for BarCfg {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn window_binds_are_added_once_and_never_override() {
+        let old =
+            "binds = [{ mods = \"SUPER\", key = \"s\", action = \"exec\", arg = \"steam\" }]\n";
+        let h = HyprlandCfg::parse(old).unwrap();
+        let s: Vec<_> = h
+            .binds
+            .iter()
+            .filter(|b| b.mods == "SUPER" && b.key.eq_ignore_ascii_case("s"))
+            .collect();
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].arg, "steam");
+        assert!(h.binds.iter().any(|b| b.action == BindAction::Focus));
+        // Supprimé par l'utilisateur après la mise à jour : il ne revient pas.
+        let mut edited = h.clone();
+        edited.binds.retain(|b| b.action != BindAction::Focus);
+        let again = HyprlandCfg::parse(&edited.render().unwrap()).unwrap();
+        assert!(!again.binds.iter().any(|b| b.action == BindAction::Focus));
+        HyprlandCfg::default().validate().unwrap();
+    }
+
     #[test]
     fn old_hyprland_file_gets_media_binds_without_overriding_user_choices() {
         let old = "binds = [{ mods = \"\", key = \"XF86AudioMute\", action = \"exec\", arg = \"mon-mute\" }]\n";
