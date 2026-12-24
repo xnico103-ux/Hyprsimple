@@ -375,6 +375,7 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
         "hl.window_rule({{ name = \"hyprsimple-xwayland-drag\", match = {{ class = \"^$\", title = \"^$\", xwayland = true, float = true, fullscreen = false, pin = false }}, no_focus = true }})"
     );
     let _ = writeln!(w);
+    let monocle = h.layout == "monocle" && h.window_mode != WindowMode::Floating;
     for b in &h.binds {
         let keys = q(&bind_keys(&b.mods, &b.key));
         let arg = &b.arg;
@@ -391,6 +392,10 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
             BindAction::MoveToWorkspace => {
                 format!("hl.dsp.window.move({{ workspace = {} }})", q(arg))
             }
+            // En « monocle », les fenêtres cachées sont exclues du focus directionnel
+            // (Hyprland 0.57) : gauche / droite passent par les messages de la disposition.
+            BindAction::Focus if monocle && arg == "left" => "hl.dsp.layout(\"cycleprev\")".into(),
+            BindAction::Focus if monocle && arg == "right" => "hl.dsp.layout(\"cyclenext\")".into(),
             BindAction::Focus => format!("hl.dsp.focus({{ direction = {} }})", q(arg)),
             BindAction::MoveWindow => {
                 format!("hl.dsp.window.move({{ direction = {} }})", q(arg))
@@ -790,6 +795,23 @@ mod tests {
         std::fs::write(dir.join("conf/input.lua"), "hl.gesture({ fingers = 3 })\n").unwrap();
         assert!(user_has_gestures(&dir, 2));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn monocle_cycles_windows_instead_of_looking_sideways() {
+        let mut h = HyprlandCfg {
+            layout: "monocle".into(),
+            ..Default::default()
+        };
+        let s = generate(&ThemeCfg::default(), &h, &BarCfg::default());
+        assert!(
+            s.contains("hl.bind(\"SUPER + right\", hl.dsp.layout(\"cyclenext\"))"),
+            "{s}"
+        );
+        // En fenêtres flottantes, la disposition ne cache rien : directions normales.
+        h.window_mode = WindowMode::Floating;
+        let s = generate(&ThemeCfg::default(), &h, &BarCfg::default());
+        assert!(!s.contains("cyclenext"), "{s}");
     }
 
     #[test]
