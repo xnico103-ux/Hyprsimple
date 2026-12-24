@@ -1696,6 +1696,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hyprsimple-notify"
+version = "0.1.0"
+dependencies = [
+ "zbus",
+]
+
+[[package]]
 name = "hyprsimple-panel"
 version = "0.1.0"
 dependencies = [

@@ -2,7 +2,7 @@
 
 Principe directeur : **aucun composant n'est indispensable aux autres**. Chaque brique est un
 programme (ou un service systemd) indépendant ; si l'une s'arrête, les autres continuent. Le tout
-est 100 % Wayland, sans démon de notification ni autre processus de fond que les widgets.
+est 100 % Wayland, sans démon de notification (`hyprsimple-notify` est lancé par D-Bus à la demande puis se ferme) ni autre processus de fond que les widgets.
 
 ## Les crates
 

@@ -18,7 +18,7 @@ mkdir -p "$BIN" "$UNITS" "$HYPR/hyprsimple"
 if [ "${1:-}" = "--from-source" ]; then
     cd "$(dirname "$0")"
     cargo build --release --workspace
-    for b in hyprsimple-core hyprsimple-wallpaper hyprset hyprsimple-widget-clock hyprsimple-widget-sysinfo hyprsimple-widget-battery hyprsimple-widget-volume hyprsimple-monitor hyprsimple-panel hyprsimple-shot hyprsimple-capture hyprsimple-askpass; do
+    for b in hyprsimple-core hyprsimple-wallpaper hyprset hyprsimple-widget-clock hyprsimple-widget-sysinfo hyprsimple-widget-battery hyprsimple-widget-volume hyprsimple-monitor hyprsimple-panel hyprsimple-shot hyprsimple-capture hyprsimple-askpass hyprsimple-notify; do
         install -m755 "target/release/$b" "$BIN/$b"
     done
     cp systemd/*.service systemd/*.target "$UNITS/"
@@ -68,6 +68,36 @@ rm -f "$BIN/hyprsimple-settings" "$DATA/applications/hyprsimple-settings.desktop
 
 # Thèmes fournis : copiés chez toi une seule fois (tu peux les supprimer, ils ne reviennent pas).
 "$BIN/hyprsimple-core" theme seed
+
+# Notifications : un service D-Bus lancé à la demande (pas un démon), seulement si aucun autre
+# serveur de notifications n'est installé. Le fichier de KDE ne compte pas : sous Hyprland il attend
+# Plasma, qui ne tourne pas, et les applications restent bloquées.
+NOTIF="$DATA/dbus-1/services/org.freedesktop.Notifications.service"
+MARK='# Généré par Hyprsimple'
+other=""
+IFS_OLD="$IFS"; IFS=:
+for d in $DATA ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
+    for f in "$d"/dbus-1/services/*.service; do
+        [ -f "$f" ] || continue
+        grep -qx 'Name=org.freedesktop.Notifications' "$f" || continue
+        grep -q "^$MARK" "$f" && continue
+        grep -q 'plasma_waitforname' "$f" && continue
+        other="$f"
+    done
+done
+IFS="$IFS_OLD"
+if [ -z "$other" ]; then
+    mkdir -p "${NOTIF%/*}"
+    printf '%s (supprime ce fichier pour désactiver les notifications)\n[D-BUS Service]\nName=org.freedesktop.Notifications\nExec=%s\n' \
+        "$MARK" "$BIN/hyprsimple-notify" > "$NOTIF"
+else
+    echo "Un autre service de notifications est installé ($other) : hyprsimple-notify n'est pas activé."
+    if grep -qs "^$MARK" "$NOTIF"; then rm -f "$NOTIF"; fi
+fi
+# Le bus relit ses fichiers de service sans attendre la prochaine connexion.
+if command -v busctl >/dev/null 2>&1; then
+    busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig >/dev/null 2>&1 || true
+fi
 
 # Le fichier Lua généré doit exister avant que Hyprland ne le require.
 "$BIN/hyprsimple-core" generate
