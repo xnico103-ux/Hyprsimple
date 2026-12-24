@@ -1,0 +1,82 @@
+import { LineEdit } from "std-widgets.slint";
+import { Backend, Card, Field, Choice, Toggle, Btn } from "../common.slint";
+import { Hint, ColHead } from "widgets.slint";
+
+export component WallpaperPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
+        title: "Source par défaut";
+        Field {
+            label: "Fichier (image, WebP animé, MP4, shader GLSL)";
+            placeholder: "~/Images/fond.png";
+            text <=> Backend.form.wp-path;
+            show-browse: true;
+            browse => { Backend.browse("wallpaper.path", 0); }
+            edited(t) => { Backend.edit("wallpaper.path", t); }
+            hint: "Vide = aucun fond d'écran (le moteur ne dessine rien).";
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            Choice {
+                label: "Type";
+                options: Backend.kinds;
+                value <=> Backend.form.wp-kind;
+                selected(v) => { Backend.edit("wallpaper.kind", v); }
+            }
+            Choice {
+                label: "Ajustement";
+                options: Backend.fits;
+                value <=> Backend.form.wp-fit;
+                selected(v) => { Backend.edit("wallpaper.fit", v); }
+            }
+            Field {
+                label: "Images par seconde max (1 à 240)";
+                text <=> Backend.form.wp-fps;
+                edited(t) => { Backend.edit("wallpaper.fps", t); }
+            }
+        }
+    }
+    Card {
+        title: "Économies";
+        Toggle {
+            text: "Suspendre en plein écran";
+            checked <=> Backend.form.wp-pause-fs;
+            flipped(c) => { Backend.edit("wallpaper.pause_on_fullscreen", c ? "true" : "false"); }
+        }
+        Toggle {
+            text: "Suspendre quand l'écran est éteint";
+            checked <=> Backend.form.wp-pause-off;
+            flipped(c) => { Backend.edit("wallpaper.pause_when_screen_off", c ? "true" : "false"); }
+        }
+        Toggle {
+            text: "Décodage vidéo matériel (VA-API) si disponible";
+            checked <=> Backend.form.wp-hw;
+            flipped(c) => { Backend.edit("wallpaper.hw_decode", c ? "true" : "false"); }
+        }
+    }
+    Card {
+        title: "Réglage par écran";
+        Hint { text: "Remplace la source par défaut pour un écran précis (nom Wayland, ex. DP-1 ou eDP-1)."; }
+        if Backend.outputs.length > 0: HorizontalLayout {
+            spacing: 8px;
+            ColHead { text: "Écran"; width: 140px; }
+            ColHead { text: "Fichier"; horizontal-stretch: 1; }
+            ColHead { text: "fps"; width: 70px; }
+            Rectangle { width: 40px; }
+            Rectangle { width: 40px; }
+        }
+        for row[i] in Backend.outputs: HorizontalLayout {
+            spacing: 8px;
+            LineEdit { width: 140px; text: row.name; edited(t) => { Backend.row-edit("outputs", i, 0, t); } }
+            LineEdit { horizontal-stretch: 1; text: row.path; edited(t) => { Backend.row-edit("outputs", i, 1, t); } }
+            Btn { text: "…"; clicked => { Backend.browse("outputs", i); } }
+            LineEdit { width: 70px; text: row.fps; edited(t) => { Backend.row-edit("outputs", i, 2, t); } }
+            Btn { text: "✕"; danger: true; clicked => { Backend.row-remove("outputs", i); } }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Btn { text: "+ Ajouter un écran"; clicked => { Backend.row-add("outputs"); } }
+        }
+    }
+}

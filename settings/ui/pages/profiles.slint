@@ -1,0 +1,60 @@
+import { Backend, Pal, Card, Field, Btn } from "../common.slint";
+import { Hint } from "widgets.slint";
+
+export component ProfilesPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    property <string> new-name;
+    Card {
+        title: "Profils";
+        Hint { text: "Un profil regroupe fond d'écran, thème, barre et réglages Hyprland. Changer de profil abandonne les modifications non appliquées."; }
+        Text {
+            text: "Actif : " + (Backend.active-profile == "" ? "configuration principale" : Backend.active-profile);
+            color: Pal.text;
+            font-weight: 600;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                horizontal-stretch: 1;
+                Text { text: "Configuration principale"; width: parent.width; horizontal-alignment: left; vertical-alignment: center; color: Pal.text; }
+            }
+            Btn {
+                text: Backend.active-profile == "" ? "Actif" : "Activer";
+                enabled: Backend.active-profile != "";
+                clicked => { Backend.profile-activate(""); }
+            }
+        }
+        for p in Backend.profiles: HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                horizontal-stretch: 1;
+                Text { text: p; width: parent.width; horizontal-alignment: left; vertical-alignment: center; color: Pal.text; }
+            }
+            Btn {
+                text: Backend.active-profile == p ? "Actif" : "Activer";
+                enabled: Backend.active-profile != p;
+                clicked => { Backend.profile-activate(p); }
+            }
+        }
+        Field {
+            label: "Nom du nouveau profil (a-z, 0-9, - et _)";
+            text <=> root.new-name;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Btn { text: "Créer (valeurs par défaut)"; clicked => { Backend.profile-create(root.new-name); } }
+            Btn { text: "Dupliquer l'actif"; clicked => { Backend.profile-duplicate(root.new-name); } }
+        }
+    }
+    Card {
+        title: "Général";
+        Field {
+            label: "Sauvegardes conservées par fichier (1 à 100)";
+            text <=> Backend.form.co-backups;
+            edited(t) => { Backend.edit("core.backups_kept", t); }
+        }
+        Hint { text: "Les widgets (horloge, CPU, batterie…) ne tournent que s'ils sont placés dans la barre (page Barre) ; retirés de la barre, ils s'arrêtent."; }
+    }
+}

@@ -1,0 +1,26 @@
+import { Backend, Card, Field } from "../common.slint";
+import { Hint } from "widgets.slint";
+
+export component WorkspacesPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
+        title: "Bureaux virtuels";
+        HorizontalLayout {
+            spacing: 12px;
+            Field {
+                label: "Bureaux toujours présents (0 à 20)";
+                hint: "0 : créés à l'usage, comme par défaut.";
+                text <=> Backend.form.hy-ws-count;
+                edited(t) => { Backend.edit("hyprland.workspace_count", t); }
+            }
+        }
+        Hint { text: "Super + 1…9 change de bureau, Super + Maj + 1…9 y envoie la fenêtre (modifiable dans Raccourcis). Un bureau « toujours présent » apparaît dans la barre même vide ; les autres naissent quand on y va et disparaissent vides. Nom facultatif, affiché dans la barre :"; }
+        for ws in Backend.ws-rows: Field {
+            label: "Bureau " + ws.n;
+            placeholder: "(sans nom)";
+            text: ws.name;
+            edited(t) => { Backend.ws-name(ws.n, t); }
+        }
+    }
+}

@@ -1,0 +1,37 @@
+import { LineEdit, ComboBox } from "std-widgets.slint";
+import { Backend, Card, Btn } from "../common.slint";
+import { Hint, ColHead } from "widgets.slint";
+
+export component BindsPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
+        title: "Raccourcis clavier";
+        Hint { text: "Modificateurs : SUPER, SHIFT, CTRL, ALT. Super + F1 affiche l'aide-mémoire. Pour « Lancer », l'argument est la commande ($terminal et $launcher sont remplacés par vos choix de la page Applications). « Changer de fenêtre » et « Déplacer » : left, right, up ou down. « Tiroir » : montre ou cache un espace à part."; }
+        HorizontalLayout {
+            spacing: 8px;
+            ColHead { text: "Modificateurs"; width: 130px; }
+            ColHead { text: "Touche"; width: 210px; }
+            ColHead { text: "Action"; width: 190px; }
+            ColHead { text: "Argument"; horizontal-stretch: 1; }
+            Rectangle { width: 40px; }
+        }
+        for row[i] in Backend.binds: HorizontalLayout {
+            spacing: 8px;
+            LineEdit { width: 130px; text: row.mods; edited(t) => { Backend.row-edit("binds", i, 0, t); } }
+            LineEdit { width: 210px; text: row.key; edited(t) => { Backend.row-edit("binds", i, 1, t); } }
+            ComboBox {
+                width: 190px;
+                model: Backend.actions;
+                current-value: row.action;
+                selected(v) => { Backend.row-edit("binds", i, 2, v); }
+            }
+            LineEdit { horizontal-stretch: 1; text: row.arg; edited(t) => { Backend.row-edit("binds", i, 3, t); } }
+            Btn { text: "✕"; danger: true; clicked => { Backend.row-remove("binds", i); } }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Btn { text: "+ Ajouter un raccourci"; clicked => { Backend.row-add("binds"); } }
+        }
+    }
+}

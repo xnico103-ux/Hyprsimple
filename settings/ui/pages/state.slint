@@ -1,0 +1,34 @@
+import { Backend, Pal, Card, Btn } from "../common.slint";
+
+export component StatePage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
+        title: "Gestionnaire central";
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle {
+                width: 12px;
+                height: 12px;
+                y: 4px;
+                border-radius: 6px;
+                background: Backend.core-running ? Pal.ok : Pal.error;
+            }
+            Text {
+                text: Backend.core-running ? "En marche" : "Cœur non lancé : les réglages seront écrits directement sur disque.";
+                color: Pal.text;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+        for r in Backend.status-rows: HorizontalLayout {
+            spacing: 12px;
+            Text { text: r.label; color: Pal.muted; width: 180px; }
+            Text { text: r.value; color: Pal.text; wrap: word-wrap; horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Btn { text: "Actualiser"; clicked => { Backend.refresh-status(); } }
+        }
+    }
+}

@@ -1,0 +1,66 @@
+import { Backend, Pal, Card, MeterRow } from "../common.slint";
+import { Hint } from "widgets.slint";
+
+component Meter inherits Rectangle {
+    in property <MeterRow> data;
+    height: 62px;
+    property <color> fill: data.value >= 90 ? Pal.error : data.value >= 75 ? Pal.warn : Pal.accent;
+    VerticalLayout {
+        padding-top: 4px;
+        padding-bottom: 4px;
+        spacing: 7px;
+        HorizontalLayout {
+            Text { text: data.title; color: Pal.text; font-size: 14px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+            Text {
+                text: data.known ? Math.round(data.value) + "%" : "n/d";
+                color: data.known ? root.fill : Pal.muted;
+                font-family: Pal.mono;
+                font-size: 20px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+        }
+        Rectangle {
+            height: 6px;
+            border-radius: 3px;
+            background: Pal.text.with-alpha(0.09);
+            Rectangle {
+                x: 0;
+                width: data.known ? max(parent.height, parent.width * Math.min(data.value, 100) / 100) : 0;
+                height: parent.height;
+                border-radius: 3px;
+                background: root.fill;
+                animate width { duration: 250ms; easing: ease-out; }
+            }
+            // Graduations 25 / 50 / 75 % : repères de lecture, comme sur un instrument.
+            for q in [1, 2, 3]: Rectangle {
+                x: parent.width * q / 4 - 0.5px;
+                width: 1px;
+                background: Pal.surface;
+            }
+        }
+        Text { text: data.detail; color: Pal.muted; font-family: Pal.mono; font-size: 11px; overflow: elide; }
+    }
+}
+
+export component MonitorPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
+        title: "Processeur";
+        for r in Backend.mon-cpu: Meter { data: r; }
+    }
+    Card {
+        title: "Mémoire";
+        for r in Backend.mon-mem: Meter { data: r; }
+    }
+    if Backend.mon-gpus.length > 0: Card {
+        title: "Carte graphique";
+        for r in Backend.mon-gpus: Meter { data: r; }
+    }
+    Card {
+        title: "Stockage";
+        for r in Backend.mon-disks: Meter { data: r; }
+    }
+    Hint { text: "Mesures actualisées chaque seconde tant que cette page est ouverte. La même vue existe en fenêtre séparée : Super + Échap (hyprsimple-monitor)."; }
+}

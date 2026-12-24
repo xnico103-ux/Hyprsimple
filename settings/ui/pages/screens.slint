@@ -1,0 +1,44 @@
+import { LineEdit } from "std-widgets.slint";
+import { Backend, Card, Toggle, Btn } from "../common.slint";
+import { Hint, ColHead } from "widgets.slint";
+
+export component MonitorsPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
+        title: "Écrans";
+        Hint { text: "Nom de sortie (DP-1, HDMI-A-1, eDP-1…). Un nom vide s'applique à tous les autres écrans. Mode : max (résolution et fréquence les plus hautes, réglées tout seul), preferred (le mode que l'écran déclare préféré, souvent 60 Hz) ou 1920x1080@144. Sans ligne pour un écran, c'est max. Position : auto ou 1920x0."; }
+        HorizontalLayout {
+            spacing: 8px;
+            ColHead { text: "Nom"; width: 140px; }
+            ColHead { text: "Mode"; width: 190px; }
+            ColHead { text: "Position"; width: 120px; }
+            ColHead { text: "Échelle"; width: 80px; }
+            ColHead { text: "Éteint"; width: 60px; }
+            Rectangle { horizontal-stretch: 1; }
+            Rectangle { width: 40px; }
+        }
+        for row[i] in Backend.monitors: HorizontalLayout {
+            spacing: 8px;
+            LineEdit { width: 140px; text: row.name; edited(t) => { Backend.row-edit("monitors", i, 0, t); } }
+            LineEdit { width: 190px; text: row.mode; edited(t) => { Backend.row-edit("monitors", i, 1, t); } }
+            LineEdit { width: 120px; text: row.position; edited(t) => { Backend.row-edit("monitors", i, 2, t); } }
+            LineEdit { width: 80px; text: row.scale; edited(t) => { Backend.row-edit("monitors", i, 3, t); } }
+            Toggle {
+                width: 60px;
+                checked: row.disabled;
+                flipped(c) => { Backend.row-edit("monitors", i, 4, c ? "true" : "false"); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Btn { text: "✕"; danger: true; clicked => { Backend.row-remove("monitors", i); } }
+        }
+        if Backend.monitors.length == 0: Hint { text: "Aucun réglage : Hyprland choisit automatiquement."; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            Btn { text: "+ Ajouter un écran"; clicked => { Backend.row-add("monitors"); } }
+            Btn { text: "Fréquence maximale"; clicked => { Backend.monitors-best(); } }
+        }
+        Hint { text: "« Fréquence maximale » écrit en dur (au lieu de max) : lit les modes réels de chaque écran branché et remplit le mode avec la résolution la plus haute à la fréquence la plus haute (ex. 2560x1440@165). Rien n'est appliqué avant « Appliquer ». « preferred » reprend le mode que l'écran déclare préféré : souvent 60 Hz."; }
+    }
+}

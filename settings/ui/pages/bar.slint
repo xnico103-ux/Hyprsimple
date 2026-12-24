@@ -1,0 +1,85 @@
+import { Backend, Pal, Card, Field, Choice, Toggle, Btn } from "../common.slint";
+import { Hint } from "widgets.slint";
+
+export component BarPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
+        title: "Barre (Ironbar)";
+        Toggle {
+            text: "Afficher la barre";
+            checked <=> Backend.form.bar-enabled;
+            flipped(c) => { Backend.edit("bar.enabled", c ? "true" : "false"); }
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            Choice {
+                label: "Position";
+                options: Backend.positions;
+                value <=> Backend.form.bar-position;
+                selected(v) => { Backend.edit("bar.position", v); }
+            }
+            Field {
+                label: "Hauteur (16 à 96 px)";
+                text <=> Backend.form.bar-height;
+                edited(t) => { Backend.edit("bar.height", t); }
+            }
+        }
+    }
+    Card {
+        title: "Dans la barre";
+        Hint { text: "Ordre d'affichage dans chaque zone, de gauche à droite. ◀ ▶ changent l'ordre, ✕ retire le module (horloge comprise)."; }
+        for row in Backend.bar-rows: HorizontalLayout {
+            spacing: 6px;
+            Text {
+                width: 64px;
+                vertical-alignment: center;
+                text: row.zone == "left" ? "Gauche" : row.zone == "center" ? "Centre" : "Droite";
+                color: Pal.muted;
+                font-size: 11px;
+            }
+            Text { horizontal-stretch: 1; vertical-alignment: center; text: row.title; color: Pal.text; font-size: 14px; overflow: elide; }
+            Btn { text: "◀"; enabled: !row.first; clicked => { Backend.bar-move(row.id, -1); } }
+            Btn { text: "▶"; enabled: !row.last; clicked => { Backend.bar-move(row.id, 1); } }
+            Btn { text: "✕"; danger: true; clicked => { Backend.bar-place(row.id, ""); } }
+        }
+    }
+    Card {
+        title: "Ajouter un module";
+        Hint { text: "Choisissez où placer chaque module ; un nouveau clic sur la zone active le retire. Les widgets démarrent dès qu'ils sont dans la barre."; }
+        for row in Backend.catalog: HorizontalLayout {
+            spacing: 6px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text { text: row.title; color: Pal.text; font-size: 14px; font-weight: 600; }
+                Text { text: row.desc; color: Pal.muted; font-size: 11px; overflow: elide; }
+            }
+            for z[zi] in [["left", "Gauche"], ["center", "Centre"], ["right", "Droite"]]: Btn {
+                width: 72px;
+                text: z[1];
+                primary: row.zone == z[0];
+                clicked => { Backend.bar-place(row.id, row.zone == z[0] ? "" : z[0]); }
+            }
+        }
+    }
+    Card {
+        title: "Modules (avancé)";
+        Hint { text: "Séparés par des virgules. Modules Ironbar (workspaces, clock, tray, volume…) ou widget:<nom> pour un widget Hyprsimple."; }
+        Field {
+            label: "Gauche";
+            text <=> Backend.form.bar-left;
+            edited(t) => { Backend.edit("bar.left", t); }
+        }
+        Field {
+            label: "Centre";
+            text <=> Backend.form.bar-center;
+            edited(t) => { Backend.edit("bar.center", t); }
+        }
+        Field {
+            label: "Droite";
+            text <=> Backend.form.bar-right;
+            edited(t) => { Backend.edit("bar.right", t); }
+        }
+    }
+}

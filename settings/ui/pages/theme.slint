@@ -1,0 +1,310 @@
+import { Slider, ListView } from "std-widgets.slint";
+import { Backend, Pal, Card, Field, Choice, Toggle, Btn, ThemeRow } from "../common.slint";
+import { Hint } from "widgets.slint";
+import { ThemePreview } from "theme_preview.slint";
+
+component ThemeTile inherits Rectangle {
+    in property <ThemeRow> t;
+    in property <bool> confirm: false;
+    callback choose();
+    callback remove();
+    callback ask-remove();
+    callback cancel-remove();
+    height: 56px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: root.t.active ? Pal.accent : Pal.line;
+    background: root.t.active ? Pal.line.with-alpha(0.6) : transparent;
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 12px;
+        Rectangle {
+            width: 52px;
+            border-radius: 8px;
+            background: root.t.bg;
+            border-width: 1px;
+            border-color: Pal.line;
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 4px;
+                    Rectangle { width: 10px; height: 10px; border-radius: 5px; background: root.t.accent; }
+                    Rectangle { width: 10px; height: 10px; border-radius: 5px; background: root.t.fg; }
+                    Rectangle { width: 10px; height: 10px; border-radius: 5px; background: root.t.surface; border-width: 1px; border-color: Pal.line; }
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.t.name; font-weight: 700; color: Pal.text; overflow: elide; }
+            Text { text: root.t.description; font-size: 11px; color: Pal.muted; overflow: elide; }
+        }
+        Btn {
+            text: root.t.active ? "En cours" : "Utiliser";
+            enabled: !root.t.active;
+            primary: !root.t.active;
+            clicked => { root.choose(); }
+        }
+        if root.t.removable && !root.confirm: Btn {
+            text: "Supprimer";
+            danger: true;
+            clicked => { root.ask-remove(); }
+        }
+        if root.t.removable && root.confirm: Btn {
+            text: "Confirmer la suppression";
+            danger: true;
+            clicked => { root.remove(); }
+        }
+        if root.t.removable && root.confirm: Btn {
+            text: "Non";
+            clicked => { root.cancel-remove(); }
+        }
+    }
+}
+
+export component ThemePage inherits HorizontalLayout {
+    spacing: 16px;
+    alignment: stretch;
+    property <string> confirming: "";
+    /// Défilement de la page : l'aperçu le suit pour rester visible pendant qu'on règle les couleurs.
+    in property <length> scrolled;
+    VerticalLayout {
+        spacing: 16px;
+        alignment: start;
+        horizontal-stretch: 3;
+        Card {
+            title: "Thèmes installés";
+            Hint { text: "« Utiliser » charge le thème dans l'aperçu ; « Appliquer » (en haut) l'active partout : fenêtres, barre, widgets, verrouillage et cette fenêtre. Un thème supprimé ne revient pas."; }
+            ListView {
+                height: 232px;
+                for t in Backend.themes: ThemeTile {
+                    t: t;
+                    confirm: root.confirming == t.name;
+                    choose => { root.confirming = ""; Backend.theme-use(t.name); }
+                    ask-remove => { root.confirming = t.name; }
+                    cancel-remove => { root.confirming = ""; }
+                    remove => { root.confirming = ""; Backend.theme-delete(t.name); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                save-name := Field {
+                    label: "Garder le réglage actuel comme thème";
+                    placeholder: "mon-theme";
+                    hint: "Lettres minuscules, chiffres, - et _.";
+                }
+                Btn {
+                    y: 20px;
+                    width: 130px;
+                    text: "Enregistrer";
+                    clicked => { Backend.theme-save(save-name.text); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                import-path := Field {
+                    label: "Importer un thème (dossier, theme.toml ou .tar.gz)";
+                    placeholder: "/chemin/vers/mon-theme";
+                    hint: "Un pack peut apporter CSS de barre, fond d'écran et polices. Il n'est jamais appliqué d'office.";
+                }
+                Btn {
+                    y: 20px;
+                    width: 130px;
+                    text: "Importer";
+                    clicked => { Backend.theme-import(import-path.text); }
+                }
+            }
+        }
+        Card {
+            title: "Identité";
+            Field {
+                label: "Nom du thème";
+                text <=> Backend.form.th-name;
+                edited(t) => { Backend.edit("theme.name", t); }
+            }
+            Field {
+                label: "Description";
+                text <=> Backend.form.th-description;
+                edited(t) => { Backend.edit("theme.description", t); }
+            }
+            Hint { text: "Le mode clair ou sombre des autres applications (GTK, Qt, Discord…) se règle dans la page Applications, carte « Thème des applications » : auto suit la couleur de fond de ce thème."; }
+        }
+        Card {
+            title: "Couleurs";
+            Field {
+                label: "Fond";
+                show-swatch: true;
+                swatch: Backend.preview.bg;
+                text <=> Backend.form.th-bg;
+                edited(t) => { Backend.edit("theme.background", t); }
+            }
+            Field {
+                label: "Surface (pastilles, champs)";
+                show-swatch: true;
+                swatch: Backend.preview.surface;
+                text <=> Backend.form.th-surface;
+                edited(t) => { Backend.edit("theme.surface", t); }
+            }
+            Field {
+                label: "Texte";
+                show-swatch: true;
+                swatch: Backend.preview.fg;
+                text <=> Backend.form.th-fg;
+                edited(t) => { Backend.edit("theme.foreground", t); }
+            }
+            Field {
+                label: "Texte secondaire";
+                show-swatch: true;
+                swatch: Backend.preview.muted;
+                text <=> Backend.form.th-muted;
+                edited(t) => { Backend.edit("theme.muted", t); }
+            }
+            Field {
+                label: "Accent (bordure active)";
+                show-swatch: true;
+                swatch: Backend.preview.accent;
+                text <=> Backend.form.th-accent;
+                edited(t) => { Backend.edit("theme.accent", t); }
+            }
+            Field {
+                label: "Bordure inactive";
+                show-swatch: true;
+                swatch: Backend.preview.border;
+                text <=> Backend.form.th-border;
+                edited(t) => { Backend.edit("theme.border_inactive", t); }
+            }
+            Field {
+                label: "Avertissement";
+                show-swatch: true;
+                swatch: Backend.preview.warn;
+                text <=> Backend.form.th-warn;
+                edited(t) => { Backend.edit("theme.warn", t); }
+            }
+            Field {
+                label: "Alerte";
+                show-swatch: true;
+                swatch: Backend.preview.danger;
+                text <=> Backend.form.th-danger;
+                edited(t) => { Backend.edit("theme.danger", t); }
+                hint: "Format #RRGGBB ou #RRGGBBAA.";
+            }
+        }
+        Card {
+            title: "Forme";
+            VerticalLayout {
+                spacing: 4px;
+                Text { text: "Transparence : \{Math.round(Backend.form.th-opacity * 100)} % d'opacité"; color: Pal.muted; font-size: 12px; }
+                Slider {
+                    minimum: 0.3;
+                    maximum: 1;
+                    value <=> Backend.form.th-opacity;
+                    changed(v) => { Backend.edit("theme.opacity", "\{Math.round(v * 100) / 100}"); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Field {
+                    label: "Arrondi (px)";
+                    text <=> Backend.form.th-rounding;
+                    edited(t) => { Backend.edit("theme.rounding", t); }
+                }
+                Field {
+                    label: "Bordure (px)";
+                    text <=> Backend.form.th-border-size;
+                    edited(t) => { Backend.edit("theme.border_size", t); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Field {
+                    label: "Espace entre fenêtres";
+                    text <=> Backend.form.th-gaps-in;
+                    edited(t) => { Backend.edit("theme.gaps_in", t); }
+                }
+                Field {
+                    label: "Espace au bord";
+                    text <=> Backend.form.th-gaps-out;
+                    edited(t) => { Backend.edit("theme.gaps_out", t); }
+                }
+            }
+            Toggle {
+                text: "Flou d'arrière-plan";
+                checked <=> Backend.form.th-blur;
+                flipped(c) => { Backend.edit("theme.blur", c ? "true" : "false"); }
+            }
+        }
+        Card {
+            title: "Barre et widgets";
+            HorizontalLayout {
+                spacing: 12px;
+                Choice {
+                    label: "Forme des widgets";
+                    options: Backend.widget-styles;
+                    value <=> Backend.form.th-widget-style;
+                    selected(v) => { Backend.edit("theme.widget_style", v); }
+                }
+                Choice {
+                    label: "Habillage du texte";
+                    options: Backend.widget-labels;
+                    value <=> Backend.form.th-widget-labels;
+                    selected(v) => { Backend.edit("theme.widget_labels", v); }
+                }
+                Field {
+                    label: "Marge de la barre (0 = collée)";
+                    text <=> Backend.form.th-bar-margin;
+                    edited(t) => { Backend.edit("theme.bar_margin", t); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Field {
+                    label: "Police";
+                    text <=> Backend.form.th-font;
+                    edited(t) => { Backend.edit("theme.font", t); }
+                }
+                Field {
+                    label: "Police à chasse fixe";
+                    text <=> Backend.form.th-font-mono;
+                    edited(t) => { Backend.edit("theme.font_mono", t); }
+                }
+            }
+        }
+        Card {
+            title: "Écran de verrouillage";
+            HorizontalLayout {
+                spacing: 12px;
+                Choice {
+                    label: "Disposition";
+                    options: Backend.lock-layouts;
+                    value <=> Backend.form.th-lock-layout;
+                    selected(v) => { Backend.edit("theme.lock_layout", v); }
+                }
+                Field {
+                    label: "Taille de l'horloge";
+                    text <=> Backend.form.th-lock-size;
+                    edited(t) => { Backend.edit("theme.lock_clock_size", t); }
+                }
+            }
+            Toggle {
+                text: "Afficher la date";
+                checked <=> Backend.form.th-lock-date;
+                flipped(c) => { Backend.edit("theme.lock_show_date", c ? "true" : "false"); }
+            }
+        }
+    }
+    Rectangle {
+        horizontal-stretch: 2;
+        // Assez large pour que les trois zones de la barre ne se chevauchent pas.
+        min-width: 420px;
+        preview := VerticalLayout {
+            y: max(0px, min(root.scrolled, parent.height - self.height));
+            width: parent.width;
+            height: self.preferred-height;
+            spacing: 8px;
+            Text { text: "Aperçu en direct"; color: Pal.muted; font-size: 12px; }
+            ThemePreview { }
+        }
+    }
+}

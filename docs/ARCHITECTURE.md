@@ -73,7 +73,7 @@ fichier (`pinned_lua`), sinon chaque rechargement repasserait l'écran en `prefe
 
 Un thème = un fichier `theme.toml` (`protocols/src/config.rs::ThemeCfg`) qui habille fenêtres, barre
 (CSS généré par `core/src/ironbar.rs`), widgets, Hyprlock et la fenêtre de réglages. L'aperçu de la page
-Thème (`settings/ui/pages.slint`, composant `ThemePreview`) **doit rester aligné sur ce CSS**
+Thème (`settings/ui/pages/theme_preview.slint`, composant `ThemePreview`) **doit rester aligné sur ce CSS**
 (rayons, tailles de carreaux, marges) et suivre la vraie configuration de la barre (zones gauche/centre/droite de `bar.toml`) : modifier l'un oblige à vérifier l'autre. `tests/preview-shot.sh <thème> <png>` capture cette page sous sway headless.
 **CSS d'Ironbar.** Ironbar ≥ 0.18 est en **GTK 4** (4.20+) : son CSS est un sous-ensemble du CSS du web
 (`gap`, `backdrop-filter`, `width` n'existent pas ; `text-transform`, dégradés, `box-shadow` multiples,

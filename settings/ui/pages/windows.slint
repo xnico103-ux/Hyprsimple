@@ -1,0 +1,56 @@
+import { Backend, Card, Field, Choice, Toggle } from "../common.slint";
+import { Hint } from "widgets.slint";
+
+export component HyprlandPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
+        title: "Animations";
+        Toggle {
+            text: "Activer les animations";
+            checked <=> Backend.form.hy-anim;
+            flipped(c) => { Backend.edit("hyprland.animations_enabled", c ? "true" : "false"); }
+        }
+        Field {
+            label: "Vitesse (1 = rapide, 50 = lent)";
+            text <=> Backend.form.hy-speed;
+            edited(t) => { Backend.edit("hyprland.animations_speed", t); }
+        }
+    }
+    Card {
+        title: "Fenêtres";
+        Toggle {
+            text: "Fenêtres flottantes (comme Windows), au lieu de la mosaïque";
+            checked <=> Backend.form.hy-floating;
+            flipped(c) => { Backend.edit("hyprland.window_mode", c ? "floating" : "tiling"); }
+        }
+        Toggle {
+            text: "Barre de titre (plugin hyprbars) : fermer, agrandir, double-clic";
+            checked <=> Backend.form.hy-titlebars;
+            flipped(c) => { Backend.edit("hyprland.titlebars", c ? "true" : "false"); }
+        }
+        Hint { text: "Ce réglage est le mode par défaut. Chaque fenêtre peut ensuite être basculée à la main sans conflit. " + Backend.form.hy-shortcuts + ". Les touches se changent dans la page Raccourcis."; }
+        Choice {
+            label: "Disposition";
+            options: Backend.layouts;
+            value <=> Backend.form.hy-layout;
+            selected(v) => { Backend.edit("hyprland.layout", v); }
+        }
+    }
+    Card {
+        title: "Jeux et écran";
+        Choice {
+            label: "Adaptation de la fréquence (VRR / FreeSync)";
+            options: Backend.vrr-modes;
+            value <=> Backend.form.hy-vrr;
+            selected(v) => { Backend.edit("hyprland.vrr", v); }
+        }
+        Hint { text: "Plein écran : quand une fenêtre occupe l'écran. Jeux et vidéos : seulement si elle se déclare comme telle. Choisir Désactivé si l'écran scintille. Sans effet sur un écran non compatible."; }
+        Toggle {
+            text: "Affichage direct des jeux en plein écran (moins de latence)";
+            checked <=> Backend.form.hy-scanout;
+            flipped(c) => { Backend.edit("hyprland.direct_scanout", c ? "true" : "false"); }
+        }
+        Hint { text: "À désactiver si un jeu affiche un écran noir ou des défauts d'image."; }
+    }
+}

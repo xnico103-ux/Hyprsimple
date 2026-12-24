@@ -1,0 +1,41 @@
+import { Backend, Card, Field, Choice, Toggle } from "../common.slint";
+import { Hint } from "widgets.slint";
+
+export component AppsPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
+        title: "Programmes";
+        Field {
+            label: "Terminal";
+            text <=> Backend.form.hy-terminal;
+            edited(t) => { Backend.edit("hyprland.terminal", t); }
+        }
+        Field {
+            label: "Lanceur d'applications";
+            text <=> Backend.form.hy-launcher;
+            edited(t) => { Backend.edit("hyprland.launcher", t); }
+        }
+        Toggle {
+            text: "Lanceur : afficher l'icône de chaque application";
+            checked <=> Backend.form.hy-launcher-icons;
+            flipped(c) => { Backend.edit("hyprland.launcher_icons", c ? "true" : "false"); }
+        }
+        Toggle {
+            text: "Lanceur : afficher la description de chaque application";
+            checked <=> Backend.form.hy-launcher-desc;
+            flipped(c) => { Backend.edit("hyprland.launcher_descriptions", c ? "true" : "false"); }
+        }
+        Hint { text: "Valable pour le lanceur par défaut (fuzzel). Les icônes viennent de ton thème d'icônes ; la description (ligne Comment du .desktop) s'ajoute après le nom et sert aussi à la recherche."; }
+    }
+    Card {
+        title: "Thème des applications";
+        Choice {
+            label: "Clair ou sombre";
+            options: Backend.app-schemes;
+            value <=> Backend.form.hy-scheme;
+            selected(v) => { Backend.edit("hyprland.app_scheme", v); }
+        }
+        Hint { text: "auto : suit la couleur de fond du thème Hyprsimple ; dark ou light : choix manuel. Appliqué aux applications GTK, libadwaita, Electron (Discord…), Flutter et Qt via le portail ; les programmes déjà ouverts le prennent souvent à chaud, sinon au prochain lancement."; }
+    }
+}

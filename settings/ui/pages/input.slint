@@ -1,0 +1,50 @@
+import { Backend, Pal, Card, Field, Btn } from "../common.slint";
+import { Hint } from "widgets.slint";
+
+export component InputPage inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    Card {
+        title: "Curseur de la souris";
+        for t in Backend.cursor-themes: HorizontalLayout {
+            spacing: 12px;
+            Rectangle {
+                width: 48px;
+                height: 48px;
+                border-radius: Pal.radius;
+                background: Pal.surface;
+                border-width: 1px;
+                border-color: t.active ? Pal.accent : Pal.line;
+                if t.has-preview: Image { source: t.preview; width: parent.width - 8px; height: parent.height - 8px; x: 4px; y: 4px; image-fit: contain; }
+                if !t.has-preview: Text { text: "⌖"; color: Pal.muted; horizontal-alignment: center; vertical-alignment: center; }
+            }
+            Text {
+                text: t.name + (t.active ? "  ● actif" : "");
+                color: Pal.text;
+                font-weight: t.active ? 700 : 400;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Btn {
+                text: t.active ? "Choisi" : (Backend.plymouth-busy ? "…" : "Choisir");
+                enabled: !t.active && !Backend.plymouth-busy;
+                y: (parent.height - self.height) / 2;
+                clicked => { Backend.edit("hyprland.cursor_theme", t.id); }
+            }
+        }
+        Field {
+            label: "Taille (8 à 128, 24 par défaut)";
+            text <=> Backend.form.hy-cursor-size;
+            edited(t) => { Backend.edit("hyprland.cursor_size", t); }
+        }
+        Hint { text: "Appliqué tout de suite à Hyprland, à Xwayland et aux applications GTK ; les programmes déjà ouverts peuvent garder l'ancien curseur jusqu'à leur redémarrage. Thèmes lus dans ~/.local/share/icons, ~/.icons et /usr/share/icons."; }
+    }
+    Card {
+        title: "Clavier";
+        Field {
+            label: "Clavier (auto = selon la langue du système, fr, us…)";
+            text <=> Backend.form.hy-keyboard;
+            edited(t) => { Backend.edit("hyprland.keyboard_layout", t); }
+        }
+    }
+}
