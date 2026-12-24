@@ -31,7 +31,13 @@ python3 "$(dirname "$0")/fake_hyprland.py" "$FH" "$OUT" &
 sleep 0.5
 PATH="$BIN:$PATH" "$BIN/hyprsimple-core" run >"$T/core.log" 2>&1 &
 "$BIN/hyprsimple-wallpaper" >"$T/wp.log" 2>&1 &
-sleep 2.5
+# Premier démarrage lent sur les machines de la CI : on attend que le fond réponde (20 s au plus),
+# puis que la première image soit dessinée.
+for _ in $(seq 100); do
+  "$BIN/hyprsimple-core" status 2>/dev/null | grep -q '"wallpaper_running": true' && break
+  sleep 0.2
+done
+sleep 2
 px() { grim "$T/s.png"; python3 -c "
 from PIL import Image; im=Image.open('$T/s.png').convert('RGB'); print(im.getpixel(($1,$2)))"; }
 
