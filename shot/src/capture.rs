@@ -150,7 +150,7 @@ pub fn convert(
     let mut rgba = Vec::with_capacity(w * h * 4);
     for y in 0..h {
         let row = if y_invert { h - 1 - y } else { y };
-        for px in src[row * stride..row * stride + w * 4].chunks_exact(4) {
+        for px in src[row * stride..row * stride + w * 4].as_chunks::<4>().0 {
             let (r, b) = if bgr { (px[2], px[0]) } else { (px[0], px[2]) };
             rgba.extend_from_slice(&[r, px[1], b, 255]);
         }

@@ -20,7 +20,8 @@ python3 -c "
 from PIL import Image; im=Image.new('RGB',(640,360),(255,0,0)); im.paste((0,0,255),(320,0,640,360)); im.save('$T/a.png')
 im=Image.new('RGB',(640,360),(0,255,0)); im.save('$T/b.png')"
 printf 'path = "%s"\nfps = 10\n' "$T/a.png" > "$XDG_CONFIG_HOME/hyprsimple/wallpaper.toml"
-printf 'widgets = ["clock", "sysinfo", "battery", "volume"]\n' > "$XDG_CONFIG_HOME/hyprsimple/core.toml"
+# Seuls les widgets placés dans la barre sont lancés.
+printf 'right = ["widget:clock", "widget:sysinfo", "widget:battery", "widget:volume"]\n' > "$XDG_CONFIG_HOME/hyprsimple/bar.toml"
 
 # Faux Hyprland : le cœur lit ses événements (plein écran) et lui envoie reload / activeworkspace.
 OUT="$(swaymsg -s "$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock | head -1)" -t get_outputs | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["name"])')"
@@ -83,7 +84,7 @@ check "nom réservé refusé"           "! '$BIN/hyprsimple-core' theme save lis
 PK="$(cd "$(dirname "$0")" && pwd)/../config/examples/theme-pack"
 export XDG_DATA_HOME="$T/data"
 check "pack importé, pas appliqué"   "'$BIN/hyprsimple-core' theme import '$PK' && '$BIN/hyprsimple-core' theme list | grep -qx exemple && ! grep -q 'name = \"exemple\"' '$XDG_CONFIG_HOME/hyprsimple/theme.toml'"
-check "pack appliqué : CSS dédié"    "'$BIN/hyprsimple-core' theme exemple && grep -q 'letter-spacing' '$G/ironbar.css' && grep -q '#hs-clock { color: #7cc4ff; }' '$G/ironbar.css'"
+check "pack appliqué : CSS dédié"    "'$BIN/hyprsimple-core' theme exemple && grep -q 'letter-spacing' '$G/ironbar.css' && grep -q '#bar #hs-clock label { color: #7cc4ff; }' '$G/ironbar.css'"
 check "widget habillé par le thème"  "[ \"\$(timeout 2 '$BIN/hyprsimple-core' watch clock | head -1 | cut -c1)\" = '[' ]"
 check "pack : pas d'écrasement"      "! '$BIN/hyprsimple-core' theme import '$PK' 2>/dev/null"
 mkdir -p "$T/mauvais" && printf 'name = "mauvais"\n' > "$T/mauvais/theme.toml" && echo '@import "x.css";' > "$T/mauvais/bar.css"
@@ -93,10 +94,10 @@ check "thème supprimé"               "'$BIN/hyprsimple-core' theme remove neon
 check "supprimé = ne revient pas"    "'$BIN/hyprsimple-core' theme seed && ! '$BIN/hyprsimple-core' theme list | grep -qx neon"
 check "suppression : nom piégé refusé" "! '$BIN/hyprsimple-core' theme remove '../theme' 2>/dev/null && [ -f '$XDG_CONFIG_HOME/hyprsimple/theme.toml' ]"
 
-printf 'widgets = []\n' > "$T/c0.toml"; printf 'widgets = ["clock", "sysinfo", "battery", "volume"]\n' > "$T/c1.toml"
-check "apply core"             "'$BIN/hyprsimple-core' apply core '$T/c0.toml'"
+cp "$XDG_CONFIG_HOME/hyprsimple/bar.toml" "$T/c1.toml"; printf 'right = ["tray"]\n' > "$T/c0.toml"
+check "apply bar"              "'$BIN/hyprsimple-core' apply bar '$T/c0.toml'"
 check "widget retiré à chaud"  "sleep 1; ! pgrep -x hyprsimple-widg"
-check "widget rajouté à chaud" "'$BIN/hyprsimple-core' apply core '$T/c1.toml' && sleep 1 && pgrep -x hyprsimple-widg"
+check "widget rajouté à chaud" "'$BIN/hyprsimple-core' apply bar '$T/c1.toml' && sleep 1 && pgrep -x hyprsimple-widg"
 
 check "pause d'un seul écran"  "'$BIN/hyprsimple-core' wallpaper pause '$OUT' && sleep 0.5 && grep -q \"pause ($OUT)\" '$T/wp.log'"
 check "reprise de cet écran"   "'$BIN/hyprsimple-core' wallpaper resume '$OUT' && sleep 0.5 && grep -q \"reprise ($OUT)\" '$T/wp.log'"
@@ -126,5 +127,5 @@ check "SIGTERM arrêt propre"   "kill -TERM \$(pgrep -x hyprsimple-wall) && slee
 kill %4 2>/dev/null; sleep 0.5  # déjà arrêté par SIGTERM ci-dessus
 check "cœur vivant sans fond"  "'$BIN/hyprsimple-core' status | grep -q '\"wallpaper_running\": false'"
 check "widget vivant"          "'$BIN/hyprsimple-core' widgets | grep -q clock"
-[ $fail = 0 ] && echo "TOUT EST OK" || { echo "ÉCHECS"; tail -5 "$T/core.log" "$T/wp.log"; }
+[ $fail = 0 ] && echo "TOUT EST OK" || { echo "ÉCHECS"; tail -n 5 "$T/core.log" "$T/wp.log"; }
 exit $fail
