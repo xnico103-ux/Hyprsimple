@@ -186,6 +186,11 @@ impl Engine {
     fn generate_locked(&self) -> Result<Loaded, String> {
         let l = self.load();
         let mut hypr_lua = lua::generate(&l.theme, &l.hyprland, &l.bar);
+        // `~/.config/hypr` : deux niveaux au-dessus de `hyprsimple/generated.lua`.
+        let user_dir = self.paths.hypr_generated.ancestors().nth(2);
+        if !user_dir.is_some_and(|d| lua::user_has_gestures(d, 2)) {
+            hypr_lua.push_str(&lua::gestures());
+        }
         if let Some(dir) = &self.hypr_dir {
             hypr_lua.push_str(&crate::modes::pinned_lua_now(dir, &l.hyprland.monitors));
         }
@@ -665,5 +670,24 @@ mod tests {
         );
         drop(guard);
         assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok());
+    }
+
+    #[test]
+    fn generated_gestures_depend_on_the_users_config() {
+        let e = engine("gestures");
+        let user = e
+            .paths
+            .hypr_generated
+            .ancestors()
+            .nth(2)
+            .unwrap()
+            .to_path_buf();
+        fs::create_dir_all(&user).unwrap();
+        e.generate().unwrap();
+        let out = || fs::read_to_string(&e.paths.hypr_generated).unwrap();
+        assert!(out().contains("hl.gesture"));
+        fs::write(user.join("hyprland.lua"), "hl.gesture({ fingers = 3 })\n").unwrap();
+        e.generate().unwrap();
+        assert!(!out().contains("hl.gesture"));
     }
 }

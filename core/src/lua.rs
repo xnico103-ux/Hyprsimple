@@ -91,6 +91,39 @@ fn launcher_command(launcher: &str, terminal: &str, icons: bool, descriptions: b
     }
 }
 
+/// Gestes du touchpad : trois doigts à l'horizontale pour changer de bureau (exemple officiel),
+/// à la verticale pour le « tiroir ». Sans touchpad, Hyprland n'en fait rien.
+///
+/// Hors de `generate` : Hyprland refuse un second geste sur le même axe, ils ne sont donc ajoutés
+/// que si la configuration de l'utilisateur n'en déclare aucun.
+pub fn gestures() -> String {
+    format!(
+        "hl.gesture({{ fingers = 3, direction = \"horizontal\", action = \"workspace\" }})\n\
+         hl.gesture({{ fingers = 3, direction = \"vertical\", action = \"special\", workspace_name = {} }})\n",
+        q(SCRATCHPAD)
+    )
+}
+
+/// Un fichier Lua de l'utilisateur (hors `hyprsimple/`) déclare-t-il déjà des gestes ?
+pub fn user_has_gestures(hypr_dir: &std::path::Path, depth: u8) -> bool {
+    let Ok(entries) = std::fs::read_dir(hypr_dir) else {
+        return false;
+    };
+    entries.flatten().any(|e| {
+        let path = e.path();
+        if path.is_dir() {
+            depth > 0 && e.file_name() != "hyprsimple" && user_has_gestures(&path, depth - 1)
+        } else {
+            path.extension().is_some_and(|x| x == "lua")
+                && std::fs::read_to_string(&path).is_ok_and(|t| {
+                    // Une ligne en commentaire ne compte pas.
+                    t.lines()
+                        .any(|l| l.split("--").next().unwrap_or("").contains("hl.gesture"))
+                })
+        }
+    })
+}
+
 pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
     let mut o = String::new();
     let w = &mut o;
@@ -279,18 +312,6 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
             "hl.window_rule({{ name = \"hyprsimple-floating\", match = {{ class = \".*\" }}, float = true }})"
         );
     }
-
-    // Touchpad : trois doigts, à l'horizontale pour changer de bureau (exemple officiel), à la
-    // verticale pour le « tiroir ». Sans touchpad, Hyprland n'en fait rien.
-    let _ = writeln!(
-        w,
-        "hl.gesture({{ fingers = 3, direction = \"horizontal\", action = \"workspace\" }})"
-    );
-    let _ = writeln!(
-        w,
-        "hl.gesture({{ fingers = 3, direction = \"vertical\", action = \"special\", workspace_name = {} }})",
-        q(SCRATCHPAD)
-    );
 
     // Déplacer / redimensionner à la souris (Super + clic gauche / droit), tiling ou flottant.
     let _ = writeln!(
@@ -744,7 +765,6 @@ mod tests {
             "hl.bind(\"SUPER + SHIFT + up\", hl.dsp.window.move({ direction = \"up\" }))",
             "hl.bind(\"SUPER + S\", hl.dsp.workspace.toggle_special(\"tiroir\"))",
             "hl.bind(\"SUPER + mouse_down\", hl.dsp.focus({ workspace = \"e+1\" }))",
-            "action = \"special\", workspace_name = \"tiroir\"",
             "render = { direct_scanout = 0 }",
         ] {
             assert!(s.contains(line), "{line}\n{s}");
@@ -756,6 +776,20 @@ mod tests {
             s.contains("vrr = 0") && s.contains("direct_scanout = 2"),
             "{s}"
         );
+    }
+
+    #[test]
+    fn gestures_step_aside_for_the_users_own() {
+        assert!(gestures().contains("action = \"special\", workspace_name = \"tiroir\""));
+        let dir = std::env::temp_dir().join(format!("hys-gest-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("hyprsimple")).unwrap();
+        std::fs::write(dir.join("hyprsimple/generated.lua"), gestures()).unwrap();
+        std::fs::write(dir.join("hyprland.lua"), "-- hl.gesture({})\n").unwrap();
+        assert!(!user_has_gestures(&dir, 2));
+        std::fs::create_dir_all(dir.join("conf")).unwrap();
+        std::fs::write(dir.join("conf/input.lua"), "hl.gesture({ fingers = 3 })\n").unwrap();
+        assert!(user_has_gestures(&dir, 2));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

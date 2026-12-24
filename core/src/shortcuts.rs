@@ -1,6 +1,6 @@
 //! Aide-mémoire des raccourcis (Super + F1) : la liste réelle de `hyprland.toml`, en clair,
 //! affichée par fuzzel. Rien ne reste lancé une fois la fenêtre fermée.
-use protocols::config::{Bind, BindAction, Component, HyprlandCfg, SCRATCHPAD};
+use protocols::config::{Bind, BindAction, Component, HyprlandCfg, ThemeCfg, SCRATCHPAD};
 use std::io::Write;
 use std::process::{Command, ExitCode, Stdio};
 
@@ -80,16 +80,22 @@ fn describe(b: &Bind) -> String {
             "hyprsimple-panel" => "Panneau rapide".into(),
             "hyprsimple-panel lock" => "Verrouiller".into(),
             "hyprsimple-monitor" => "Moniteur système".into(),
-            "hyprsimple-core windows toggle" => "Toutes les fenêtres : mosaïque / flottant".into(),
+            "hyprsimple-core windows toggle" => "Tout en mosaïque / flottant".into(),
             "hyprsimple-core kill-active" => "Forcer la fermeture (appli figée)".into(),
             "hyprsimple-core shortcuts" => "Cette aide".into(),
             "hyprsimple-shot region" => "Capture d'une zone".into(),
             "hyprsimple-shot screen" => "Capture de l'écran".into(),
             "hyprsimple-shot window" => "Capture de la fenêtre".into(),
             a if a.starts_with("playerctl ") => "Lecture multimédia".into(),
-            a if a.starts_with("wpctl ") => "Réglage du son".into(),
-            a if a.starts_with("brightnessctl ") => "Réglage de la luminosité".into(),
-            a => a.into(),
+            a => match b.key.as_str() {
+                "XF86AudioRaiseVolume" => "Monter le son".into(),
+                "XF86AudioLowerVolume" => "Baisser le son".into(),
+                "XF86AudioMute" => "Couper / remettre le son".into(),
+                "XF86AudioMicMute" => "Couper / remettre le micro".into(),
+                "XF86MonBrightnessUp" => "Augmenter la luminosité".into(),
+                "XF86MonBrightnessDown" => "Baisser la luminosité".into(),
+                _ => a.into(),
+            },
         },
     }
 }
@@ -101,6 +107,27 @@ fn lines(binds: &[Bind]) -> Vec<String> {
         .collect()
 }
 
+/// Les colonnes sont alignées avec des espaces : il faut une police à chasse fixe. Celle du
+/// thème n'est prise que si elle est installée (fontconfig la remplacerait sinon par une police
+/// proportionnelle) ; à défaut, `monospace`.
+fn font(theme: &ThemeCfg) -> String {
+    // « : » ouvre les options de police de fuzzel.
+    let wanted = theme.font_mono.replace(':', "");
+    let installed = Command::new("fc-match")
+        .args(["-f", "%{family}", &wanted])
+        .output()
+        .is_ok_and(|o| same_family(&String::from_utf8_lossy(&o.stdout), &wanted));
+    let family = if installed { &wanted } else { "monospace" };
+    format!("{family}:size=12")
+}
+
+/// `fc-match` répond par une liste de noms (`Fira Code,Fira Code Light`).
+fn same_family(answer: &str, wanted: &str) -> bool {
+    answer
+        .split(',')
+        .any(|f| f.trim().eq_ignore_ascii_case(wanted))
+}
+
 pub fn show() -> ExitCode {
     let cfg = HyprlandCfg::load().unwrap_or_default();
     let ini = protocols::config::config_dir().join("generated/fuzzel.ini");
@@ -109,7 +136,9 @@ pub fn show() -> ExitCode {
         cmd.arg("--config").arg(ini);
     }
     let Ok(mut child) = cmd
-        .args(["--dmenu", "--width", "64", "--lines", "20"])
+        .args(["--dmenu", "--width", "70", "--lines", "20"])
+        .arg("--font")
+        .arg(font(&ThemeCfg::load().unwrap_or_default()))
         .args(["--prompt", "Raccourcis  "])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -129,6 +158,12 @@ pub fn show() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_font_is_not_mistaken_for_the_wanted_one() {
+        assert!(same_family("Fira Code,Fira Code Light", "fira code"));
+        assert!(!same_family("Inter", "JetBrains Mono"));
+    }
 
     #[test]
     fn every_default_shortcut_is_described_in_plain_words() {
