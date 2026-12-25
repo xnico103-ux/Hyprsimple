@@ -5,7 +5,7 @@
 use hyprsimple_panel::devices;
 use hyprsimple_panel::*;
 mod layer;
-use protocols::config::{Component, ThemeCfg, WidgetStyle};
+use protocols::config::{Component, PanelStyle, ThemeCfg};
 use slint::{Color, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -53,10 +53,15 @@ fn skin(t: &ThemeCfg) -> Skin {
         radius: t.rounding.min(16) as f32,
         font: SharedString::from(t.font.as_str()),
         font_mono: SharedString::from(t.font_mono.as_str()),
-        style: match t.widget_style {
-            WidgetStyle::Pill => 0,
-            WidgetStyle::Outline => 1,
-            _ => 2,
+        style: match t.panel_look() {
+            PanelStyle::Pill => 0,
+            PanelStyle::Outline => 1,
+            PanelStyle::Plain | PanelStyle::Auto => 2,
+            PanelStyle::Metro => 3,
+            PanelStyle::Keys => 4,
+            PanelStyle::Cassette => 5,
+            PanelStyle::Glass => 6,
+            PanelStyle::Hud => 7,
         },
     }
 }

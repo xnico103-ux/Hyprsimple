@@ -2,8 +2,8 @@
 use crate::labels;
 use crate::login;
 use crate::model::{
-    Comp, Draft, Session, ACTIONS, FITS, KINDS, LAYOUTS, LID_ACTIONS, LOCK_LAYOUTS, POSITIONS,
-    WIDGET_LABELS, WIDGET_STYLES,
+    Comp, Draft, Session, ACTIONS, FITS, KINDS, LAYOUTS, LID_ACTIONS, LOCK_LAYOUTS, PANEL_STYLES,
+    POSITIONS, WIDGET_LABELS, WIDGET_STYLES,
 };
 use crate::service::Env;
 use crate::store;
@@ -82,6 +82,7 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
         b.set_vrr_modes(strs(&crate::model::VRR_MODES));
         b.set_widget_styles(strs(&WIDGET_STYLES));
         b.set_widget_labels(strs(&WIDGET_LABELS));
+        b.set_panel_styles(strs(&PANEL_STYLES));
         b.set_lock_layouts(strs(&LOCK_LAYOUTS));
         b.set_warning(ss(&loaded.warnings.join("\n")));
         push_all(&b, &state.borrow());

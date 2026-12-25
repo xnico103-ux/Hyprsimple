@@ -251,6 +251,12 @@ export component ThemePage inherits HorizontalLayout {
                     value <=> Backend.form.th-widget-labels;
                     selected(v) => { Backend.edit("theme.widget_labels", v); }
                 }
+                Choice {
+                    label: "Panneau rapide";
+                    options: Backend.panel-styles;
+                    value <=> Backend.form.th-panel-style;
+                    selected(v) => { Backend.edit("theme.panel_style", v); }
+                }
                 Field {
                     label: "Marge de la barre (0 = collée)";
                     text <=> Backend.form.th-bar-margin;

@@ -17,6 +17,7 @@ blur = false
 font = "JetBrains Mono"
 font_mono = "JetBrains Mono"
 widget_style = "plain"
+panel_style = "hud"
 bar_margin = 0
 lock_layout = "bottom"
 lock_clock_size = 88

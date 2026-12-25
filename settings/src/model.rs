@@ -7,7 +7,7 @@
 //! Garder du texte évite qu'une saisie en cours (« 1. ») soit écrasée.
 use protocols::config::{
     Animations, BarCfg, BarPosition, Bind, BindAction, Component, CoreCfg, Fit, HyprlandCfg, Kind,
-    LockLayout, Monitor, Source, ThemeCfg, WallpaperCfg, WidgetLabels, WidgetStyle,
+    LockLayout, Monitor, PanelStyle, Source, ThemeCfg, WallpaperCfg, WidgetLabels, WidgetStyle,
 };
 use std::collections::BTreeMap;
 
@@ -138,6 +138,33 @@ fn parse_fit(t: &str) -> Result<Fit, String> {
 }
 pub const WIDGET_STYLES: [&str; 4] = ["plain", "pill", "outline", "underline"];
 pub const WIDGET_LABELS: [&str; 4] = ["plain", "glyph", "tag", "gauge"];
+pub const PANEL_STYLES: [&str; 9] = [
+    "auto", "pill", "outline", "plain", "metro", "keys", "cassette", "glass", "hud",
+];
+const PANEL_STYLE_VALUES: [PanelStyle; 9] = [
+    PanelStyle::Auto,
+    PanelStyle::Pill,
+    PanelStyle::Outline,
+    PanelStyle::Plain,
+    PanelStyle::Metro,
+    PanelStyle::Keys,
+    PanelStyle::Cassette,
+    PanelStyle::Glass,
+    PanelStyle::Hud,
+];
+fn panel_style_name(p: PanelStyle) -> &'static str {
+    PANEL_STYLE_VALUES
+        .iter()
+        .position(|v| *v == p)
+        .map_or("auto", |i| PANEL_STYLES[i])
+}
+fn parse_panel_style(t: &str) -> Result<PanelStyle, String> {
+    PANEL_STYLES
+        .iter()
+        .position(|n| *n == t)
+        .map(|i| PANEL_STYLE_VALUES[i])
+        .ok_or_else(|| format!("forme de panneau inconnue « {t} »"))
+}
 fn widget_labels_name(w: WidgetLabels) -> &'static str {
     match w {
         WidgetLabels::Plain => "plain",
@@ -431,6 +458,7 @@ impl Draft {
             "theme.widget_labels",
             widget_labels_name(t.widget_labels).into(),
         );
+        put("theme.panel_style", panel_style_name(t.panel_style).into());
         put("theme.widget_colors", colors_text(&t.widget_colors));
         put("theme.extra_css", t.extra_css.clone());
         put("bar.enabled", s(b.enabled));
@@ -612,6 +640,7 @@ impl Draft {
             lock_clock_size: self.num("theme.lock_clock_size")?,
             lock_show_date: parse_bool(self.get("theme.lock_show_date")),
             widget_labels: parse_widget_labels(self.get("theme.widget_labels"))?,
+            panel_style: parse_panel_style(self.get("theme.panel_style"))?,
             widget_colors: parse_colors(self.get("theme.widget_colors"))?,
             extra_css: self.get("theme.extra_css").to_string(),
         };

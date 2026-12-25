@@ -7,7 +7,7 @@ export struct Form {
     th-opacity: float, th-rounding: string, th-border-size: string,
     th-gaps-in: string, th-gaps-out: string, th-blur: bool, th-font: string,
     th-description: string, th-surface: string, th-muted: string, th-warn: string, th-danger: string,
-    th-font-mono: string, th-widget-style: string, th-widget-labels: string, th-bar-margin: string,
+    th-font-mono: string, th-widget-style: string, th-widget-labels: string, th-panel-style: string, th-bar-margin: string,
     th-lock-layout: string, th-lock-size: string, th-lock-date: bool,
     bar-enabled: bool, bar-position: string, bar-height: string,
     bar-left: string, bar-center: string, bar-right: string,
@@ -76,6 +76,7 @@ export global Backend {
     in property <[string]> actions;
     in property <[string]> widget-styles;
     in property <[string]> widget-labels;
+    in property <[string]> panel-styles;
     callback theme-import(string);
     in property <[string]> lock-layouts;
     in property <[string]> vrr-modes;

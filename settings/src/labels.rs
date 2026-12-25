@@ -2,7 +2,7 @@
 //! identifiants ; la traduction se fait seulement à l'entrée et à la sortie de l'interface.
 
 /// (identifiant, nom affiché). Un identifiant partagé par deux listes a le même nom dans les deux.
-const NAMES: [(&str, &str); 39] = [
+const NAMES: [(&str, &str); 44] = [
     ("auto", "Automatique"),
     ("image", "Image"),
     ("video", "Vidéo"),
@@ -30,6 +30,11 @@ const NAMES: [(&str, &str); 39] = [
     ("glyph", "Symbole"),
     ("tag", "Crochets"),
     ("gauge", "Jauges"),
+    ("metro", "Métro"),
+    ("keys", "Touches"),
+    ("cassette", "Cassette"),
+    ("glass", "Vitrail"),
+    ("hud", "Cockpit"),
     ("suspend", "Mettre en veille"),
     ("screen-off", "Éteindre l'écran"),
     ("lock", "Verrouiller"),
@@ -46,11 +51,12 @@ const NAMES: [(&str, &str); 39] = [
 const EXIT: (&str, &str) = ("exit", "Quitter");
 
 /// Champs du formulaire présentés par une liste déroulante.
-pub const CHOICE_FIELDS: [&str; 10] = [
+pub const CHOICE_FIELDS: [&str; 11] = [
     "wallpaper.kind",
     "wallpaper.fit",
     "theme.widget_style",
     "theme.widget_labels",
+    "theme.panel_style",
     "theme.lock_layout",
     "bar.position",
     "hyprland.layout",
@@ -80,7 +86,7 @@ mod tests {
 
     #[test]
     fn every_choice_has_a_name_that_maps_back() {
-        let lists: [&[&str]; 11] = [
+        let lists: [&[&str]; 12] = [
             &KINDS,
             &FITS,
             &POSITIONS,
@@ -90,6 +96,7 @@ mod tests {
             &ACTIONS,
             &WIDGET_STYLES,
             &WIDGET_LABELS,
+            &PANEL_STYLES,
             &LOCK_LAYOUTS,
             &["auto", "dark", "light"],
         ];

@@ -691,6 +691,21 @@ mod tests {
     }
 
     #[test]
+    fn panel_look_follows_theme_and_old_copies() {
+        use crate::config::{PanelStyle, WidgetStyle};
+        let mut t = ThemeCfg {
+            widget_style: WidgetStyle::Pill,
+            ..Default::default()
+        };
+        assert_eq!(t.panel_look(), PanelStyle::Pill);
+        // Copie d'un thème fourni faite avant `panel_style` : retrouvée par son nom.
+        t.name = "metro".into();
+        assert_eq!(t.panel_look(), PanelStyle::Metro);
+        t.panel_style = PanelStyle::Hud;
+        assert_eq!(t.panel_look(), PanelStyle::Hud);
+    }
+
+    #[test]
     fn decorate_styles_and_urgent() {
         use WidgetLabels::*;
         assert_eq!(decorate(Plain, "clock", "12:34", false), "12:34");

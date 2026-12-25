@@ -17,6 +17,7 @@ blur = false
 font = "Space Mono"
 font_mono = "Space Mono"
 widget_style = "plain"
+panel_style = "cassette"
 bar_margin = 0
 lock_layout = "left"
 lock_clock_size = 96

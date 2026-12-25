@@ -288,6 +288,31 @@ pub enum WidgetLabels {
     Gauge,
 }
 
+/// Forme du panneau rapide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelStyle {
+    /// Celle qui va avec la forme des widgets (ou avec le thème fourni qui a la sienne).
+    #[default]
+    Auto,
+    /// Tuiles pleines et arrondies.
+    Pill,
+    /// Contours fins et chasse fixe.
+    Outline,
+    /// Sobre.
+    Plain,
+    /// Stations d'un plan de métro.
+    Metro,
+    /// Touches de clavier.
+    Keys,
+    /// Étiquette de cassette.
+    Cassette,
+    /// Verres de vitrail.
+    Glass,
+    /// Instruments de cockpit.
+    Hud,
+}
+
 /// Disposition de l'écran de verrouillage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -340,6 +365,7 @@ pub struct ThemeCfg {
     pub lock_show_date: bool,
     /// Habillage du texte des widgets.
     pub widget_labels: WidgetLabels,
+    pub panel_style: PanelStyle,
     /// Couleur propre à un widget (`clock = "#ff7a1a"`), sinon la couleur du texte.
     pub widget_colors: BTreeMap<String, String>,
     /// CSS Ironbar supplémentaire de la direction artistique (ajouté après le CSS généré).
@@ -404,8 +430,28 @@ impl Default for ThemeCfg {
             lock_clock_size: 72,
             lock_show_date: false,
             widget_labels: WidgetLabels::Plain,
+            panel_style: PanelStyle::Auto,
             widget_colors: BTreeMap::new(),
             extra_css: String::new(),
+        }
+    }
+}
+impl ThemeCfg {
+    /// Forme effective du panneau (jamais `Auto`). Le nom sert de repli pour les thèmes fournis
+    /// copiés chez l'utilisateur avant l'existence de `panel_style` (ils ne sont copiés qu'une fois).
+    pub fn panel_look(&self) -> PanelStyle {
+        match (self.panel_style, self.name.as_str()) {
+            (PanelStyle::Auto, "metro") => PanelStyle::Metro,
+            (PanelStyle::Auto, "clavier") => PanelStyle::Keys,
+            (PanelStyle::Auto, "cassette") => PanelStyle::Cassette,
+            (PanelStyle::Auto, "vitrail") => PanelStyle::Glass,
+            (PanelStyle::Auto, "cockpit") => PanelStyle::Hud,
+            (PanelStyle::Auto, _) => match self.widget_style {
+                WidgetStyle::Pill => PanelStyle::Pill,
+                WidgetStyle::Outline => PanelStyle::Outline,
+                _ => PanelStyle::Plain,
+            },
+            (style, _) => style,
         }
     }
 }

@@ -1,0 +1,312 @@
+// Formes du panneau propres à certains thèmes (styles 3 et plus) :
+// 3 = métro, 4 = touches, 5 = cassette, 6 = vitrail, 7 = cockpit.
+export struct Skin {
+    bg: color, surface: color, text: color, muted: color, accent: color,
+    warn: color, danger: color, line: color, radius: length, font: string, font-mono: string,
+    // 0 = Android, 1 = Nothing, 2 = sobre, 3 et plus : voir en tête de fichier
+    style: int,
+}
+export struct Tile { id: string, title: string, sub: string, on: bool, list: bool }
+export struct Act { id: string, title: string, danger: bool }
+
+// Icônes tracées en vectoriel : aucune police d'icônes à installer.
+export component Ico inherits Path {
+    in property <string> kind;
+    in property <color> tint;
+    width: 22px;
+    height: 22px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: transparent;
+    stroke: tint;
+    stroke-width: 1.8px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    commands:
+        kind == "wifi" ? "M2 9 A15 15 0 0 1 22 9 M5.5 12.5 A10 10 0 0 1 18.5 12.5 M9 16 A5 5 0 0 1 15 16 M12 19.5 L12 19.6" :
+        kind == "ethernet" ? "M3 6 L21 6 L21 15 L17 15 L17 18 L7 18 L7 15 L3 15 Z M8 6 L8 10 M12 6 L12 10 M16 6 L16 10" :
+        kind == "bluetooth" ? "M7 7 L17 17 L12 22 L12 2 L17 7 L7 17" :
+        kind == "airplane" ? "M21 16 L13 11.5 L13 5 A1.5 1.5 0 0 0 10 5 L10 11.5 L2 16 L2 18 L10 15.5 L10 19 L8 20.5 L8 22 L11.5 21 L15 22 L15 20.5 L13 19 L13 15.5 L21 18 Z" :
+        kind == "mute" ? "M4 9 L8 9 L13 5 L13 19 L8 15 L4 15 Z M17 9 A4 4 0 0 1 17 15" :
+        kind == "settings" ? "M4 7 L20 7 M4 17 L20 17 M9 4 L9 10 M15 14 L15 20" :
+        kind == "monitor" ? "M3 5 L21 5 L21 16 L3 16 Z M8 20 L16 20 M12 16 L12 20" :
+        kind == "lock" ? "M6 11 L18 11 L18 20 L6 20 Z M8.5 11 L8.5 7.5 A3.5 3.5 0 0 1 15.5 7.5 L15.5 11" :
+        kind == "suspend" ? "M20 14.5 A8 8 0 1 1 9.5 4 A6.5 6.5 0 0 0 20 14.5 Z" :
+        kind == "logout" ? "M10 4 L4 4 L4 20 L10 20 M9 12 L20 12 M16 8 L20 12 L16 16" :
+        kind == "reboot" ? "M20 12 A8 8 0 1 1 17.7 6.3 M20 4 L20 9 L15 9" :
+        "M12 3 L12 12 M6.3 6.3 A8 8 0 1 0 17.7 6.3";
+}
+
+// Couleurs des lignes de métro et des verres du vitrail, dans l'ordre des tuiles.
+global Tints {
+    public pure function line(skin: Skin, i: int) -> color {
+        return mod(i, 4) == 0 ? skin.accent : mod(i, 4) == 1 ? #0064b0 : mod(i, 4) == 2 ? #00814f : #a85f00;
+    }
+    public pure function jewel(i: int) -> color {
+        return mod(i, 5) == 0 ? #8a1538 : mod(i, 5) == 1 ? #123e8a : mod(i, 5) == 2 ? #0f6b47 : mod(i, 5) == 3 ? #7a4e00 : #5b2a86;
+    }
+}
+
+// Coins d'un instrument de cockpit.
+component Brackets inherits Rectangle {
+    in property <color> tint;
+    for c in [{ right: false, bottom: false }, { right: true, bottom: false }, { right: false, bottom: true }, { right: true, bottom: true }]: Rectangle {
+        x: c.right ? parent.width - self.width : 0px;
+        y: c.bottom ? parent.height - self.height : 0px;
+        width: 12px;
+        height: 12px;
+        Rectangle { y: c.bottom ? parent.height - 2px : 0px; height: 2px; background: root.tint; }
+        Rectangle { x: c.right ? parent.width - 2px : 0px; width: 2px; background: root.tint; }
+    }
+}
+
+// Fond d'une tuile ou d'un bouton : c'est lui qui donne sa matière à chaque style.
+component Face inherits Rectangle {
+    in property <Skin> skin;
+    in property <int> index;
+    in property <bool> on;
+    in property <bool> pressed;
+    in property <bool> alarm;
+    // Couleur du texte et des icônes posés sur ce fond.
+    out property <color> fg: alarm ? skin.bg
+        : skin.style == 3 ? (on ? skin.bg : skin.text)
+        : skin.style == 4 ? skin.bg
+        : skin.style == 5 ? (on ? skin.bg : skin.text)
+        : skin.style == 6 ? (on ? #ffffff : #ffffffb0)
+        : (on ? skin.accent : skin.text);
+    // Une touche enfoncée descend : le contenu la suit.
+    out property <length> sink: skin.style == 4 ? (on || pressed ? 1px : -3px) : 0px;
+
+    // Métro : une station, cerclée de la couleur de sa ligne et pleine quand elle est active.
+    if skin.style == 3: Rectangle {
+        border-radius: self.height / 2;
+        border-width: 3px;
+        border-color: root.alarm ? root.skin.danger : Tints.line(root.skin, root.index);
+        background: root.alarm ? root.skin.danger : root.on ? Tints.line(root.skin, root.index) : root.skin.surface;
+    }
+    // Touches : une tranche sombre et, dessus, le capuchon qui s'enfonce.
+    if skin.style == 4: Rectangle {
+        property <color> cap: root.alarm ? root.skin.danger : root.on ? root.skin.accent : root.skin.text;
+        Rectangle { y: 6px; height: parent.height - 6px; border-radius: 8px; background: parent.cap.darker(80%); }
+        Rectangle {
+            y: root.on || root.pressed ? 4px : 0px;
+            height: parent.height - 6px;
+            border-radius: 8px;
+            background: @linear-gradient(180deg, parent.cap.brighter(8%) 0%, parent.cap 100%);
+        }
+    }
+    // Cassette : une étiquette cernée de brun, trois bandes en pied.
+    if skin.style == 5: Rectangle {
+        border-radius: root.skin.radius;
+        border-width: 2px;
+        border-color: root.alarm ? root.skin.danger : root.skin.text;
+        background: root.alarm ? root.skin.danger : root.on ? root.skin.text : root.skin.surface;
+        for c[i] in [#e8a13a, root.skin.accent, #8a2f12]: Rectangle {
+            x: 10px;
+            y: parent.height - 11px + i * 3px;
+            width: parent.width - 20px;
+            height: 3px;
+            background: c;
+        }
+    }
+    // Vitrail : un verre coloré, son reflet, un plomb noir autour.
+    if skin.style == 6: Rectangle {
+        property <color> glass: root.alarm ? root.skin.danger : root.on ? Tints.jewel(root.index) : Tints.jewel(root.index).mix(root.skin.bg, 0.4);
+        border-radius: 14px;
+        border-width: 4px;
+        border-color: #000000;
+        background: @linear-gradient(160deg, self.glass.brighter(70%) 0%, self.glass 55%, self.glass 100%);
+        Rectangle {
+            x: 6px;
+            y: 6px;
+            width: parent.width - 12px;
+            height: parent.height - 12px;
+            border-radius: 9px;
+            border-width: 1px;
+            border-color: #ffffff38;
+        }
+    }
+    // Cockpit : seuls les coins sont tracés.
+    if skin.style == 7: Rectangle {
+        background: root.alarm ? root.skin.danger : root.on ? root.skin.accent.with-alpha(0.16) : root.skin.surface.with-alpha(0.5);
+        Brackets { tint: root.alarm ? root.skin.danger : root.on ? root.skin.accent : root.skin.muted; }
+    }
+}
+
+export component LookTile inherits Rectangle {
+    in property <Tile> t;
+    in property <int> index;
+    in property <Skin> skin;
+    callback tapped;
+    callback expand;
+    face := Face { skin: root.skin; index: root.index; on: t.on; pressed: ta.pressed; }
+    ta := TouchArea { clicked => { root.tapped(); } }
+    if ta.has-hover: Rectangle { background: face.fg.with-alpha(0.07); border-radius: root.skin.style == 3 ? self.height / 2 : 9px; }
+    HorizontalLayout {
+        y: face.sink;
+        padding-left: root.skin.style == 3 ? 22px : 16px;
+        padding-right: 14px;
+        spacing: 12px;
+        Ico { kind: t.id; tint: face.fg; y: (parent.height - self.height) / 2; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text { text: t.title; color: face.fg; font-family: skin.font; font-size: 14px; font-weight: 700; overflow: elide; }
+            Text { text: t.sub; color: face.fg.with-alpha(0.75); font-family: skin.font-mono; font-size: 11px; overflow: elide; }
+        }
+    }
+    if t.list: Rectangle {
+        x: parent.width - 44px;
+        width: 44px;
+        Text { y: face.sink; text: "›"; color: face.fg; font-size: ca.has-hover ? 28px : 22px; horizontal-alignment: center; vertical-alignment: center; }
+        ca := TouchArea { clicked => { root.expand(); } }
+    }
+}
+
+export component LookAct inherits Rectangle {
+    in property <Act> a;
+    in property <int> index;
+    in property <Skin> skin;
+    in property <bool> armed;
+    callback tapped;
+    height: 46px;
+    face := Face { skin: root.skin; index: root.index + 2; on: false; pressed: ta.pressed; alarm: root.armed; }
+    property <color> fg: !armed && ta.has-hover && root.skin.style != 4 && root.skin.style != 6 ? (a.danger ? skin.danger : skin.accent) : face.fg.with-alpha(1);
+    ta := TouchArea { clicked => { root.tapped(); } }
+    HorizontalLayout {
+        y: face.sink;
+        alignment: center;
+        spacing: 8px;
+        padding-left: 10px;
+        padding-right: 10px;
+        Ico { kind: a.id; tint: root.fg; y: (parent.height - self.height) / 2; }
+        Text {
+            text: armed ? "Confirmer ?" : a.title;
+            color: root.fg;
+            font-family: skin.font;
+            font-size: 12px;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// Curseur : une ligne et ses stations (métro), sinon des cases qui s'allument.
+export component LookLevel inherits VerticalLayout {
+    in property <string> title;
+    in property <float> value;
+    in property <Skin> skin;
+    callback changed(float);
+    property <int> cells: skin.style == 4 ? 10 : skin.style == 5 ? 20 : skin.style == 6 ? 8 : 25;
+    property <float> level: Math.max(0, Math.min(value, 100)) / 100;
+    spacing: 4px;
+    HorizontalLayout {
+        Text { text: root.title; color: skin.text; font-family: skin.font-mono; font-size: 11px; font-weight: 700; horizontal-stretch: 1; }
+        Text { text: Math.round(root.value) + "%"; color: skin.text; font-family: skin.font-mono; font-size: 11px; }
+    }
+    Rectangle {
+        height: 24px;
+        if root.skin.style == 3: Rectangle {
+            Rectangle { y: 9px; height: 6px; border-radius: 3px; background: root.skin.line; }
+            Rectangle { x: 0; y: 9px; height: 6px; border-radius: 3px; width: parent.width * root.level; background: root.skin.accent; }
+            for i in 5: Rectangle {
+                x: 2px + i * (parent.width - 14px) / 4;
+                y: 7px;
+                width: 10px;
+                height: 10px;
+                border-radius: 5px;
+                background: root.skin.bg;
+                border-width: 2px;
+                border-color: i / 4 <= root.level ? root.skin.accent : root.skin.line;
+            }
+            Rectangle {
+                x: (parent.width - self.width) * root.level;
+                y: 2px;
+                width: 20px;
+                height: 20px;
+                border-radius: 10px;
+                background: root.skin.surface;
+                border-width: 4px;
+                border-color: root.skin.text;
+            }
+        }
+        if root.skin.style != 3: Rectangle {
+            for i in root.cells: Rectangle {
+                property <bool> lit: i < Math.round(root.level * root.cells);
+                property <length> pitch: (parent.width + 3px) / root.cells;
+                // Cassette : des barres de VU-mètre de plus en plus hautes.
+                property <length> h: root.skin.style == 5 ? 10px + 14px * i / root.cells : 24px;
+                x: i * self.pitch;
+                y: parent.height - self.h;
+                width: self.pitch - 3px;
+                height: self.h;
+                border-radius: root.skin.style == 4 ? 4px : root.skin.style == 6 ? 8px : 1px;
+                border-width: root.skin.style == 6 ? 2px : 0px;
+                border-color: #000000;
+                background: !self.lit ? root.skin.line.with-alpha(0.55)
+                    : root.skin.style == 6 ? Tints.jewel(i)
+                    : root.skin.style == 5 ? (i >= root.cells * 0.85 ? root.skin.danger : i >= root.cells * 0.65 ? #e8a13a : root.skin.accent)
+                    : root.skin.accent;
+            }
+        }
+        TouchArea {
+            function pick() { root.changed(Math.max(0, Math.min(100, self.mouse-x / self.width * 100))); }
+            clicked => { self.pick(); }
+            moved => { if self.pressed { self.pick(); } }
+        }
+    }
+}
+
+export component LookHeader inherits Rectangle {
+    in property <Skin> skin;
+    height: 22px;
+    if skin.style == 3: Rectangle {
+        Rectangle { y: 9px; height: 4px; background: root.skin.accent; }
+        for i in 5: Rectangle {
+            x: i * (parent.width - 14px) / 4;
+            y: 4px;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            background: root.skin.surface;
+            border-width: 3px;
+            border-color: root.skin.text;
+        }
+    }
+    if skin.style == 4: HorizontalLayout {
+        spacing: 5px;
+        alignment: start;
+        for k in ["esc", "fn", "⇧", "⌘", "↵"]: Rectangle {
+            width: 34px;
+            border-radius: 5px;
+            background: k == "↵" ? root.skin.accent : root.skin.surface;
+            Text { text: k; color: k == "↵" ? root.skin.bg : root.skin.text; font-family: root.skin.font-mono; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+        }
+    }
+    // Cassette : la fenêtre et ses deux bobines.
+    if skin.style == 5: Rectangle {
+        border-radius: 11px;
+        background: root.skin.text;
+        for x in [8px, root.width - 26px]: Rectangle {
+            x: x;
+            y: 2px;
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            background: root.skin.bg;
+            Rectangle { x: 5px; y: 5px; width: 8px; height: 8px; border-radius: 4px; background: root.skin.text; }
+        }
+        Text { text: "FACE A · RÉGLAGES"; color: root.skin.bg; font-family: root.skin.font-mono; font-size: 11px; letter-spacing: 2px; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    if skin.style == 6: HorizontalLayout {
+        spacing: 3px;
+        for i in 10: Rectangle { border-radius: 6px; border-width: 2px; border-color: #000000; background: Tints.jewel(i); }
+    }
+    if skin.style == 7: HorizontalLayout {
+        spacing: 10px;
+        Rectangle { Rectangle { height: 1px; background: root.skin.accent; } }
+        Text { text: "SYSTÈMES"; color: root.skin.accent; font-family: root.skin.font-mono; font-size: 11px; letter-spacing: 4px; vertical-alignment: center; }
+        Rectangle { Rectangle { height: 1px; background: root.skin.accent; } }
+    }
+}

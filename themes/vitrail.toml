@@ -17,6 +17,7 @@ blur = false
 font = "Noto Serif"
 font_mono = "Noto Serif"
 widget_style = "plain"
+panel_style = "glass"
 bar_margin = 0
 lock_layout = "center"
 lock_clock_size = 130

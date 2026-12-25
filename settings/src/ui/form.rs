@@ -52,6 +52,7 @@ pub(super) fn form_from(d: &Draft) -> Form {
         th_font_mono: g("theme.font_mono"),
         th_widget_style: c("theme.widget_style"),
         th_widget_labels: c("theme.widget_labels"),
+        th_panel_style: c("theme.panel_style"),
         th_bar_margin: g("theme.bar_margin"),
         th_lock_layout: c("theme.lock_layout"),
         th_lock_size: g("theme.lock_clock_size"),
