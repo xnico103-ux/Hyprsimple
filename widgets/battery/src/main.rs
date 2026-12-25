@@ -1,8 +1,6 @@
 //! Widget : niveau de batterie (lecture de /sys/class/power_supply, aucune dépendance).
 //! Sans batterie (poste fixe), il reste silencieux. Classe « urgent » sous 15 % hors charge.
-use protocols::{socket_path, Message, API_VERSION};
-use std::io::Write;
-use std::os::unix::net::UnixStream;
+use protocols::widget::{self, Link};
 use std::path::Path;
 use std::time::Duration;
 
@@ -50,55 +48,18 @@ fn render(cap: u32, status: &str) -> (String, Option<String>) {
     )
 }
 
-fn send(s: &mut UnixStream, m: &Message) -> std::io::Result<()> {
-    let mut line = serde_json::to_string(m).map_err(std::io::Error::other)?;
-    line.push('\n');
-    s.write_all(line.as_bytes())
-}
-
-fn session() -> std::io::Result<()> {
-    let mut s = UnixStream::connect(socket_path())?;
-    send(
-        &mut s,
-        &Message::Hello {
-            widget: NAME.into(),
-            api: API_VERSION,
-        },
-    )?;
+fn session(link: &mut Link) -> std::io::Result<()> {
     loop {
         if let Some((cap, st)) = read_battery(Path::new("/sys/class/power_supply")) {
             let (text, class) = render(cap, &st);
-            send(
-                &mut s,
-                &Message::Update {
-                    widget: NAME.into(),
-                    text,
-                    class,
-                },
-            )?;
+            link.update(text, class)?;
         }
         std::thread::sleep(Duration::from_secs(30));
     }
 }
 
 fn main() {
-    let _lock = match protocols::single_instance("widget-battery") {
-        Ok(Some(l)) => Some(l),
-        Ok(None) => {
-            eprintln!("battery: déjà lancé, je quitte");
-            return;
-        }
-        Err(e) => {
-            eprintln!("battery: verrou impossible ({e}), je continue sans");
-            None
-        }
-    };
-    loop {
-        if let Err(e) = session() {
-            eprintln!("battery: {e}");
-        }
-        std::thread::sleep(Duration::from_secs(2));
-    }
+    widget::run(NAME, session);
 }
 
 #[cfg(test)]

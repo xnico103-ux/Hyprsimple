@@ -1,8 +1,15 @@
 //! Panneau rapide et menu de session de Hyprsimple.
-//! Ce module ne contient que ce qui se teste sans machine : lecture de la sortie des outils
-//! (`nmcli`, `rfkill`, `pactl`, `brightnessctl`) et table des actions de session.
+//! Un module par sujet : [`audio`], [`brightness`] (et [`ddc`] pour les écrans externes),
+//! [`devices`] (Wi-Fi, Bluetooth), [`session`]. Ici : radios, raccourcis, placement, commandes.
+pub mod audio;
+pub mod brightness;
 pub mod ddc;
 pub mod devices;
+pub mod session;
+
+pub use audio::*;
+pub use brightness::*;
+pub use session::*;
 
 use std::process::Command;
 use std::time::Duration;
@@ -43,58 +50,6 @@ pub fn parse_airplane(out: &str) -> Option<bool> {
         }
     }
     any.then_some(all_blocked)
-}
-
-/// `pactl get-sink-volume` → premier pourcentage (« Volume: front-left: 42000 / 64% / … »).
-pub fn parse_volume(out: &str) -> Option<u32> {
-    out.split_whitespace()
-        .find_map(|w| w.strip_suffix('%').and_then(|n| n.parse::<u32>().ok()))
-}
-
-/// `pactl get-sink-mute` → `Mute: yes`.
-pub fn parse_mute(out: &str) -> Option<bool> {
-    match out.split(':').nth(1)?.trim() {
-        "yes" => Some(true),
-        "no" => Some(false),
-        _ => None,
-    }
-}
-
-/// `brightnessctl -m` → `intel_backlight,backlight,4000,42%,9000`.
-pub fn parse_brightness(out: &str) -> Option<u32> {
-    let f: Vec<&str> = out.lines().next()?.split(',').collect();
-    f.get(3)?.trim_end_matches('%').parse().ok()
-}
-
-/// `ddcutil getvcp 10 --brief` → `VCP 10 C 42 100` (valeur courante puis maximum) en pourcentage.
-pub fn parse_ddc_brightness(out: &str) -> Option<u32> {
-    let f: Vec<&str> = out
-        .lines()
-        .find(|l| l.starts_with("VCP"))?
-        .split_whitespace()
-        .collect();
-    let (cur, max): (u64, u64) = (f.get(3)?.parse().ok()?, f.get(4)?.parse().ok()?);
-    (max > 0).then(|| ((cur * 100 + max / 2) / max).min(100) as u32)
-}
-
-/// Luminosité : rétroéclairage du portable, lu dans sysfs, sinon écran externe de PC fixe en
-/// DDC/CI (`ddcutil`). `brightnessctl` ne sert pas à la lecture : sans rétroéclairage il se rabat
-/// sur la première LED trouvée (verrouillage majuscule du clavier) et annonçait 0 %.
-pub fn read_brightness() -> Option<u32> {
-    backlight_percent().or_else(ddc::read)
-}
-
-/// Règle la luminosité (1–100 %) par la même voie que `read_brightness`.
-pub fn set_brightness(percent: u32) -> bool {
-    let v = percent.clamp(1, 100);
-    if backlight_percent().is_some() {
-        run(
-            "brightnessctl",
-            &["-c", "backlight", "set", &format!("{v}%")],
-        )
-    } else {
-        ddc::write(v)
-    }
 }
 
 /// Raccourcis vers les autres applications Hyprsimple : (identifiant, titre, programme).
@@ -153,161 +108,6 @@ fn started_ok(child: &mut std::process::Child) -> bool {
 fn scope_command(prog: &str) -> (&'static str, Vec<String>) {
     let args = ["--user", "--scope", "--quiet", "--collect", "--", prog];
     ("systemd-run", args.iter().map(|a| a.to_string()).collect())
-}
-
-/// Luminosité en pourcentage lue directement dans sysfs (aucun processus) : sert au suivi en
-/// direct pendant que le panneau est ouvert. `None` sans rétroéclairage matériel.
-pub fn backlight_percent() -> Option<u32> {
-    let mut dirs: Vec<_> = std::fs::read_dir("/sys/class/backlight")
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
-        .collect();
-    dirs.sort();
-    let rd = |p: &std::path::Path, f: &str| -> Option<u64> {
-        std::fs::read_to_string(p.join(f)).ok()?.trim().parse().ok()
-    };
-    dirs.iter().find_map(|d| {
-        let (cur, max) = (rd(d, "brightness")?, rd(d, "max_brightness")?);
-        (max > 0).then(|| ((cur * 100 + max / 2) / max).min(100) as u32)
-    })
-}
-
-/// Suit les changements de volume : lance `pactl subscribe` (arrêté par le noyau si le panneau
-/// disparaît) et appelle `on_event` pour chaque changement de sortie audio, les rafales regroupées.
-/// Ne fait rien si `pactl` est absent. Le fil se termine avec le panneau.
-pub fn watch_sink(on_event: impl Fn() + Send + 'static) {
-    use std::io::{BufRead, BufReader};
-    use std::os::unix::process::CommandExt;
-    use std::process::Stdio;
-    use std::sync::mpsc::channel;
-    let mut cmd = Command::new("pactl");
-    cmd.arg("subscribe")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    // SAFETY: `prctl` est async-signal-safe et ne touche à aucune mémoire de Rust.
-    unsafe {
-        cmd.pre_exec(|| {
-            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-    let Ok(mut child) = cmd.spawn() else { return };
-    let Some(out) = child.stdout.take() else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return;
-    };
-    let (tx, rx) = channel::<()>();
-    std::thread::spawn(move || {
-        for l in BufReader::new(out).lines().map_while(Result::ok) {
-            if (l.contains(" on sink #") || l.contains(" on server")) && tx.send(()).is_err() {
-                break;
-            }
-        }
-    });
-    std::thread::spawn(move || {
-        while rx.recv().is_ok() {
-            // Lecture immédiate (pas de délai fixe). Un geste de curseur envoie des dizaines
-            // d'événements : ceux arrivés pendant une lecture sont regroupés en une seule.
-            while rx.try_recv().is_ok() {}
-            on_event();
-        }
-        let _ = child.kill();
-        let _ = child.wait();
-    });
-}
-
-/// Actions de session. Les trois dernières coupent ou relancent la session : l'interface demande
-/// une confirmation avant de les exécuter.
-pub const SESSION: [(&str, &str, bool); 5] = [
-    ("lock", "Verrouiller", false),
-    ("suspend", "Veille", false),
-    ("logout", "Déconnexion", true),
-    ("reboot", "Redémarrer", true),
-    ("poweroff", "Éteindre", true),
-];
-
-/// Commande (programme + arguments) d'une action de session.
-pub fn session_command(action: &str) -> Option<(&'static str, Vec<&'static str>)> {
-    Some(match action {
-        "lock" => ("hyprlock", vec![]),
-        // Hyprland ≥ 0.55 (config Lua) n'accepte plus `dispatch exit` : voir `logout`.
-        "logout" => ("hyprctl", vec!["dispatch", "hl.dsp.exit()"]),
-        "suspend" => ("systemctl", vec!["suspend"]),
-        "reboot" => ("systemctl", vec!["reboot"]),
-        "poweroff" => ("systemctl", vec!["poweroff"]),
-        _ => return None,
-    })
-}
-
-/// Lance l'action sans attendre (le verrouillage reste en vie après nous).
-pub fn run_session(action: &str) -> Result<(), String> {
-    let (prog, args) =
-        session_command(action).ok_or_else(|| format!("action inconnue : {action}"))?;
-    if action == "logout" {
-        return logout();
-    }
-    let mut cmd = Command::new(prog);
-    cmd.args(args);
-    if action == "lock" {
-        // L'écran de verrouillage suit le thème : on utilise la config générée si elle existe.
-        let conf = protocols::config::config_dir().join("generated/hyprlock.conf");
-        if conf.is_file() {
-            cmd.arg("-c").arg(conf);
-        }
-    }
-    cmd.spawn().map(|_| ()).map_err(|e| format!("{prog} : {e}"))
-}
-
-/// Quitte Hyprland : dispatcher Lua, puis ancien dispatcher, puis arrêt de la session logind.
-fn logout() -> Result<(), String> {
-    // Hyprland d'abord : le panneau est lancé depuis la barre, donc dans le groupe systemd d'un
-    // service Hyprsimple. Arrêter les services avant de quitter nous tuerait au milieu de la
-    // déconnexion et Hyprland resterait seul (c'était le bug). Les services sont arrêtés ensuite
-    // ici, puis de toute façon par le hook `hyprland.shutdown` et par le guetteur du cœur.
-    let home = std::env::var("HOME").unwrap_or_default();
-    let path = format!(
-        "{home}/.local/bin:{}",
-        std::env::var("PATH").unwrap_or_default()
-    );
-    let end_services = || {
-        let _ = protocols::proc::status(
-            Command::new("hyprsimple-core")
-                .arg("session-end")
-                .env("PATH", &path),
-            Duration::from_secs(8),
-        );
-    };
-    // Hyprland répond « ok » même quand un dispatcher n'a rien fait : on vérifie qu'il est
-    // vraiment parti, sinon on passe au moyen suivant (sans quoi il reste sur l'autre écran).
-    let gone = || {
-        (0..30).any(|_| {
-            std::thread::sleep(Duration::from_millis(100));
-            out("hyprctl", &["version"]).is_none()
-        })
-    };
-    for arg in ["hl.dsp.exit()", "exit"] {
-        if out("hyprctl", &["dispatch", arg]).is_some() && gone() {
-            end_services();
-            return Ok(());
-        }
-    }
-    if let Ok(id) = std::env::var("XDG_SESSION_ID") {
-        if run("loginctl", &["terminate-session", &id]) && gone() {
-            end_services();
-            return Ok(());
-        }
-    }
-    // Dernier recours : demander poliment au compositeur de se terminer (SIGTERM).
-    if run("pkill", &["-TERM", "-x", "Hyprland"]) && gone() {
-        end_services();
-        return Ok(());
-    }
-    Err("la session n'a pas pu quitter".into())
 }
 
 /// Commande dont les messages sont en anglais : `nmcli` traduit ses valeurs (« yes » → « oui »,
@@ -386,14 +186,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ddc_brightness_is_a_percentage() {
-        assert_eq!(parse_ddc_brightness("VCP 10 C 42 100\n"), Some(42));
-        assert_eq!(parse_ddc_brightness("VCP 10 C 30 60\n"), Some(50));
-        assert_eq!(parse_ddc_brightness("Display not found\n"), None);
-        assert_eq!(parse_ddc_brightness("VCP 10 C 5 0\n"), None);
-    }
-
-    #[test]
     fn commands_speak_english() {
         let c = command("nmcli");
         let envs: Vec<_> = c.get_envs().collect();
@@ -416,32 +208,6 @@ mod tests {
         let all = "0 wlan phy0 blocked unblocked\n1 bluetooth hci0 blocked unblocked\n";
         assert_eq!(parse_airplane(all), Some(true));
         assert_eq!(parse_airplane(""), None);
-    }
-
-    #[test]
-    fn audio_and_light() {
-        let v =
-            "Volume: front-left: 27525 /  42% / -22.51 dB,   front-right: 27525 /  42% / -22.51 dB";
-        assert_eq!(parse_volume(v), Some(42));
-        assert_eq!(parse_volume("rien"), None);
-        assert_eq!(parse_mute("Mute: yes"), Some(true));
-        assert_eq!(parse_mute("Mute: no\n"), Some(false));
-        assert_eq!(parse_mute("x"), None);
-        assert_eq!(
-            parse_brightness("intel_backlight,backlight,4000,42%,9000\n"),
-            Some(42)
-        );
-        assert_eq!(parse_brightness(""), None);
-    }
-
-    #[test]
-    fn destructive_actions_are_the_last_three() {
-        let flagged: Vec<&str> = SESSION.iter().filter(|s| s.2).map(|s| s.0).collect();
-        assert_eq!(flagged, ["logout", "reboot", "poweroff"]);
-        for (id, _, _) in SESSION {
-            assert!(session_command(id).is_some(), "{id}");
-        }
-        assert!(session_command("rm -rf").is_none());
     }
 
     #[test]

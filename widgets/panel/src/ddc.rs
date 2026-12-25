@@ -3,7 +3,7 @@
 //! Sans précision, `ddcutil` réexamine tous les bus I²C à chaque appel (souvent plus d'une
 //! seconde) : le bus de l'écran est cherché une fois, puis gardé dans `$XDG_RUNTIME_DIR`. La
 //! dernière valeur connue y est aussi, pour afficher le curseur dès l'ouverture du panneau.
-use crate::{out, parse_ddc_brightness, run};
+use crate::{out, run};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -27,6 +27,17 @@ fn store(name: &str, value: u32) {
     if let Some(p) = cache(name) {
         let _ = std::fs::write(p, value.to_string());
     }
+}
+
+/// `ddcutil getvcp 10 --brief` → `VCP 10 C 42 100` (valeur courante puis maximum) en pourcentage.
+pub fn parse_ddc_brightness(out: &str) -> Option<u32> {
+    let f: Vec<&str> = out
+        .lines()
+        .find(|l| l.starts_with("VCP"))?
+        .split_whitespace()
+        .collect();
+    let (cur, max): (u64, u64) = (f.get(3)?.parse().ok()?, f.get(4)?.parse().ok()?);
+    (max > 0).then(|| ((cur * 100 + max / 2) / max).min(100) as u32)
 }
 
 /// Numéro du bus du premier écran utilisable dans la sortie de `ddcutil detect --brief`
@@ -86,6 +97,14 @@ pub fn write(percent: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ddc_brightness_is_a_percentage() {
+        assert_eq!(parse_ddc_brightness("VCP 10 C 42 100\n"), Some(42));
+        assert_eq!(parse_ddc_brightness("VCP 10 C 30 60\n"), Some(50));
+        assert_eq!(parse_ddc_brightness("Display not found\n"), None);
+        assert_eq!(parse_ddc_brightness("VCP 10 C 5 0\n"), None);
+    }
 
     #[test]
     fn bus_of_the_first_working_display() {

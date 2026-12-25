@@ -1,9 +1,7 @@
 //! Widget : volume de sortie audio. Interroge `wpctl` (PipeWire), sinon `pactl`.
 //! Sans aucun des deux, il reste silencieux. Classe « muted » quand le son est coupé.
-use protocols::{socket_path, Message, API_VERSION};
-use std::io::Write;
+use protocols::widget::{self, Link};
 use std::io::{BufRead, BufReader};
-use std::os::unix::net::UnixStream;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
@@ -52,12 +50,6 @@ fn render(pct: u32, muted: bool) -> (String, Option<String>) {
     } else {
         (format!("VOL {pct}%"), None)
     }
-}
-
-fn send(s: &mut UnixStream, m: &Message) -> std::io::Result<()> {
-    let mut line = serde_json::to_string(m).map_err(std::io::Error::other)?;
-    line.push('\n');
-    s.write_all(line.as_bytes())
 }
 
 /// Événements « sink » / « server » de `pactl subscribe` (PipeWire-pulse ou PulseAudio) : l'audio
@@ -109,29 +101,14 @@ fn subscribe() -> Option<(Guard, Receiver<()>)> {
     Some((Guard(child), rx))
 }
 
-fn session() -> std::io::Result<()> {
-    let mut s = UnixStream::connect(socket_path())?;
-    send(
-        &mut s,
-        &Message::Hello {
-            widget: NAME.into(),
-            api: API_VERSION,
-        },
-    )?;
+fn session(link: &mut Link) -> std::io::Result<()> {
     let mut last = None;
     let mut events = subscribe();
     loop {
         if let Some(cur) = read_volume() {
             if last != Some(cur) {
                 let (text, class) = render(cur.0, cur.1);
-                send(
-                    &mut s,
-                    &Message::Update {
-                        widget: NAME.into(),
-                        text,
-                        class,
-                    },
-                )?;
+                link.update(text, class)?;
                 last = Some(cur);
             }
         }
@@ -156,23 +133,7 @@ fn session() -> std::io::Result<()> {
 }
 
 fn main() {
-    let _lock = match protocols::single_instance("widget-volume") {
-        Ok(Some(l)) => Some(l),
-        Ok(None) => {
-            eprintln!("volume: déjà lancé, je quitte");
-            return;
-        }
-        Err(e) => {
-            eprintln!("volume: verrou impossible ({e}), je continue sans");
-            None
-        }
-    };
-    loop {
-        if let Err(e) = session() {
-            eprintln!("volume: {e}");
-        }
-        std::thread::sleep(Duration::from_secs(2));
-    }
+    widget::run(NAME, session);
 }
 
 #[cfg(test)]

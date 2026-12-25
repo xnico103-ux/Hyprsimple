@@ -1,8 +1,6 @@
 //! Widget : charge CPU et mémoire utilisée, toutes les 5 s (lecture de /proc, aucune dépendance).
 //! Classe « urgent » au-delà de 90 % de CPU ou de mémoire. Se reconnecte si le cœur redémarre.
-use protocols::{socket_path, Message, API_VERSION};
-use std::io::Write;
-use std::os::unix::net::UnixStream;
+use protocols::widget::{self, Link};
 use std::time::Duration;
 
 /// Ce qu'affiche le widget : `hyprsimple-widget-sysinfo` (CPU et RAM), `… cpu` ou `… ram`.
@@ -92,21 +90,7 @@ fn read_cpu() -> Option<(u64, u64)> {
     parse_cpu(&std::fs::read_to_string("/proc/stat").ok()?)
 }
 
-fn send(s: &mut UnixStream, m: &Message) -> std::io::Result<()> {
-    let mut line = serde_json::to_string(m).map_err(std::io::Error::other)?;
-    line.push('\n');
-    s.write_all(line.as_bytes())
-}
-
-fn session(mode: Mode) -> std::io::Result<()> {
-    let mut s = UnixStream::connect(socket_path())?;
-    send(
-        &mut s,
-        &Message::Hello {
-            widget: mode.name().into(),
-            api: API_VERSION,
-        },
-    )?;
+fn session(mode: Mode, link: &mut Link) -> std::io::Result<()> {
     let mut prev = read_cpu();
     loop {
         std::thread::sleep(Duration::from_secs(5));
@@ -121,37 +105,13 @@ fn session(mode: Mode) -> std::io::Result<()> {
             .and_then(|i| parse_mem(&i))
             .unwrap_or(0);
         let urgent = mode.urgent(cpu, mem);
-        send(
-            &mut s,
-            &Message::Update {
-                widget: mode.name().into(),
-                text: mode.text(cpu, mem),
-                class: urgent.then(|| "urgent".to_string()),
-            },
-        )?;
+        link.update(mode.text(cpu, mem), urgent.then(|| "urgent".to_string()))?;
     }
 }
 
 fn main() {
-    // Un seul exemplaire : pas de doublon si le cœur redémarre.
     let mode = Mode::from_arg(std::env::args().nth(1).as_deref());
-    let _lock = match protocols::single_instance(&format!("widget-{}", mode.name())) {
-        Ok(Some(l)) => Some(l),
-        Ok(None) => {
-            eprintln!("sysinfo: déjà lancé, je quitte");
-            return;
-        }
-        Err(e) => {
-            eprintln!("sysinfo: verrou impossible ({e}), je continue sans");
-            None
-        }
-    };
-    loop {
-        if let Err(e) = session(mode) {
-            eprintln!("sysinfo: {e}");
-        }
-        std::thread::sleep(Duration::from_secs(2));
-    }
+    widget::run(mode.name(), |link| session(mode, link));
 }
 
 #[cfg(test)]

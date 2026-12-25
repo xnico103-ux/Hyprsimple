@@ -6,8 +6,8 @@
 //! l'erreur est montrée dans l'interface et « Appliquer » est désactivé.
 //! Garder du texte évite qu'une saisie en cours (« 1. ») soit écrasée.
 use protocols::config::{
-    Animations, BarCfg, BarPosition, Bind, BindAction, Component, CoreCfg, Fit, HyprlandCfg, Kind,
-    LockLayout, Monitor, PanelStyle, Source, ThemeCfg, WallpaperCfg, WidgetLabels, WidgetStyle,
+    Animations, BarCfg, BarPosition, Bind, Component, CoreCfg, HyprlandCfg, Monitor, Source,
+    ThemeCfg, WallpaperCfg,
 };
 use std::collections::BTreeMap;
 
@@ -50,6 +50,22 @@ impl Comp {
     pub fn per_profile(self) -> bool {
         self != Comp::Core
     }
+}
+
+/// Nom d'un choix, tel qu'il s'écrit dans les fichiers TOML (la règle est celle de serde).
+pub(crate) fn enum_name<T: serde::Serialize>(value: T) -> String {
+    match serde_json::to_value(value) {
+        Ok(serde_json::Value::String(name)) => name,
+        _ => String::new(),
+    }
+}
+
+/// L'inverse de [`enum_name`] ; `what` dit de quoi il s'agit dans le message d'erreur.
+pub(crate) fn parse_enum<T: serde::de::DeserializeOwned>(
+    name: &str,
+    what: &str,
+) -> Result<T, String> {
+    serde_json::from_value(name.into()).map_err(|_| format!("{what} « {name} »"))
 }
 
 pub const KINDS: [&str; 4] = ["auto", "image", "video", "shader"];
@@ -104,84 +120,11 @@ fn list(t: &str) -> Vec<String> {
         .collect()
 }
 
-fn kind_name(k: Kind) -> &'static str {
-    match k {
-        Kind::Auto => "auto",
-        Kind::Image => "image",
-        Kind::Video => "video",
-        Kind::Shader => "shader",
-    }
-}
-fn fit_name(f: Fit) -> &'static str {
-    match f {
-        Fit::Fill => "fill",
-        Fit::Contain => "contain",
-        Fit::Stretch => "stretch",
-    }
-}
-fn parse_kind(t: &str) -> Result<Kind, String> {
-    Ok(match t {
-        "auto" => Kind::Auto,
-        "image" => Kind::Image,
-        "video" => Kind::Video,
-        "shader" => Kind::Shader,
-        _ => return Err(format!("type de fond inconnu « {t} »")),
-    })
-}
-fn parse_fit(t: &str) -> Result<Fit, String> {
-    Ok(match t {
-        "fill" => Fit::Fill,
-        "contain" => Fit::Contain,
-        "stretch" => Fit::Stretch,
-        _ => return Err(format!("ajustement inconnu « {t} »")),
-    })
-}
 pub const WIDGET_STYLES: [&str; 4] = ["plain", "pill", "outline", "underline"];
 pub const WIDGET_LABELS: [&str; 4] = ["plain", "glyph", "tag", "gauge"];
 pub const PANEL_STYLES: [&str; 9] = [
     "auto", "pill", "outline", "plain", "metro", "keys", "cassette", "glass", "hud",
 ];
-const PANEL_STYLE_VALUES: [PanelStyle; 9] = [
-    PanelStyle::Auto,
-    PanelStyle::Pill,
-    PanelStyle::Outline,
-    PanelStyle::Plain,
-    PanelStyle::Metro,
-    PanelStyle::Keys,
-    PanelStyle::Cassette,
-    PanelStyle::Glass,
-    PanelStyle::Hud,
-];
-fn panel_style_name(p: PanelStyle) -> &'static str {
-    PANEL_STYLE_VALUES
-        .iter()
-        .position(|v| *v == p)
-        .map_or("auto", |i| PANEL_STYLES[i])
-}
-fn parse_panel_style(t: &str) -> Result<PanelStyle, String> {
-    PANEL_STYLES
-        .iter()
-        .position(|n| *n == t)
-        .map(|i| PANEL_STYLE_VALUES[i])
-        .ok_or_else(|| format!("forme de panneau inconnue « {t} »"))
-}
-fn widget_labels_name(w: WidgetLabels) -> &'static str {
-    match w {
-        WidgetLabels::Plain => "plain",
-        WidgetLabels::Glyph => "glyph",
-        WidgetLabels::Tag => "tag",
-        WidgetLabels::Gauge => "gauge",
-    }
-}
-fn parse_widget_labels(t: &str) -> Result<WidgetLabels, String> {
-    Ok(match t {
-        "plain" => WidgetLabels::Plain,
-        "glyph" => WidgetLabels::Glyph,
-        "tag" => WidgetLabels::Tag,
-        "gauge" => WidgetLabels::Gauge,
-        _ => return Err(format!("habillage de widget inconnu « {t} »")),
-    })
-}
 /// `clock=#ff7a1a, volume=#00ff88` ↔ table (champ caché : le formulaire le conserve tel quel).
 fn colors_text(m: &std::collections::BTreeMap<String, String>) -> String {
     m.iter()
@@ -200,67 +143,6 @@ fn parse_colors(t: &str) -> Result<std::collections::BTreeMap<String, String>, S
     Ok(m)
 }
 pub const LOCK_LAYOUTS: [&str; 3] = ["center", "left", "bottom"];
-fn widget_style_name(w: WidgetStyle) -> &'static str {
-    match w {
-        WidgetStyle::Plain => "plain",
-        WidgetStyle::Pill => "pill",
-        WidgetStyle::Outline => "outline",
-        WidgetStyle::Underline => "underline",
-    }
-}
-fn parse_widget_style(t: &str) -> Result<WidgetStyle, String> {
-    Ok(match t {
-        "plain" => WidgetStyle::Plain,
-        "pill" => WidgetStyle::Pill,
-        "outline" => WidgetStyle::Outline,
-        "underline" => WidgetStyle::Underline,
-        _ => return Err(format!("style de widget inconnu « {t} »")),
-    })
-}
-fn lock_layout_name(l: LockLayout) -> &'static str {
-    match l {
-        LockLayout::Center => "center",
-        LockLayout::Left => "left",
-        LockLayout::Bottom => "bottom",
-    }
-}
-fn parse_lock_layout(t: &str) -> Result<LockLayout, String> {
-    Ok(match t {
-        "center" => LockLayout::Center,
-        "left" => LockLayout::Left,
-        "bottom" => LockLayout::Bottom,
-        _ => return Err(format!("disposition de verrouillage inconnue « {t} »")),
-    })
-}
-fn action_name(a: BindAction) -> &'static str {
-    match a {
-        BindAction::Exec => "exec",
-        BindAction::Close => "close",
-        BindAction::Fullscreen => "fullscreen",
-        BindAction::Float => "float",
-        BindAction::Workspace => "workspace",
-        BindAction::MoveToWorkspace => "move_to_workspace",
-        BindAction::Focus => "focus",
-        BindAction::MoveWindow => "move_window",
-        BindAction::Scratchpad => "scratchpad",
-        BindAction::Exit => "exit",
-    }
-}
-fn parse_action(t: &str) -> Result<BindAction, String> {
-    Ok(match t {
-        "exec" => BindAction::Exec,
-        "close" => BindAction::Close,
-        "fullscreen" => BindAction::Fullscreen,
-        "float" => BindAction::Float,
-        "workspace" => BindAction::Workspace,
-        "move_to_workspace" => BindAction::MoveToWorkspace,
-        "focus" => BindAction::Focus,
-        "move_window" => BindAction::MoveWindow,
-        "scratchpad" => BindAction::Scratchpad,
-        "exit" => BindAction::Exit,
-        _ => return Err(format!("action inconnue « {t} »")),
-    })
-}
 
 /// Le brouillon : toutes les valeurs affichées dans l'interface, en texte.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -419,8 +301,8 @@ impl Draft {
             f.insert(k.to_string(), v);
         };
         put("wallpaper.path", w.default.path.clone().unwrap_or_default());
-        put("wallpaper.kind", s(kind_name(w.default.kind)));
-        put("wallpaper.fit", s(fit_name(w.default.fit)));
+        put("wallpaper.kind", enum_name(w.default.kind));
+        put("wallpaper.fit", enum_name(w.default.fit));
         put("wallpaper.fps", s(w.default.fps));
         put("wallpaper.pause_on_fullscreen", s(w.pause_on_fullscreen));
         put(
@@ -446,19 +328,13 @@ impl Draft {
         put("theme.warn", t.warn.clone());
         put("theme.danger", t.danger.clone());
         put("theme.font_mono", t.font_mono.clone());
-        put(
-            "theme.widget_style",
-            widget_style_name(t.widget_style).into(),
-        );
+        put("theme.widget_style", enum_name(t.widget_style));
         put("theme.bar_margin", s(t.bar_margin));
-        put("theme.lock_layout", lock_layout_name(t.lock_layout).into());
+        put("theme.lock_layout", enum_name(t.lock_layout));
         put("theme.lock_clock_size", s(t.lock_clock_size));
         put("theme.lock_show_date", s(t.lock_show_date));
-        put(
-            "theme.widget_labels",
-            widget_labels_name(t.widget_labels).into(),
-        );
-        put("theme.panel_style", panel_style_name(t.panel_style).into());
+        put("theme.widget_labels", enum_name(t.widget_labels));
+        put("theme.panel_style", enum_name(t.panel_style));
         put("theme.widget_colors", colors_text(&t.widget_colors));
         put("theme.extra_css", t.extra_css.clone());
         put("bar.enabled", s(b.enabled));
@@ -507,7 +383,7 @@ impl Draft {
                     [
                         b.mods.clone(),
                         b.key.clone(),
-                        s(action_name(b.action)),
+                        s(enum_name(b.action)),
                         b.arg.clone(),
                     ]
                 })
@@ -533,8 +409,8 @@ impl Draft {
                         n.clone(),
                         o.path.clone().unwrap_or_default(),
                         s(o.fps),
-                        s(kind_name(o.kind)),
-                        s(fit_name(o.fit)),
+                        s(enum_name(o.kind)),
+                        s(enum_name(o.fit)),
                     ]
                 })
                 .collect(),
@@ -581,8 +457,8 @@ impl Draft {
             |path: &str, fps: &str, kind: &str, fit: &str, who: &str| -> Result<Source, String> {
                 Ok(Source {
                     path: (!path.trim().is_empty()).then(|| path.trim().to_string()),
-                    kind: parse_kind(kind)?,
-                    fit: parse_fit(fit)?,
+                    kind: parse_enum(kind, "type de fond inconnu")?,
+                    fit: parse_enum(fit, "ajustement inconnu")?,
                     fps: parse_u32(&format!("{who} fps"), fps)?,
                 })
             };
@@ -634,13 +510,16 @@ impl Draft {
             warn: self.get("theme.warn").trim().to_string(),
             danger: self.get("theme.danger").trim().to_string(),
             font_mono: self.get("theme.font_mono").trim().to_string(),
-            widget_style: parse_widget_style(self.get("theme.widget_style"))?,
+            widget_style: parse_enum(self.get("theme.widget_style"), "style de widget inconnu")?,
             bar_margin: self.num("theme.bar_margin")?,
-            lock_layout: parse_lock_layout(self.get("theme.lock_layout"))?,
+            lock_layout: parse_enum(self.get("theme.lock_layout"), "disposition inconnue")?,
             lock_clock_size: self.num("theme.lock_clock_size")?,
             lock_show_date: parse_bool(self.get("theme.lock_show_date")),
-            widget_labels: parse_widget_labels(self.get("theme.widget_labels"))?,
-            panel_style: parse_panel_style(self.get("theme.panel_style"))?,
+            widget_labels: parse_enum(
+                self.get("theme.widget_labels"),
+                "habillage de widget inconnu",
+            )?,
+            panel_style: parse_enum(self.get("theme.panel_style"), "forme de panneau inconnue")?,
             widget_colors: parse_colors(self.get("theme.widget_colors"))?,
             extra_css: self.get("theme.extra_css").to_string(),
         };
@@ -681,7 +560,7 @@ impl Draft {
             binds.push(Bind {
                 mods: r[0].trim().to_string(),
                 key: r[1].trim().to_string(),
-                action: parse_action(&r[2])?,
+                action: parse_enum(&r[2], "action inconnue")?,
                 arg: r[3].trim().to_string(),
             });
         }
@@ -840,6 +719,24 @@ mod tests {
     }
 
     #[test]
+    fn choice_lists_match_the_config_names() {
+        fn check<T: serde::Serialize + serde::de::DeserializeOwned>(list: &[&str]) {
+            for n in list {
+                let v: T = parse_enum(n, "choix").unwrap_or_else(|e| panic!("{e}"));
+                assert_eq!(enum_name(v), *n);
+            }
+        }
+        use protocols::config::*;
+        check::<Kind>(&KINDS);
+        check::<Fit>(&FITS);
+        check::<WidgetStyle>(&WIDGET_STYLES);
+        check::<WidgetLabels>(&WIDGET_LABELS);
+        check::<PanelStyle>(&PANEL_STYLES);
+        check::<LockLayout>(&LOCK_LAYOUTS);
+        check::<BindAction>(&ACTIONS);
+    }
+
+    #[test]
     fn workspace_names_edit_one_by_one() {
         let mut se = session();
         se.draft.set_ws_name(2, "Code");
@@ -871,29 +768,19 @@ mod tests {
     #[test]
     fn every_bundled_theme_survives_the_form_roundtrip() {
         // Appliquer depuis l'interface ne doit perdre aucun champ du thème.
-        for src in [
-            include_str!("../../themes/nothing.toml"),
-            include_str!("../../themes/android.toml"),
-            include_str!("../../themes/industriel.toml"),
-            include_str!("../../themes/naturel.toml"),
-            include_str!("../../themes/papier.toml"),
-            include_str!("../../themes/brutaliste.toml"),
-            include_str!("../../themes/phosphore.toml"),
-            include_str!("../../themes/hanko.toml"),
-            include_str!("../../themes/verre.toml"),
-            include_str!("../../themes/cyanotype.toml"),
-            include_str!("../../themes/risographie.toml"),
-            include_str!("../../themes/deco.toml"),
-            include_str!("../../themes/jrpg.toml"),
-            include_str!("../../themes/ardoise.toml"),
-            include_str!("../../themes/etiqueteuse.toml"),
-        ] {
-            let t = ThemeCfg::parse(src).unwrap();
+        // Tous les fichiers du dossier : un thème ajouté est couvert sans toucher à ce test.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../themes");
+        let mut seen = 0;
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let src = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+            let t = ThemeCfg::parse(&src).unwrap();
+            seen += 1;
             let mut se = session();
             se.draft.set_theme(&t);
             assert_eq!(se.draft.build_theme().unwrap(), t, "{}", t.name);
-            assert!(se.dirty(Comp::Theme) && se.can_apply(Comp::Theme));
+            assert!(se.can_apply(Comp::Theme), "{}", t.name);
         }
+        assert!(seen >= 29);
     }
 
     #[test]

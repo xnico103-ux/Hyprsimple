@@ -1,47 +1,16 @@
 //! Application sûre d'un fichier de config :
 //! validation, sauvegarde, écriture atomique, activation, rollback.
+use protocols::fs::prune;
+pub use protocols::fs::write_atomic;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
-
-pub fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    // Nom unique par appel : deux écritures simultanées ne partagent jamais le même fichier.
-    let tmp = protocols::unique_tmp(path);
-    let r = fs::write(&tmp, content).and_then(|()| fs::rename(&tmp, path));
-    if r.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    r
-}
 
 fn backup_prefix(target: &Path) -> String {
     format!(
         "{}.",
         target.file_name().unwrap_or_default().to_string_lossy()
     )
-}
-
-fn prune(backups: &Path, target: &Path, keep: usize) {
-    let prefix = backup_prefix(target);
-    let Ok(rd) = fs::read_dir(backups) else {
-        return;
-    };
-    let mut files: Vec<PathBuf> = rd
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .is_some_and(|n| n.to_string_lossy().starts_with(&prefix))
-        })
-        .collect();
-    files.sort(); // horodatage à largeur fixe : ordre alphabétique = ordre chronologique
-    let excess = files.len().saturating_sub(keep);
-    for old in files.into_iter().take(excess) {
-        let _ = fs::remove_file(old);
-    }
 }
 
 /// Contenu de la sauvegarde la plus récente qui diffère du fichier actuel : appliquer deux fois
@@ -93,7 +62,7 @@ pub fn apply(
             .map_or(0, |d| d.as_nanos());
         let name = format!("{}{nanos:030}.bak", backup_prefix(target));
         write_atomic(&backups.join(name), prev).map_err(|e| format!("sauvegarde: {e}"))?;
-        prune(backups, target, keep);
+        prune(backups, &backup_prefix(target), keep);
     }
 
     write_atomic(target, content).map_err(|e| format!("écriture: {e}"))?;

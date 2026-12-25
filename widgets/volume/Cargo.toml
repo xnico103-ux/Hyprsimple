@@ -6,5 +6,4 @@ license.workspace = true
 
 [dependencies]
 protocols = { path = "../../protocols" }
-serde_json.workspace = true
 libc = "0.2"

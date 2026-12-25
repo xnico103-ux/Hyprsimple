@@ -9,9 +9,8 @@ use std::time::Duration;
 slint::include_modules!();
 
 fn color(s: &str) -> Color {
-    let h = s.trim_start_matches('#');
-    let p = |i: usize| u8::from_str_radix(h.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0);
-    Color::from_rgb_u8(p(0), p(2), p(4))
+    let (r, g, b) = protocols::palette::rgb(s);
+    Color::from_rgb_u8(r, g, b)
 }
 
 fn skin(t: &ThemeCfg) -> Skin {

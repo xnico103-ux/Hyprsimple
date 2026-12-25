@@ -19,6 +19,13 @@ fn hsl_to_hex(h: f32, s: f32, l: f32) -> String {
     format!("#{:02x}{:02x}{:02x}", q(r), q(g), q(b))
 }
 
+/// Composantes d'une couleur `#rrggbb[aa]` (0 pour ce qui est illisible).
+pub fn rgb(hex: &str) -> (u8, u8, u8) {
+    let h = hex.trim_start_matches('#');
+    let p = |i: usize| u8::from_str_radix(h.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0);
+    (p(0), p(2), p(4))
+}
+
 /// `(teinte 0..360, saturation 0..1)` d'une couleur `#rrggbb`.
 fn hue_sat(hex: &str) -> (f32, f32) {
     let p = |i: usize| f32::from(u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(0)) / 255.0;

@@ -8,12 +8,12 @@ est 100 % Wayland, sans démon de notification (`hyprsimple-notify` est lancé p
 
 | Crate (dossier) | Binaire | Rôle |
 |---|---|---|
-| `protocols` | — | API commune : messages JSON, structs de configuration (`config.rs`), thèmes (`themes.rs`), palette, lancement de processus avec délai (`proc.rs`). Aucune logique d'interface. |
+| `protocols` | — | API commune : messages JSON, structs de configuration (`config.rs`, et `theme_cfg.rs` pour `theme.toml`), thèmes (`themes.rs`), palette et couleurs, écriture atomique (`fs.rs`), boucle commune des widgets (`widget.rs`), lancement de processus avec délai (`proc.rs`). Aucune logique d'interface. |
 | `core` | `hyprsimple-core` | Cœur : lit les `.toml`, génère le Lua de Hyprland, la config/CSS d'Ironbar, Hyprlock, Hypridle, Fuzzel ; applique, sauvegarde, annule ; écoute les événements Hyprland. |
 | `wallpaper` | `hyprsimple-wallpaper` | Fond d'écran (layer-shell + EGL) : image, WebP animé, shader, vidéo. |
 | `settings` | `hyprset` | Fenêtre de réglages (Slint). Ne tourne que lorsqu'on l'ouvre ; parle au cœur par socket. |
 | `widgets/{clock,sysinfo,battery,volume}` | `hyprsimple-widget-*` | Widgets de barre : envoient du texte au cœur (`protocols/WIDGETS.md`). |
-| `widgets/panel` | `hyprsimple-panel` | Panneau rapide (Wi-Fi, Bluetooth, volume, luminosité) et menu de session. |
+| `widgets/panel` | `hyprsimple-panel` | Panneau rapide et menu de session. Un fichier par sujet : `audio`, `brightness`/`ddc`, `devices`, `session` (testables), `state`, `handlers`, `live`, `skin` (interface) ; formes propres aux thèmes dans `ui/looks.slint`. |
 | `widgets/monitor` | `hyprsimple-monitor` | Moniteur système (CPU, mémoire, GPU, stockage). |
 | `shot`, `capture` | `hyprsimple-shot`, `-capture` | Capture d'écran. |
 | `askpass` | `hyprsimple-askpass` | Fenêtre de mot de passe administrateur (`SUDO_ASKPASS`). |
@@ -55,7 +55,7 @@ sur ses valeurs par défaut avec un avertissement, sans empêcher les autres de 
 
 - **La barre est redémarrée à chaque changement de thème.** Tout processus lancé depuis la barre
   reste dans le groupe de contrôle de `hyprsimple-ironbar.service` et serait tué avec elle :
-  le panneau lance donc les applications via `systemd-run --user --scope` (`widgets/panel/src/lib.rs`).
+  le panneau lance donc les applications via `systemd-run --user --scope` (`widgets/panel/src/lib.rs`, `launch`).
 - Les redémarrages comptent pour `StartLimitBurst` : `restart_unit` fait un `reset-failed` avant.
 - La barre génère elle-même sa config au démarrage (`hyprsimple-core generate`) : elle ne dépend pas du cœur.
 
@@ -71,7 +71,7 @@ fichier (`pinned_lua`), sinon chaque rechargement repasserait l'écran en `prefe
 
 ## Thèmes
 
-Un thème = un fichier `theme.toml` (`protocols/src/config.rs::ThemeCfg`) qui habille fenêtres, barre
+Un thème = un fichier `theme.toml` (`protocols/src/theme_cfg.rs::ThemeCfg`) qui habille fenêtres, barre
 (CSS généré par `core/src/ironbar.rs`), widgets, Hyprlock et la fenêtre de réglages. L'aperçu de la page
 Thème (`settings/ui/pages/theme_preview.slint`, composant `ThemePreview`) **doit rester aligné sur ce CSS**
 (rayons, tailles de carreaux, marges) et suivre la vraie configuration de la barre (zones gauche/centre/droite de `bar.toml`) : modifier l'un oblige à vérifier l'autre. `tests/preview-shot.sh <thème> <png>` capture cette page sous sway headless.
@@ -88,9 +88,12 @@ surcharge dans `extra_css` doit avoir une spécificité au moins égale à la r�
 libgtk-4 (une propriété inconnue est sinon ignorée en silence par la barre) ; `tests/gtk-css/run.sh shot
 <thème>` en capture une maquette (barre + popup calendrier) sous sway headless.
 
-Ajouter un thème : déposer le `.toml` dans `themes/`, l'ajouter à la liste du roundtrip dans
-`settings/src/model.rs` (test `every_bundled_theme_survives_the_form_roundtrip`) ; le test de
-lisibilité de `core/src/hyprlock.rs` couvre tous les fichiers du dossier.
+Ajouter un thème : déposer le `.toml` dans `themes/`. Les tests (aller-retour dans hyprset, lisibilité
+du verrouillage) couvrent tous les fichiers du dossier.
+
+Ajouter une forme de panneau : variante de `PanelStyle`, numéro dans `widgets/panel/src/skin.rs`,
+dessin dans `widgets/panel/ui/looks.slint`, nom dans `PANEL_STYLES` (`settings/src/model.rs`) et son
+libellé (`settings/src/labels.rs`).
 
 ## Tests
 

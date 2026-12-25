@@ -10,9 +10,8 @@ use std::time::Duration;
 slint::include_modules!();
 
 fn color(s: &str) -> slint::Color {
-    let h = s.trim_start_matches('#');
-    let p = |i: usize| u8::from_str_radix(h.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0);
-    slint::Color::from_rgb_u8(p(0), p(2), p(4))
+    let (r, g, b) = protocols::palette::rgb(s);
+    slint::Color::from_rgb_u8(r, g, b)
 }
 
 /// Applique le thème Hyprsimple actif (couleurs, police, arrondi, style des contours).

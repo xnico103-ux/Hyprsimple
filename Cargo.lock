@@ -1719,6 +1719,7 @@ version = "0.1.0"
 dependencies = [
  "hyprsimple-monitor",
  "protocols",
+ "serde",
  "serde_json",
  "slint",
  "slint-build",
@@ -1762,7 +1763,6 @@ name = "hyprsimple-widget-battery"
 version = "0.1.0"
 dependencies = [
  "protocols",
- "serde_json",
 ]
 
 [[package]]
@@ -1771,7 +1771,6 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "protocols",
- "serde_json",
 ]
 
 [[package]]
@@ -1779,7 +1778,6 @@ name = "hyprsimple-widget-sysinfo"
 version = "0.1.0"
 dependencies = [
  "protocols",
- "serde_json",
 ]
 
 [[package]]
@@ -1788,7 +1786,6 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "protocols",
- "serde_json",
 ]
 
 [[package]]

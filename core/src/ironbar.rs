@@ -4,6 +4,7 @@
 //! Un module `widget:<nom>` devient un `label` alimenté par `hyprsimple-core watch <nom>`,
 //! qui n'écrit une ligne qu'à chaque mise à jour du widget (aucun polling).
 use protocols::config::{BarCfg, BarPosition, ThemeCfg, WidgetStyle};
+use protocols::palette::rgb;
 use std::fmt::Write;
 
 fn module(m: &str) -> String {
@@ -80,12 +81,6 @@ pub fn config(bar: &BarCfg, t: &ThemeCfg, workspaces: u32) -> String {
         );
     }
     o
-}
-
-fn rgb(c: &str) -> (u8, u8, u8) {
-    let h = c.trim_start_matches('#');
-    let p = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(0);
-    (p(0), p(2), p(4))
 }
 
 /// Tout ce que la barre ouvre ou survole, et que le thème GTK par défaut habillerait sinon à sa

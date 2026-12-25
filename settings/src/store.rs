@@ -2,6 +2,7 @@
 //! sauvegarde datée, écriture atomique) et profils.
 use crate::model::Comp;
 use protocols::config::{is_name, BarCfg, Component, CoreCfg, HyprlandCfg, ThemeCfg, WallpaperCfg};
+use protocols::fs::{prune, write_atomic};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -67,37 +68,6 @@ pub fn validate(comp: Comp, toml: &str) -> Result<(), String> {
         Comp::Bar => BarCfg::parse(toml).map(drop),
         Comp::Hyprland => HyprlandCfg::parse(toml).map(drop),
         Comp::Core => CoreCfg::parse(toml).map(drop),
-    }
-}
-
-fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
-    if let Some(p) = path.parent() {
-        fs::create_dir_all(p)?;
-    }
-    let tmp = protocols::unique_tmp(path);
-    let r = fs::write(&tmp, content).and_then(|()| fs::rename(&tmp, path));
-    if r.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    r
-}
-
-fn prune(backups: &Path, prefix: &str, keep: usize) {
-    let Ok(rd) = fs::read_dir(backups) else {
-        return;
-    };
-    let mut files: Vec<PathBuf> = rd
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .is_some_and(|n| n.to_string_lossy().starts_with(prefix))
-        })
-        .collect();
-    files.sort();
-    let excess = files.len().saturating_sub(keep);
-    for old in files.into_iter().take(excess) {
-        let _ = fs::remove_file(old);
     }
 }
 

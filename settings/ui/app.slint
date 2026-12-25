@@ -77,7 +77,6 @@ export component App inherits Window {
     // Rubrique de chaque page, par numéro de page.
     property <[string]> groups: ["APPARENCE", "APPARENCE", "APPARENCE", "ENTRÉES", "BUREAU", "BUREAU", "SYSTÈME", "MAINTENANCE", "MAINTENANCE", "SYSTÈME", "MAINTENANCE", "BUREAU", "ENTRÉES", "BUREAU"];
     property <int> comp: root.comps[root.page];
-    property <bool> dirty-any: false;
 
     // Mesure uniquement tant que la page « Moniteur » est affichée.
     Timer {
