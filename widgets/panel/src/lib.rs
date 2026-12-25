@@ -1,6 +1,7 @@
 //! Panneau rapide et menu de session de Hyprsimple.
 //! Ce module ne contient que ce qui se teste sans machine : lecture de la sortie des outils
 //! (`nmcli`, `rfkill`, `pactl`, `brightnessctl`) et table des actions de session.
+pub mod ddc;
 pub mod devices;
 
 use std::process::Command;
@@ -76,24 +77,23 @@ pub fn parse_ddc_brightness(out: &str) -> Option<u32> {
     (max > 0).then(|| ((cur * 100 + max / 2) / max).min(100) as u32)
 }
 
-/// Luminosité : rétroéclairage du portable (`brightnessctl`), sinon écran externe de PC fixe en
-/// DDC/CI (`ddcutil`, nécessite le module `i2c-dev` et l'appartenance au groupe `i2c`).
+/// Luminosité : rétroéclairage du portable, lu dans sysfs, sinon écran externe de PC fixe en
+/// DDC/CI (`ddcutil`). `brightnessctl` ne sert pas à la lecture : sans rétroéclairage il se rabat
+/// sur la première LED trouvée (verrouillage majuscule du clavier) et annonçait 0 %.
 pub fn read_brightness() -> Option<u32> {
-    out("brightnessctl", &["-m"])
-        .and_then(|o| parse_brightness(&o))
-        .or_else(|| {
-            out("ddcutil", &["getvcp", "10", "--brief"]).and_then(|o| parse_ddc_brightness(&o))
-        })
+    backlight_percent().or_else(ddc::read)
 }
 
 /// Règle la luminosité (1–100 %) par la même voie que `read_brightness`.
 pub fn set_brightness(percent: u32) -> bool {
     let v = percent.clamp(1, 100);
     if backlight_percent().is_some() {
-        run("brightnessctl", &["set", &format!("{v}%")])
+        run(
+            "brightnessctl",
+            &["-c", "backlight", "set", &format!("{v}%")],
+        )
     } else {
-        // Le maximum DDC/CI est 100 sur la quasi-totalité des écrans ; sans vérification : plus rapide.
-        run("ddcutil", &["setvcp", "10", &v.to_string(), "--noverify"])
+        ddc::write(v)
     }
 }
 
@@ -174,7 +174,7 @@ pub fn backlight_percent() -> Option<u32> {
 }
 
 /// Suit les changements de volume : lance `pactl subscribe` (arrêté par le noyau si le panneau
-/// disparaît) et appelle `on_event` pour chaque changement de sortie audio, regroupés sur 80 ms.
+/// disparaît) et appelle `on_event` pour chaque changement de sortie audio, les rafales regroupées.
 /// Ne fait rien si `pactl` est absent. Le fil se termine avec le panneau.
 pub fn watch_sink(on_event: impl Fn() + Send + 'static) {
     use std::io::{BufRead, BufReader};
@@ -211,8 +211,9 @@ pub fn watch_sink(on_event: impl Fn() + Send + 'static) {
     });
     std::thread::spawn(move || {
         while rx.recv().is_ok() {
-            std::thread::sleep(Duration::from_millis(80));
-            while rx.try_recv().is_ok() {} // un geste de curseur envoie des dizaines d'événements
+            // Lecture immédiate (pas de délai fixe). Un geste de curseur envoie des dizaines
+            // d'événements : ceux arrivés pendant une lecture sont regroupés en une seule.
+            while rx.try_recv().is_ok() {}
             on_event();
         }
         let _ = child.kill();

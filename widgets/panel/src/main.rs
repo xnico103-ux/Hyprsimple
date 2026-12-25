@@ -80,7 +80,7 @@ fn tile(id: &str, title: &str, on: Option<bool>, on_text: &str, off_text: &str) 
 /// Lit l'état courant ; un outil absent fait simplement disparaître sa tuile.
 /// Chaque outil système met plusieurs dizaines de ms : tous partent en même temps (le panneau
 /// attend le plus lent, pas la somme), et le nom du réseau est lu avec le reste.
-fn read_state() -> (Vec<Tile>, Option<u32>) {
+fn read_state() -> Vec<Tile> {
     std::thread::scope(|s| {
         let radios = s.spawn(|| out("rfkill", &["-n", "-r"]).unwrap_or_default());
         let wifi = s.spawn(|| out("nmcli", &["radio", "wifi"]).and_then(|o| parse_wifi(&o)));
@@ -105,9 +105,6 @@ fn read_state() -> (Vec<Tile>, Option<u32>) {
         });
         let btc = s.spawn(|| out("bluetoothctl", &["show"]));
         let eth = s.spawn(devices::ethernet);
-        let vol = s.spawn(|| {
-            out("pactl", &["get-sink-volume", "@DEFAULT_SINK@"]).and_then(|o| parse_volume(&o))
-        });
         let radios = radios.join().unwrap_or_default();
         let wifi = wifi
             .join()
@@ -146,7 +143,7 @@ fn read_state() -> (Vec<Tile>, Option<u32>) {
                 on,
                 list: false,
             });
-        let tiles = [
+        [
             wifi_tile,
             eth_tile,
             tile("bluetooth", "Bluetooth", bluetooth, "Activé", "Désactivé"),
@@ -161,9 +158,14 @@ fn read_state() -> (Vec<Tile>, Option<u32>) {
         ]
         .into_iter()
         .flatten()
-        .collect();
-        (tiles, vol.join().ok().flatten().map(|v| v.min(100)))
+        .collect()
     })
+}
+
+fn read_volume() -> Option<u32> {
+    out("pactl", &["get-sink-volume", "@DEFAULT_SINK@"])
+        .and_then(|o| parse_volume(&o))
+        .map(|v| v.min(100))
 }
 
 /// Lit tout l'état dans un fil à part et le montre ensuite : le panneau s'affiche tout de suite.
@@ -171,7 +173,7 @@ fn refresh(w: slint::Weak<Panel>) {
     let w2 = w.clone();
     let gen = next_generation(&REFRESH_GEN);
     std::thread::spawn(move || {
-        let (tiles, vol) = read_state();
+        let tiles = read_state();
         let _ = slint::invoke_from_event_loop(move || {
             let Some(ui) = w.upgrade() else { return };
             // Une lecture lancée plus tard a déjà (ou va) tout remplacer : celle-ci est périmée.
@@ -179,13 +181,27 @@ fn refresh(w: slint::Weak<Panel>) {
                 return;
             }
             ui.set_tiles(ModelRc::new(VecModel::from(tiles)));
-            if !recently_touched() {
+        });
+    });
+    // Le volume part à part : il ne doit pas attendre le Wi-Fi ou le Bluetooth, plus lents.
+    let w3 = w2.clone();
+    std::thread::spawn(move || {
+        let vol = read_volume();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = w3.upgrade() else { return };
+            if gen == REFRESH_GEN.load(Ordering::SeqCst) && !recently_touched() {
                 ui.set_volume(vol.map_or(-1.0, |v| v as f32));
             }
         });
     });
     // La luminosité peut passer par `ddcutil` (plusieurs secondes sur un écran externe) : elle
     // arrive à part pour ne pas retarder le reste du panneau.
+    // Écran externe : la dernière valeur connue s'affiche tout de suite, la vraie la corrige.
+    if let (None, Some(v), Some(ui)) = (backlight_percent(), ddc::last(), w2.upgrade()) {
+        if !recently_touched() {
+            ui.set_brightness(v as f32);
+        }
+    }
     std::thread::spawn(move || {
         let br = read_brightness();
         let _ = slint::invoke_from_event_loop(move || {
@@ -528,11 +544,9 @@ fn main() {
             loop {
                 std::thread::sleep(Duration::from_secs(2));
                 tick += 1;
-                let vol = out("pactl", &["get-sink-volume", "@DEFAULT_SINK@"])
-                    .and_then(|o| parse_volume(&o));
-                // DDC/CI : `ddcutil getvcp` occupe le bus I2C 1 à 2 s ; toutes les 10 s seulement, pour ne
-                // pas gêner un réglage en cours ni faire scintiller l'écran.
-                let br = if hw_backlight || !tick.is_multiple_of(5) {
+                let vol = read_volume();
+                // Écran externe : relu toutes les 4 s (réglage fait avec ses boutons), bus déjà connu.
+                let br = if hw_backlight || !tick.is_multiple_of(2) {
                     None
                 } else {
                     read_brightness()
@@ -543,13 +557,13 @@ fn main() {
                     if recently_touched() {
                         return;
                     }
-                    if let Some(v) = vol.map(|v| v.min(100) as f32) {
+                    if let Some(v) = vol.map(|v| v as f32) {
                         if (ui.get_volume() - v).abs() >= 1.0 {
                             ui.set_volume(v);
                         }
                     }
                     // Un écran DDC/CI met ~1 s à appliquer un réglage : on lui laisse le temps.
-                    if let Some(b) = br.map(|b| b as f32).filter(|_| !touched_within(4000)) {
+                    if let Some(b) = br.map(|b| b as f32).filter(|_| !touched_within(2500)) {
                         if (ui.get_brightness() - b).abs() >= 1.0 {
                             ui.set_brightness(b);
                         }
@@ -564,15 +578,14 @@ fn main() {
     }
     let w = ui.as_weak();
     watch_sink(move || {
-        let vol =
-            out("pactl", &["get-sink-volume", "@DEFAULT_SINK@"]).and_then(|o| parse_volume(&o));
+        let vol = read_volume();
         let mute = out("pactl", &["get-sink-mute", "@DEFAULT_SINK@"]).and_then(|o| parse_mute(&o));
         let w = w.clone();
         let _ = slint::invoke_from_event_loop(move || {
             let Some(ui) = w.upgrade() else { return };
             if let Some(v) = vol {
                 if !recently_touched() {
-                    ui.set_volume(v.min(100) as f32);
+                    ui.set_volume(v as f32);
                 }
             }
             if let Some(m) = mute {

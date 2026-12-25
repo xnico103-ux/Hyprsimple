@@ -742,8 +742,8 @@ pub fn media_binds() -> Vec<Bind> {
             "XF86AudioMicMute",
             "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle || pactl set-source-mute @DEFAULT_SOURCE@ toggle",
         ),
-        b("XF86MonBrightnessUp", "brightnessctl -e4 -n2 set 5%+"),
-        b("XF86MonBrightnessDown", "brightnessctl -e4 -n2 set 5%-"),
+        b("XF86MonBrightnessUp", "brightnessctl -c backlight -e4 -n2 set 5%+"),
+        b("XF86MonBrightnessDown", "brightnessctl -c backlight -e4 -n2 set 5%-"),
     ]
 }
 

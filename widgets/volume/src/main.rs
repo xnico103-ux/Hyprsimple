@@ -136,15 +136,14 @@ fn session() -> std::io::Result<()> {
             }
         }
         match &events {
-            // Attente sans réveil jusqu'au prochain événement, puis on regroupe la rafale
-            // (un glissement de curseur en envoie des dizaines) avant de relire.
+            // Attente sans réveil jusqu'au prochain événement, puis lecture immédiate ; la rafale
+            // arrivée entre-temps (un glissement de curseur) est regroupée en une seule lecture.
             Some((_, rx)) => {
                 if rx.recv().is_err() {
                     events = subscribe();
                     std::thread::sleep(POLL);
                     continue;
                 }
-                std::thread::sleep(Duration::from_millis(60));
                 while rx.try_recv().is_ok() {}
             }
             // Sans `pactl subscribe` : interrogation lente (réessaie l'abonnement à chaque tour).

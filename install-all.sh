@@ -193,12 +193,16 @@ elif [ "$KEYRING" = 1 ]; then
 fi
 
 # ---------- composants système ----------
+# Écran externe (PC fixe, aucun rétroéclairage) : la luminosité passe par le DDC/CI de l'écran.
+DDC=""
+[ -n "$(ls -A /sys/class/backlight 2>/dev/null)" ] || DDC=ddcutil
+
 install_arch() {
     say "Paquets (pacman) : Hyprland, Hyprlock, Hypridle + dépendances de compilation"
     # shellcheck disable=SC2086
     run $SUDO pacman -S --needed $NOCONF hyprland hyprlock hypridle \
         xdg-desktop-portal-hyprland xdg-desktop-portal-gtk pipewire wireplumber libpulse libnotify foot fuzzel zenity brightnessctl playerctl hwdata \
-        gst-plugins-good gst-plugins-bad gst-libav gst-plugin-va $BUILD_ARCH
+        gst-plugins-good gst-plugins-bad gst-libav gst-plugin-va $DDC $BUILD_ARCH
     if [ "$IRONBAR" != 1 ]; then
         warn "Ironbar ignoré (--no-ironbar). La barre ne s'affichera pas."
     elif have ironbar; then
@@ -228,7 +232,7 @@ install_fedora() {
     # shellcheck disable=SC2086
     run $SUDO dnf $y install hyprland hyprlock hypridle xdg-desktop-portal-hyprland xdg-desktop-portal-gtk \
         pipewire wireplumber pulseaudio-libs libnotify foot fuzzel zenity brightnessctl playerctl hwdata \
-        gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav $BUILD_FEDORA
+        gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav $DDC $BUILD_FEDORA
     if [ "$IRONBAR" = 1 ] && ! have ironbar; then
         if dnf info ironbar >/dev/null 2>&1; then
             run $SUDO dnf $y install ironbar
@@ -246,7 +250,7 @@ install_debian() {
     local y=""; [ "$YES" = 1 ] && y="-y"
     run $SUDO apt-get update
     # shellcheck disable=SC2086
-    run $SUDO apt-get install $y $BUILD_DEBIAN pipewire wireplumber libnotify-bin
+    run $SUDO apt-get install $y $BUILD_DEBIAN pipewire wireplumber libnotify-bin $DDC
     local missing=""
     for p in hyprland hyprlock hypridle foot fuzzel; do
         if apt-cache show "$p" >/dev/null 2>&1; then
