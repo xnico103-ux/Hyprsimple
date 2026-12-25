@@ -99,8 +99,11 @@ component Level inherits Rectangle {
             Text { text: title; color: skin.muted; font-family: skin.font-mono; font-size: 11px; horizontal-stretch: 1; }
             Text { text: Math.round(value) + "%"; color: skin.text; font-family: skin.font-mono; font-size: 11px; }
         }
-        Rectangle {
+        bar := Rectangle {
             height: skin.style == 1 ? 18px : root.track;
+            property <float> ratio: Math.max(0, Math.min(root.value, 100)) / 100;
+            // Android : un bout arrondi a au moins la largeur d'un rond, mais à 0 % il n'y a rien.
+            property <length> fill: skin.style == 0 && Math.round(root.value) > 0 ? max(root.track, parent.width * ratio) : parent.width * ratio;
             Rectangle {
                 y: (parent.height - self.height) / 2;
                 height: skin.style == 1 ? 2px : parent.height;
@@ -108,7 +111,7 @@ component Level inherits Rectangle {
                 background: skin.style == 0 ? skin.surface : skin.line;
                 Rectangle {
                     x: 0;
-                    width: max(skin.style == 0 ? parent.height : 0px, parent.width * Math.min(value, 100) / 100);
+                    width: bar.fill;
                     height: parent.height;
                     border-radius: parent.border-radius;
                     background: skin.accent;
@@ -124,11 +127,27 @@ component Level inherits Rectangle {
             if skin.style != 1: Text {
                 x: 18px;
                 text: title;
-                color: value > 12 ? skin.bg : skin.text;
+                color: skin.text;
                 font-size: 14px;
                 font-weight: 600;
                 vertical-alignment: center;
                 height: parent.height;
+            }
+            // Le même titre dans la couleur de fond, coupé à la largeur remplie : lisible à toute valeur.
+            if skin.style != 1: Rectangle {
+                x: 0;
+                width: bar.fill;
+                clip: true;
+                Text {
+                    x: 18px;
+                    y: 0;
+                    text: title;
+                    color: skin.bg;
+                    font-size: 14px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    height: parent.height;
+                }
             }
             TouchArea {
                 function pick() { root.changed(Math.max(0, Math.min(100, self.mouse-x / self.width * 100))); }
