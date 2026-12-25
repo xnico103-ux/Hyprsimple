@@ -101,6 +101,7 @@ fn bar_zone(d: &Draft, key: &str) -> ModelRc<BarItem> {
     let labels = match d.get("theme.widget_labels") {
         "glyph" => protocols::config::WidgetLabels::Glyph,
         "tag" => protocols::config::WidgetLabels::Tag,
+        "gauge" => protocols::config::WidgetLabels::Gauge,
         _ => protocols::config::WidgetLabels::Plain,
     };
     let colors: std::collections::BTreeMap<&str, &str> = d

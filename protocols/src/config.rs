@@ -284,6 +284,8 @@ pub enum WidgetLabels {
     Glyph,
     /// Entre crochets : `[12:34]`.
     Tag,
+    /// Jauge devant chaque pourcentage : `CPU ▮▮▯▯▯ 41%`.
+    Gauge,
 }
 
 /// Disposition de l'écran de verrouillage.

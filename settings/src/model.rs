@@ -137,12 +137,13 @@ fn parse_fit(t: &str) -> Result<Fit, String> {
     })
 }
 pub const WIDGET_STYLES: [&str; 4] = ["plain", "pill", "outline", "underline"];
-pub const WIDGET_LABELS: [&str; 3] = ["plain", "glyph", "tag"];
+pub const WIDGET_LABELS: [&str; 4] = ["plain", "glyph", "tag", "gauge"];
 fn widget_labels_name(w: WidgetLabels) -> &'static str {
     match w {
         WidgetLabels::Plain => "plain",
         WidgetLabels::Glyph => "glyph",
         WidgetLabels::Tag => "tag",
+        WidgetLabels::Gauge => "gauge",
     }
 }
 fn parse_widget_labels(t: &str) -> Result<WidgetLabels, String> {
@@ -150,6 +151,7 @@ fn parse_widget_labels(t: &str) -> Result<WidgetLabels, String> {
         "plain" => WidgetLabels::Plain,
         "glyph" => WidgetLabels::Glyph,
         "tag" => WidgetLabels::Tag,
+        "gauge" => WidgetLabels::Gauge,
         _ => return Err(format!("habillage de widget inconnu « {t} »")),
     })
 }

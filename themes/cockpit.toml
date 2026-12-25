@@ -1,0 +1,39 @@
+name = "cockpit"
+description = "Cockpit : affichage tête haute ambre, crochets latéraux, jauges de vol."
+background = "#070a0c"
+foreground = "#ffc46b"
+accent = "#ffb000"
+border_inactive = "#33291a"
+surface = "#17130c"
+muted = "#a3803f"
+warn = "#ffe14d"
+danger = "#ff4d3d"
+opacity = 0.95
+rounding = 2
+border_size = 1
+gaps_in = 6
+gaps_out = 12
+blur = false
+font = "JetBrains Mono"
+font_mono = "JetBrains Mono"
+widget_style = "plain"
+bar_margin = 0
+lock_layout = "bottom"
+lock_clock_size = 88
+lock_show_date = true
+widget_labels = "gauge"
+
+# Instruments entre crochets ; les pourcentages deviennent des jauges.
+extra_css = '''
+/* Fines lignes de balayage fixes et horizon ambre. */
+#bar { background-image: repeating-linear-gradient(to bottom, rgba(255, 176, 0, 0.05) 0px, rgba(255, 176, 0, 0.05) 1px, transparent 1px, transparent 3px); border-bottom: 1px solid #5c4412; }
+/* Crochets : seuls les côtés de chaque instrument sont tracés. */
+#bar .label, #bar .clock { border-left: 2px solid #ffb000; border-right: 2px solid #ffb000; border-radius: 6px; padding: 0 9px; margin: 6px 4px; }
+#bar .clock .label { border: none; margin: 0; padding: 0; }
+.workspaces .item { border-radius: 0; }
+.workspaces .item.focused { border-color: #ffb000; background-color: rgba(255, 176, 0, 0.14); }
+popover.background > contents { border: 1px solid #ffb000; border-radius: 6px; }
+'''
+
+[widget_colors]
+clock = "#ffd9a0"

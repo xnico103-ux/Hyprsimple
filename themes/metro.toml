@@ -1,0 +1,40 @@
+name = "metro"
+description = "Métro : la barre est un plan de ligne, chaque widget une station, une couleur par ligne."
+background = "#f4f1ea"
+foreground = "#14171c"
+accent = "#e2001a"
+border_inactive = "#b9b4a8"
+surface = "#e4e0d5"
+muted = "#6b6f76"
+warn = "#a85f00"
+danger = "#c4001a"
+opacity = 1.0
+rounding = 14
+border_size = 3
+gaps_in = 8
+gaps_out = 14
+blur = false
+font = "Inter"
+font_mono = "Inter"
+widget_style = "plain"
+bar_margin = 8
+lock_layout = "left"
+lock_clock_size = 110
+lock_show_date = true
+widget_labels = "plain"
+
+# Plan de métro : ligne tracée en dégradé, widgets en stations cerclées de la couleur de leur ligne.
+extra_css = '''
+/* La ligne : un trait rouge continu au milieu de la barre ; les stations sont posées dessus. */
+#bar { background-image: linear-gradient(to bottom, transparent calc(50% - 2px), #e2001a calc(50% - 2px), #e2001a calc(50% + 2px), transparent calc(50% + 2px)); border: 2px solid #14171c; }
+#bar .label, #bar .clock { background-color: #ffffff; border: 3px solid #14171c; border-radius: 999px; padding: 0 12px; margin: 4px 8px; font-weight: 700; }
+#bar #hs-sysinfo, #bar #hs-cpu, #bar #hs-ram { border-color: #0064b0; }
+#bar #hs-volume { border-color: #00814f; }
+#bar #hs-battery { border-color: #a85f00; }
+.workspaces .item { background-color: #ffffff; border-color: #14171c; border-radius: 999px; margin-left: 4px; margin-right: 4px; font-weight: 800; }
+.workspaces .item.inactive { opacity: 1; }
+.workspaces .item.focused { background-color: #e2001a; color: #ffffff; }
+.tray .item, #hs-panel button { background-color: #ffffff; border-radius: 999px; margin: 4px 2px; }
+'''
+
+[widget_colors]

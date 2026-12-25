@@ -1,0 +1,39 @@
+name = "clavier"
+description = "Clavier mécanique : chaque widget est une touche en relief qui s'enfonce au survol."
+background = "#2b2d31"
+foreground = "#eceae3"
+accent = "#f26b3a"
+border_inactive = "#55585f"
+surface = "#3b3e45"
+muted = "#a3a6ad"
+warn = "#ffb84d"
+danger = "#ff6b5e"
+opacity = 1.0
+rounding = 6
+border_size = 3
+gaps_in = 6
+gaps_out = 10
+blur = false
+font = "Space Mono"
+font_mono = "Space Mono"
+widget_style = "plain"
+bar_margin = 6
+lock_layout = "bottom"
+lock_clock_size = 110
+lock_show_date = true
+widget_labels = "plain"
+
+# Touches en relief (ombre pleine) ; le survol l'enfonce, sans animation permanente.
+extra_css = '''
+#bar { background-image: linear-gradient(to bottom, #383b41, #222428); border-bottom: 3px solid #141518; }
+/* Touche : dessus clair, tranche épaisse en dessous ; enfoncée, la tranche disparaît presque. */
+#bar .label, #bar .clock, #hs-panel button, .workspaces .item { background-image: linear-gradient(to bottom, #f1eee5, #d9d6cc); color: #1d1f23; border-radius: 6px; box-shadow: 0 3px 0 #8f8c83; margin-top: 2px; margin-bottom: 5px; font-weight: 700; transition: margin 90ms ease, box-shadow 90ms ease; }
+#bar .label, #bar .clock { padding: 0 11px; margin-left: 3px; margin-right: 3px; }
+#bar .label:hover, #bar .clock:hover, #hs-panel button:hover, .workspaces .item:hover { margin-top: 4px; margin-bottom: 3px; box-shadow: 0 1px 0 #8f8c83; }
+.workspaces .item.inactive { opacity: 0.7; }
+/* La touche « Entrée » du clavier : horloge et bureau actif en orange. */
+#bar #hs-clock, #bar .clock, .workspaces .item.focused { background-image: linear-gradient(to bottom, #ff8455, #f26b3a); color: #1d1f23; box-shadow: 0 3px 0 #9c3d1b; }
+#bar .clock .label { color: #1d1f23; box-shadow: none; margin: 0; }
+'''
+
+[widget_colors]

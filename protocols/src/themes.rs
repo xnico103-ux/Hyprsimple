@@ -496,7 +496,37 @@ pub fn decorate(labels: WidgetLabels, widget: &str, text: &str, urgent: bool) ->
         (WidgetLabels::Glyph, true) => format!("▲ {text}"),
         (WidgetLabels::Tag, false) => format!("[{text}]"),
         (WidgetLabels::Tag, true) => format!("[! {text}]"),
+        (WidgetLabels::Gauge, false) => gauges(text),
+        (WidgetLabels::Gauge, true) => format!("▲ {}", gauges(text)),
     }
+}
+
+const GAUGE_CELLS: u32 = 5;
+
+/// Ajoute une jauge devant chaque pourcentage du texte. Elle a toujours le même nombre de cases :
+/// la barre ne bouge pas quand la valeur change. Un texte sans pourcentage (l'heure) est intact.
+fn gauges(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() * 2);
+    let mut rest = text;
+    while let Some(end) = rest.find('%') {
+        let head = &rest[..end];
+        let start = head.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+        if let Ok(v) = head[start..].parse::<u32>() {
+            let full = (v.min(100) * GAUGE_CELLS + 50) / 100;
+            out.push_str(&head[..start]);
+            for i in 0..GAUGE_CELLS {
+                out.push(if i < full { '▮' } else { '▯' });
+            }
+            out.push(' ');
+            out.push_str(&head[start..]);
+        } else {
+            out.push_str(head);
+        }
+        out.push('%');
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 #[cfg(test)]
@@ -667,7 +697,21 @@ mod tests {
         assert_eq!(decorate(Glyph, "clock", "12:34", false), "◷ 12:34");
         assert_eq!(decorate(Glyph, "inconnu", "x", false), "● x");
         assert_eq!(decorate(Tag, "clock", "12:34", false), "[12:34]");
-        for l in [Plain, Glyph, Tag] {
+        assert_eq!(decorate(Gauge, "clock", "12:34", false), "12:34");
+        assert_eq!(
+            decorate(Gauge, "sysinfo", "CPU 12% · RAM 41%", false),
+            "CPU ▮▯▯▯▯ 12% · RAM ▮▮▯▯▯ 41%"
+        );
+        assert_eq!(
+            decorate(Gauge, "volume", "VOL muet (100%)", false),
+            "VOL muet (▮▮▮▮▮ 100%)"
+        );
+        assert_eq!(
+            decorate(Gauge, "battery", "BAT ⚡0%", false),
+            "BAT ⚡▯▯▯▯▯ 0%"
+        );
+        assert_eq!(decorate(Gauge, "x", "% é %", false), "% é %");
+        for l in [Plain, Glyph, Tag, Gauge] {
             assert!(decorate(l, "sysinfo", "CPU 95%", true).contains(['!', '▲']));
         }
     }

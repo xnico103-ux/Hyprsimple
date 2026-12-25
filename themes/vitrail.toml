@@ -1,0 +1,41 @@
+name = "vitrail"
+description = "Vitrail : verres rubis, saphir, émeraude et ambre sertis de plomb noir."
+background = "#14121a"
+foreground = "#f6efe0"
+accent = "#e9b949"
+border_inactive = "#3b3647"
+surface = "#2a2635"
+muted = "#b7aec8"
+warn = "#ffcf5c"
+danger = "#ff7b7b"
+opacity = 1.0
+rounding = 12
+border_size = 4
+gaps_in = 4
+gaps_out = 8
+blur = false
+font = "Noto Serif"
+font_mono = "Noto Serif"
+widget_style = "plain"
+bar_margin = 0
+lock_layout = "center"
+lock_clock_size = 130
+lock_show_date = true
+widget_labels = "glyph"
+
+# Coins alternés, reflet en dégradé et liseré intérieur : des pièces de verre serties.
+extra_css = '''
+#bar { background-color: #050408; border-bottom: 2px solid #6a6478; }
+/* Chaque pièce de verre : une couleur de joyau, un reflet en haut, un plomb noir autour. */
+#bar .label, #bar .clock, #hs-panel button, .workspaces .item { background-color: #3c2a63; background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.28), transparent 55%); color: #ffffff; border: 2px solid #000000; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22); border-radius: 12px 3px; margin: 3px 1px; }
+#bar .label, #bar .clock { padding: 0 11px; }
+#bar #hs-clock, #bar .clock { background-color: #7a4e00; border-radius: 3px 12px; }
+#bar #hs-sysinfo, #bar #hs-cpu, #bar #hs-ram { background-color: #123e8a; }
+#bar #hs-volume { background-color: #0f6b47; }
+#bar #hs-battery { background-color: #8a1538; border-radius: 3px 12px; }
+#bar .clock .label { background: none; border: none; box-shadow: none; margin: 0; }
+.workspaces .item.inactive { opacity: 0.6; }
+.workspaces .item.focused { background-color: #a3172f; }
+'''
+
+[widget_colors]
