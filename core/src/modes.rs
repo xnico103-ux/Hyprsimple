@@ -8,8 +8,10 @@
 //!  3. sinon, parmi les modes à 50 Hz ou plus, le plus grand puis le plus rapide ;
 //!  4. sinon le plus grand puis le plus rapide ; les écrans VGA ne sont pas touchés.
 //!
-//! Hyprland n'indique pas quel mode est « préféré », mais l'écran est justement sur ce mode juste
-//! après un rechargement avec `mode = "preferred"` : sa taille actuelle sert de taille native.
+//! Hyprland n'indique pas quel mode est « préféré » : on le lit dans `/sys/class/drm`, où le noyau
+//! le place en tête. Ne pas se fier à la taille affichée : les réglages sont par port, et un
+//! nouvel écran branché à la place d'un autre hérite d'abord de la résolution de l'ancien.
+//! Sans cette lecture (session imbriquée, machine virtuelle), la taille affichée sert de repli.
 //! Application par `hyprctl eval 'hl.monitor(...)'` (doc Hyprland « using-hyprctl »), appelée par la
 //! boucle d'événements de `core` (démarrage, écran branché, rechargement) : aucun processus de plus.
 //! Un réglage explicite (`preferred`, `1920x1080@60`, écran éteint) n'est jamais touché.
@@ -34,6 +36,8 @@ pub struct Mon {
     pub x: i64,
     pub y: i64,
     pub scale: f64,
+    /// Taille du mode préféré déclaré par l'écran, si le noyau la donne.
+    pub native: Option<(u32, u32)>,
     /// Modes proposés par l'écran : (largeur, hauteur, Hz).
     pub modes: Vec<(u32, u32, f64)>,
 }
@@ -47,6 +51,27 @@ fn parse_mode(s: &str) -> Option<(u32, u32, f64)> {
         h.parse().ok()?,
         hz.trim_end_matches("Hz").parse().ok()?,
     ))
+}
+
+/// Taille du premier mode (le préféré) du connecteur branché `name` sous `drm`
+/// (`card1-DP-2/modes` contient « 2560x1440 » par ligne).
+fn preferred_size(drm: &Path, name: &str) -> Option<(u32, u32)> {
+    let suffix = format!("-{name}");
+    std::fs::read_dir(drm).ok()?.flatten().find_map(|e| {
+        let dir = e.file_name();
+        let card = dir.to_str()?.strip_suffix(&suffix)?;
+        // « card1 » seul : sinon « DP-1 » trouverait aussi « card1-eDP-1 » ou « card1-HDMI-A-1 ».
+        if !card.starts_with("card") || card.contains('-') {
+            return None;
+        }
+        let status = std::fs::read_to_string(e.path().join("status")).ok()?;
+        if status.trim() != "connected" {
+            return None;
+        }
+        let modes = std::fs::read_to_string(e.path().join("modes")).ok()?;
+        let (w, h) = modes.lines().next()?.split_once('x')?;
+        Some((w.parse().ok()?, h.trim_end_matches('i').parse().ok()?))
+    })
 }
 
 /// Plus grand puis plus rapide (le « findBiggestFastest » de KWin).
@@ -97,6 +122,7 @@ pub fn parse_monitors(json: &str) -> Vec<Mon> {
                 x: m.get("x").and_then(Value::as_i64).unwrap_or(0),
                 y: m.get("y").and_then(Value::as_i64).unwrap_or(0),
                 scale: m.get("scale").and_then(Value::as_f64).unwrap_or(1.0),
+                native: None,
                 modes,
             })
         })
@@ -104,12 +130,12 @@ pub fn parse_monitors(json: &str) -> Vec<Mon> {
 }
 
 impl Mon {
-    /// Meilleur mode selon KWin (la taille actuelle sert de taille native), sauf écrans VGA.
+    /// Meilleur mode selon KWin, sauf écrans VGA.
     pub fn best(&self) -> Option<(u32, u32, u32)> {
         if self.name.contains("VGA") {
             return None;
         }
-        choose(&self.modes, Some((self.w, self.h)))
+        choose(&self.modes, self.native.or(Some((self.w, self.h))))
     }
 }
 
@@ -195,7 +221,13 @@ pub fn pinned_lua_now(dir: &Path, rules: &[Monitor]) -> String {
 fn read(dir: &Path) -> Option<Vec<Mon>> {
     crate::hypr::request_at(dir, "j/monitors all")
         .ok()
-        .map(|j| parse_monitors(&j))
+        .map(|j| {
+            let mut mons = parse_monitors(&j);
+            for m in &mut mons {
+                m.native = preferred_size(Path::new("/sys/class/drm"), &m.name);
+            }
+            mons
+        })
 }
 
 /// Relève les écrans et applique ce qui manque. Chaque essai est vérifié et noté dans le journal.
@@ -328,6 +360,7 @@ mod tests {
             x: 0,
             y: 0,
             scale: 1.0,
+            native: None,
             modes: M1440.to_vec(),
         }
     }
@@ -422,6 +455,37 @@ mod tests {
         assert_eq!(r.len(), 1);
         assert!(r[0].contains("2560x1440@165"));
         assert!(rejected_lines("rien").is_empty());
+    }
+
+    #[test]
+    fn a_new_screen_on_the_same_port_gets_its_own_resolution() {
+        // L'ancien 1080p a laissé sa résolution : le nouvel écran 1440p affiche 1920x1080.
+        let mut m = mon(240);
+        (m.w, m.h) = (1920, 1080);
+        m.native = Some((2560, 1440));
+        assert_eq!(m.best(), Some((2560, 1440, 165)));
+        assert!(plan(&[m], &[], &mut HashMap::new())[0]
+            .1
+            .contains("2560x1440@165"));
+    }
+
+    #[test]
+    fn preferred_size_comes_from_the_connected_connector() {
+        let drm = std::env::temp_dir().join(format!("hs-drm-{}", std::process::id()));
+        for (dir, status, modes) in [
+            ("card0-DP-2", "disconnected", ""),
+            ("card1-DP-2", "connected", "2560x1440\n1920x1080\n"),
+            ("card1-eDP-1", "connected", "1366x768\n"),
+        ] {
+            let d = drm.join(dir);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("status"), format!("{status}\n")).unwrap();
+            std::fs::write(d.join("modes"), modes).unwrap();
+        }
+        assert_eq!(preferred_size(&drm, "DP-2"), Some((2560, 1440)));
+        assert_eq!(preferred_size(&drm, "DP-1"), None);
+        assert_eq!(preferred_size(&drm, "eDP-1"), Some((1366, 768)));
+        std::fs::remove_dir_all(drm).unwrap();
     }
 
     #[test]
