@@ -107,7 +107,7 @@ pub fn capture_output(name: &str) -> Result<Image, String> {
 fn memfd(size: usize) -> Result<OwnedFd, String> {
     // SAFETY: appels système simples ; le descripteur est aussitôt confié à OwnedFd.
     unsafe {
-        let fd = libc::memfd_create(c"hyprsimple-shot".as_ptr(), libc::MFD_CLOEXEC);
+        let fd = libc::memfd_create(c"hyprshot".as_ptr(), libc::MFD_CLOEXEC);
         if fd < 0 {
             return Err("memfd_create impossible".into());
         }

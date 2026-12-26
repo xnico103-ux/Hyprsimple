@@ -1657,7 +1657,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "48ce8546b993eaf241d69ded33b1be6d205dd9857ec879d9d18bd05d3676e144"
 
 [[package]]
-name = "hyprsimple-askpass"
+name = "hyprshot"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "libc",
+ "memmap2",
+ "protocols",
+ "serde_json",
+ "smithay-client-toolkit 0.21.1",
+ "wayland-client",
+ "wayland-protocols-wlr",
+]
+
+[[package]]
+name = "hyprshot-menu"
 version = "0.1.0"
 dependencies = [
  "protocols",
@@ -1666,7 +1680,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "hyprsimple-capture"
+name = "hyprsimple-askpass"
 version = "0.1.0"
 dependencies = [
  "protocols",
@@ -1723,20 +1737,6 @@ dependencies = [
  "serde_json",
  "slint",
  "slint-build",
-]
-
-[[package]]
-name = "hyprsimple-shot"
-version = "0.1.0"
-dependencies = [
- "image",
- "libc",
- "memmap2",
- "protocols",
- "serde_json",
- "smithay-client-toolkit 0.21.1",
- "wayland-client",
- "wayland-protocols-wlr",
 ]
 
 [[package]]

@@ -18,7 +18,7 @@ mkdir -p "$BIN" "$UNITS" "$HYPR/hyprsimple"
 if [ "${1:-}" = "--from-source" ]; then
     cd "$(dirname "$0")"
     cargo build --release --workspace
-    for b in hyprsimple-core hyprsimple-wallpaper hyprset hyprsimple-widget-clock hyprsimple-widget-sysinfo hyprsimple-widget-battery hyprsimple-widget-volume hyprsimple-monitor hyprsimple-panel hyprsimple-shot hyprsimple-capture hyprsimple-askpass hyprsimple-notify; do
+    for b in hyprsimple-core hyprsimple-wallpaper hyprset hyprsimple-widget-clock hyprsimple-widget-sysinfo hyprsimple-widget-battery hyprsimple-widget-volume hyprsimple-monitor hyprsimple-panel hyprshot hyprshot-menu hyprsimple-askpass hyprsimple-notify; do
         install -m755 "target/release/$b" "$BIN/$b"
     done
     cp systemd/*.service systemd/*.target "$UNITS/"
@@ -40,14 +40,17 @@ else
     else
         URL="https://github.com/$REPO/releases/latest/download"
     fi
-    curl -fsSL "$URL/hyprsimple-x86_64.tar.gz" -o "$TMP/h.tar.gz" || { echo "téléchargement impossible." >&2; exit 3; }
-    curl -fsSL "$URL/hyprsimple-x86_64.tar.gz.sha256" -o "$TMP/h.sha256" || { echo "somme SHA-256 introuvable." >&2; exit 3; }
-    (cd "$TMP" && sha256sum -c h.sha256 >/dev/null) || { echo "checksum invalide"; exit 1; }
-    tar -xzf "$TMP/h.tar.gz" -C "$TMP"
+    # Mêmes noms que dans la version publiée : le fichier .sha256 désigne l'archive par son nom.
+    TAR=hyprsimple-x86_64.tar.gz
+    curl -fsSL "$URL/$TAR" -o "$TMP/$TAR" || { echo "téléchargement impossible." >&2; exit 3; }
+    curl -fsSL "$URL/$TAR.sha256" -o "$TMP/$TAR.sha256" || { echo "somme SHA-256 introuvable." >&2; exit 3; }
+    (cd "$TMP" && sha256sum -c "$TAR.sha256" >/dev/null) || { echo "checksum invalide"; exit 1; }
+    mkdir "$TMP/x"
+    tar -xzf "$TMP/$TAR" -C "$TMP/x"
     # Les binaires ont été compilés ailleurs : on vérifie qu'ils se chargent ici (bibliothèques et
     # version de la glibc) AVANT d'installer quoi que ce soit.
     if command -v ldd >/dev/null 2>&1; then
-        for b in "$TMP"/hyprsimple-* "$TMP"/hyprset; do
+        for b in "$TMP"/x/hypr*; do
             [ -f "$b" ] || continue
             if ldd "$b" 2>&1 | grep -q "not found"; then
                 echo "$(basename "$b") ne se charge pas sur ce système (bibliothèque ou glibc trop ancienne)." >&2
@@ -56,15 +59,18 @@ else
             fi
         done
     fi
-    install -m755 "$TMP"/hyprsimple-* "$TMP"/hyprset "$BIN/"
-    cp "$TMP"/systemd/* "$UNITS/"
+    install -m755 "$TMP"/x/hypr* "$BIN/"
+    cp "$TMP"/x/systemd/* "$UNITS/"
     mkdir -p "$DATA/applications" "$DATA/hyprsimple/themes"
-    cp "$TMP"/integrations/applications/*.desktop "$DATA/applications/"
-    cp "$TMP"/themes/*.toml "$DATA/hyprsimple/themes/"
+    cp "$TMP"/x/integrations/applications/*.desktop "$DATA/applications/"
+    cp "$TMP"/x/themes/*.toml "$DATA/hyprsimple/themes/"
 fi
 
 # Ancien nom des Réglages (renommés Hyprset) : on retire nos anciens fichiers, sinon deux entrées.
 rm -f "$BIN/hyprsimple-settings" "$DATA/applications/hyprsimple-settings.desktop"
+
+# Ancien nom de Hyprshot (hyprsimple-shot, hyprsimple-capture) : même nettoyage.
+rm -f "$BIN/hyprsimple-shot" "$BIN/hyprsimple-capture" "$DATA/applications/hyprsimple-shot.desktop"
 
 # Thèmes fournis : copiés chez toi une seule fois (tu peux les supprimer, ils ne reviennent pas).
 "$BIN/hyprsimple-core" theme seed

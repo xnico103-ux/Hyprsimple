@@ -366,7 +366,7 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
     // Hyprshot (bouton de capture) s'ouvre en popup flottant, pas en tuile.
     let _ = writeln!(
         w,
-        "hl.window_rule({{ name = \"hyprsimple-hyprshot\", match = {{ class = \"^hyprsimple-capture$\" }}, float = true }})"
+        "hl.window_rule({{ name = \"hyprshot-menu\", match = {{ class = \"^hyprshot-menu$\" }}, float = true }})"
     );
     // Popup de mot de passe administrateur (Plymouth…) : même technique que Hyprshot.
     let _ = writeln!(
@@ -683,7 +683,9 @@ mod tests {
             &HyprlandCfg::default(),
             &BarCfg::default(),
         );
-        assert!(s.contains("name = \"hyprsimple-hyprshot\", match = { class = \"^hyprsimple-capture$\" }, float = true"));
+        assert!(s.contains(
+            "name = \"hyprshot-menu\", match = { class = \"^hyprshot-menu$\" }, float = true"
+        ));
         assert!(s.contains("name = \"hyprsimple-askpass\", match = { class = \"^hyprsimple-askpass$\" }, float = true"));
     }
 

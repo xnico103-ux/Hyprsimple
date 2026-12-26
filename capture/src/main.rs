@@ -1,6 +1,6 @@
-//! hyprsimple-capture : fenêtre de capture d'écran (un bouton plein écran, zone, fenêtre).
+//! hyprshot-menu : fenêtre de capture d'écran (un bouton plein écran, zone, fenêtre).
 //! Programme qui s'exécute puis se termine, sans service. Il masque sa fenêtre, laisse au
-//! compositeur le temps de la retirer, puis lance `hyprsimple-shot` (qui enregistre l'image,
+//! compositeur le temps de la retirer, puis lance `hyprshot` (qui enregistre l'image,
 //! la copie dans le presse-papiers et notifie).
 use slint::ComponentHandle;
 use std::path::PathBuf;
@@ -32,22 +32,28 @@ fn apply_theme(win: &CaptureWindow) {
     ));
 }
 
-/// `hyprsimple-shot` à côté de ce binaire s'il y est, sinon dans le PATH.
+/// `hyprshot` à côté de ce binaire s'il y est, sinon dans le PATH.
 fn shot_binary() -> PathBuf {
     std::env::current_exe()
         .ok()
-        .and_then(|p| p.parent().map(|d| d.join("hyprsimple-shot")))
+        .and_then(|p| p.parent().map(|d| d.join("hyprshot")))
         .filter(|p| p.exists())
-        .unwrap_or_else(|| PathBuf::from("hyprsimple-shot"))
+        .unwrap_or_else(|| PathBuf::from("hyprshot"))
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    // Une seule fenêtre : la relancer pendant qu'elle est ouverte ne fait rien. Verrou impossible
+    // (dossier d'exécution inaccessible) : on ouvre quand même.
+    let lock = protocols::single_instance("hyprshot-menu");
+    if matches!(lock, Ok(None)) {
+        return Ok(());
+    }
     // La plateforme doit exister avant de définir l'identifiant : sans lui, la règle Hyprland
     // « popup flottant » ne reconnaît pas la fenêtre.
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .select()?;
-    if let Err(e) = slint::set_xdg_app_id("hyprsimple-capture") {
+    if let Err(e) = slint::set_xdg_app_id("hyprshot-menu") {
         eprintln!("hyprshot : identifiant d application non défini : {e}");
     }
     let win = CaptureWindow::new()?;
@@ -64,10 +70,10 @@ fn main() -> Result<(), slint::PlatformError> {
             let status = Command::new(shot_binary()).arg(&mode).status();
             if !matches!(status, Ok(s) if s.success()) {
                 let msg = match status {
-                    Ok(s) => format!("hyprsimple-shot {mode} a échoué ({s})"),
-                    Err(e) => format!("hyprsimple-shot introuvable ou illisible : {e}"),
+                    Ok(s) => format!("hyprshot {mode} a échoué ({s})"),
+                    Err(e) => format!("hyprshot introuvable ou illisible : {e}"),
                 };
-                eprintln!("hyprsimple-capture: {msg}");
+                eprintln!("hyprshot-menu: {msg}");
                 let _ = Command::new("notify-send")
                     .args(["Hyprshot", &msg])
                     .status();
@@ -90,7 +96,7 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     // `run()` s'arrêterait dès que la fenêtre est masquée, avant la capture : on garde la boucle
-    // jusqu'à `quit_event_loop`, appelé une fois `hyprsimple-shot` terminé.
+    // jusqu'à `quit_event_loop`, appelé une fois `hyprshot` terminé.
     win.show()?;
     slint::run_event_loop_until_quit()
 }

@@ -529,10 +529,10 @@ impl Default for HyprlandCfg {
                 BindAction::Exec,
                 "hyprsimple-core kill-active",
             ),
-            // Captures d'écran : zone, écran entier, fenêtre active (voir `hyprsimple-shot`).
-            b("", "Print", BindAction::Exec, "hyprsimple-shot region"),
-            b("SHIFT", "Print", BindAction::Exec, "hyprsimple-shot screen"),
-            b("SUPER", "Print", BindAction::Exec, "hyprsimple-shot window"),
+            // Captures d'écran : zone, écran entier, fenêtre active (voir `hyprshot`).
+            b("", "Print", BindAction::Exec, "hyprshot region"),
+            b("SHIFT", "Print", BindAction::Exec, "hyprshot screen"),
+            b("SUPER", "Print", BindAction::Exec, "hyprshot window"),
         ];
         binds.extend(media_binds());
         binds.extend(window_binds());
@@ -598,9 +598,15 @@ pub fn workspace_names(text: &str) -> Result<Vec<(u32, String)>, String> {
 
 impl Component for HyprlandCfg {
     const FILE: &'static str = "hyprland";
-    /// Un fichier écrit avant `hyprsimple-shot` n'a pas les raccourcis de capture : on les ajoute
+    /// Un fichier écrit avant les captures d'écran n'a pas les raccourcis de capture : on les ajoute
     /// (seulement si aucune touche Impr. écran n'est déjà utilisée).
     fn migrate(&mut self) {
+        // `hyprsimple-shot` s'appelle désormais `hyprshot` : les raccourcis déjà écrits suivent.
+        for b in &mut self.binds {
+            if let Some(args) = b.arg.strip_prefix("hyprsimple-shot ") {
+                b.arg = format!("hyprshot {args}");
+            }
+        }
         for (version, set) in [(1, window_binds()), (2, help_binds())] {
             if self.binds_version >= version {
                 continue;
@@ -640,9 +646,9 @@ impl Component for HyprlandCfg {
             return;
         }
         for (mods, arg) in [
-            ("", "hyprsimple-shot region"),
-            ("SHIFT", "hyprsimple-shot screen"),
-            ("SUPER", "hyprsimple-shot window"),
+            ("", "hyprshot region"),
+            ("SHIFT", "hyprshot screen"),
+            ("SUPER", "hyprshot window"),
         ] {
             self.binds.push(Bind {
                 mods: mods.into(),
@@ -824,12 +830,31 @@ mod tests {
     }
 
     #[test]
+    fn old_screenshot_command_is_renamed() {
+        let mut c = HyprlandCfg::default();
+        for b in c.binds.iter_mut().filter(|b| b.key == "Print") {
+            b.arg = b.arg.replace("hyprshot", "hyprsimple-shot");
+        }
+        c.migrate();
+        let args: Vec<&str> = c
+            .binds
+            .iter()
+            .filter(|b| b.key == "Print")
+            .map(|b| b.arg.as_str())
+            .collect();
+        assert_eq!(
+            args,
+            ["hyprshot region", "hyprshot screen", "hyprshot window"]
+        );
+    }
+
+    #[test]
     fn old_hyprland_file_gets_screenshot_binds() {
         let h = HyprlandCfg::parse("binds = []\n").unwrap();
         assert!(h
             .binds
             .iter()
-            .any(|b| b.key == "Print" && b.arg == "hyprsimple-shot region"));
+            .any(|b| b.key == "Print" && b.arg == "hyprshot region"));
         let again = HyprlandCfg::parse(&h.render().unwrap()).unwrap();
         assert_eq!(again.binds.iter().filter(|b| b.key == "Print").count(), 3);
     }

@@ -1,4 +1,4 @@
-//! hyprsimple-shot : capture d'écran (équivalent de Spectacle). Un programme qui s'exécute puis
+//! hyprshot : capture d'écran (équivalent de Spectacle). Un programme qui s'exécute puis
 //! se termine : aucun service. Image PNG dans le dossier de Spectacle, copiée dans le presse-papiers
 //! (si `wl-copy` est installé) et notification (si `notify-send` est installé).
 mod capture;
@@ -9,11 +9,11 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-const USAGE: &str = "hyprsimple-shot — capture d'écran
+const USAGE: &str = "hyprshot — capture d'écran
 
-  hyprsimple-shot region    choisir une zone à la souris (Échap ou clic droit : annuler)
-  hyprsimple-shot screen    l'écran actif en entier
-  hyprsimple-shot window    la fenêtre active
+  hyprshot region    choisir une zone à la souris (Échap ou clic droit : annuler)
+  hyprshot screen    l'écran actif en entier
+  hyprshot window    la fenêtre active
 
 options : --delay <secondes>   attendre avant de capturer (menus, infobulles)
           --dir <dossier>      où enregistrer (défaut : dossier de Spectacle, sinon Images/Screenshots)
@@ -247,6 +247,12 @@ fn run() -> Result<(), String> {
         }
     }
     let mode = mode.ok_or(USAGE)?;
+    // Une seule capture à la fois : appuyer encore pendant la sélection ne fait rien.
+    let Some(_lock) =
+        protocols::single_instance("hyprshot").map_err(|e| format!("verrou : {e}"))?
+    else {
+        return Ok(());
+    };
     if delay > 0 {
         std::thread::sleep(std::time::Duration::from_secs(delay));
     }

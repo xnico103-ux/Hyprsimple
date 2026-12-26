@@ -83,9 +83,9 @@ fn describe(b: &Bind) -> String {
             "hyprsimple-core windows toggle" => "Tout en mosaïque / flottant".into(),
             "hyprsimple-core kill-active" => "Forcer la fermeture (appli figée)".into(),
             "hyprsimple-core shortcuts" => "Cette aide".into(),
-            "hyprsimple-shot region" => "Capture d'une zone".into(),
-            "hyprsimple-shot screen" => "Capture de l'écran".into(),
-            "hyprsimple-shot window" => "Capture de la fenêtre".into(),
+            "hyprshot region" => "Capture d'une zone".into(),
+            "hyprshot screen" => "Capture de l'écran".into(),
+            "hyprshot window" => "Capture de la fenêtre".into(),
             a if a.starts_with("playerctl ") => "Lecture multimédia".into(),
             a => match b.key.as_str() {
                 "XF86AudioRaiseVolume" => "Monter le son".into(),

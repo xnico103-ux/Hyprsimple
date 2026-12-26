@@ -4,7 +4,7 @@ Name=Hyprshot
 GenericName=Capture d'écran
 Keywords=capture;screenshot;screen;shot;hyprsimple;écran;
 Comment=Capturer l'écran, une zone ou la fenêtre active
-Exec=hyprsimple-capture
+Exec=hyprshot-menu
 Icon=applets-screenshooter
 Categories=Utility;
 Terminal=false
@@ -12,12 +12,12 @@ Actions=screen;region;window;
 
 [Desktop Action screen]
 Name=Plein écran (immédiat)
-Exec=hyprsimple-shot screen
+Exec=hyprshot screen
 
 [Desktop Action region]
 Name=Zone
-Exec=hyprsimple-shot region
+Exec=hyprshot region
 
 [Desktop Action window]
 Name=Fenêtre active
-Exec=hyprsimple-shot window
+Exec=hyprshot window

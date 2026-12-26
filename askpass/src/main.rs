@@ -2,7 +2,7 @@
 //!
 //! Programme appelé par `sudo -A` (variable `SUDO_ASKPASS`, voir sudo(8)) : sudo le lance quand
 //! il a besoin d'un mot de passe et qu'il n'y a pas de terminal ; il lit le mot de passe sur la
-//! SORTIE STANDARD de ce programme. Même technique de fenêtre que Hyprshot (`hyprsimple-capture`) :
+//! SORTIE STANDARD de ce programme. Même technique de fenêtre que Hyprshot (`hyprshot-menu`) :
 //! une fenêtre flottante (règle Hyprland sur l'identifiant `hyprsimple-askpass`), thème Hyprsimple,
 //! aucun service. Annuler ou fermer sort avec le code 1 : sudo abandonne.
 //!

@@ -14,7 +14,9 @@ use smithay_client_toolkit::{
     registry_handlers,
     seat::{
         keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
-        pointer::{PointerEvent, PointerEventKind, PointerHandler},
+        pointer::{
+            CursorIcon, PointerEvent, PointerEventKind, PointerHandler, ThemeSpec, ThemedPointer,
+        },
         Capability, SeatHandler, SeatState,
     },
     shell::{
@@ -34,11 +36,12 @@ struct App {
     registry_state: RegistryState,
     output_state: OutputState,
     seat_state: SeatState,
+    compositor: CompositorState,
     shm: Shm,
     pool: SlotPool,
     layer: LayerSurface,
     keyboard: Option<wl_keyboard::WlKeyboard>,
-    pointer: Option<wl_pointer::WlPointer>,
+    pointer: Option<ThemedPointer>,
     img: Image,
     size: (u32, u32),
     /// Image à la taille logique de l'écran, clair puis assombri (0xAARRGGBB).
@@ -80,7 +83,7 @@ pub fn select_region(
         &qh,
         surface,
         Layer::Overlay,
-        Some("hyprsimple-shot"),
+        Some("hyprshot"),
         wl_out.as_ref(),
     );
     layer.set_anchor(Anchor::all());
@@ -95,6 +98,7 @@ pub fn select_region(
         registry_state: RegistryState::new(&globals),
         output_state,
         seat_state: SeatState::new(&globals, &qh),
+        compositor,
         shm,
         pool,
         layer,
@@ -285,7 +289,17 @@ impl SeatHandler for App {
             self.keyboard = self.seat_state.get_keyboard(qh, &seat, None).ok();
         }
         if cap == Capability::Pointer && self.pointer.is_none() {
-            self.pointer = self.seat_state.get_pointer(qh, &seat).ok();
+            let cursor = self.compositor.create_surface(qh);
+            self.pointer = self
+                .seat_state
+                .get_pointer_with_theme::<Self, ()>(
+                    qh,
+                    &seat,
+                    self.shm.wl_shm(),
+                    cursor,
+                    ThemeSpec::default(),
+                )
+                .ok();
         }
     }
     fn remove_capability(
@@ -366,7 +380,7 @@ impl KeyboardHandler for App {
 impl PointerHandler for App {
     fn pointer_frame(
         &mut self,
-        _: &Connection,
+        conn: &Connection,
         _: &QueueHandle<Self>,
         _: &wl_pointer::WlPointer,
         events: &[PointerEvent],
@@ -375,6 +389,14 @@ impl PointerHandler for App {
         for ev in events {
             self.cur = ev.position;
             match ev.kind {
+                // Sans image demandée par la surface, le curseur reste invisible : on met une croix.
+                PointerEventKind::Enter { .. } => {
+                    if let Some(p) = &self.pointer {
+                        if let Err(e) = p.set_cursor(conn, CursorIcon::Crosshair) {
+                            eprintln!("curseur : {e}");
+                        }
+                    }
+                }
                 PointerEventKind::Press { button: 272, .. } => {
                     self.start = Some(ev.position);
                     redraw = true;

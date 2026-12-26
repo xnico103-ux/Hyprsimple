@@ -15,7 +15,7 @@ est 100 % Wayland, sans démon de notification (`hyprsimple-notify` est lancé p
 | `widgets/{clock,sysinfo,battery,volume}` | `hyprsimple-widget-*` | Widgets de barre : envoient du texte au cœur (`protocols/WIDGETS.md`). |
 | `widgets/panel` | `hyprsimple-panel` | Panneau rapide et menu de session. Un fichier par sujet : `audio`, `brightness`/`ddc`, `devices`, `session` (testables), `state`, `handlers`, `live`, `skin` (interface) ; formes propres aux thèmes dans `ui/looks.slint`. |
 | `widgets/monitor` | `hyprsimple-monitor` | Moniteur système (CPU, mémoire, GPU, stockage). |
-| `shot`, `capture` | `hyprsimple-shot`, `-capture` | Capture d'écran. |
+| `shot`, `capture` | `hyprshot`, `hyprshot-menu` | Capture d'écran. |
 | `askpass` | `hyprsimple-askpass` | Fenêtre de mot de passe administrateur (`SUDO_ASKPASS`). |
 
 ## Fichiers
