@@ -21,32 +21,13 @@ fn pango(c: &str) -> String {
 /// Emplacement d'un élément : alignement horizontal, vertical, décalage x et y.
 type Spot = (&'static str, &'static str, i32, i32);
 
-/// Fond d'écran du thème utilisable derrière le verrou (image seulement).
-pub fn backdrop(t: &ThemeCfg) -> Option<std::path::PathBuf> {
-    if !t.glow {
-        return None;
-    }
-    protocols::themes::pack_wallpaper(&t.name).filter(|p| {
-        matches!(
-            p.extension().and_then(|x| x.to_str()),
-            Some("png" | "jpg" | "jpeg" | "webp")
-        )
-    })
-}
-
-pub fn config(t: &ThemeCfg, backdrop: Option<&std::path::Path>) -> String {
+pub fn config(t: &ThemeCfg) -> String {
     let mut o = String::new();
     let _ = writeln!(o, "# Généré par Hyprsimple : ne pas modifier.");
     let _ = writeln!(o, "general {{\n    hide_cursor = true\n}}\n");
-    // Un « # » ou un saut de ligne dans le chemin casserait le fichier : on s'en passe alors.
-    let picture = backdrop
-        .and_then(|p| p.to_str())
-        .filter(|p| !p.contains(['#', '\n', '$', '{', '}']))
-        .map(|p| format!("    path = {p}\n    brightness = 0.55\n"))
-        .unwrap_or_default();
     let _ = writeln!(
         o,
-        "background {{\n    monitor =\n{picture}    color = {}\n}}\n",
+        "background {{\n    monitor =\n    color = {}\n}}\n",
         // Toujours opaque : un fond translucide laisserait voir ce qui est derrière l'écran verrouillé.
         color(&t.background[..7])
     );
@@ -138,7 +119,7 @@ mod tests {
     fn hash_signs_in_values_are_escaped() {
         // Dans un fichier Hyprlang, un « # » seul commence un commentaire : la valeur serait
         // tronquée (balise pango non fermée → champ de mot de passe cassé).
-        let s = config(&ThemeCfg::default(), None);
+        let s = config(&ThemeCfg::default());
         let l = s.lines().find(|l| l.contains("placeholder_text")).unwrap();
         assert!(l.contains("foreground=\"##") && !l.contains("###"), "{l}");
         for l in s.lines().filter(|l| l.contains('#') && !l.starts_with('#')) {
@@ -155,7 +136,7 @@ mod tests {
             font: "Fira Sans".into(),
             ..Default::default()
         };
-        let s = config(&t, None);
+        let s = config(&t);
         assert!(s.contains("outer_color = rgba(ff0000ff)"));
         assert!(
             s.contains("color = rgba(001122ff)"),
@@ -172,7 +153,7 @@ mod tests {
                 lock_layout: l,
                 ..Default::default()
             };
-            config(&t, None).contains(key)
+            config(&t).contains(key)
         };
         assert!(at(LockLayout::Center, "position = 0, 160"));
         assert!(at(LockLayout::Left, "halign = left"));
@@ -186,7 +167,7 @@ mod tests {
             lock_show_date: true,
             ..Default::default()
         };
-        let s = config(&t, None);
+        let s = config(&t);
         // Un seul label, aligné à gauche en mode Left ; plus de label séparé pour la date.
         assert_eq!(s.matches("label {").count(), 1, "{s}");
         assert!(s.contains("text_align = left"));
@@ -196,9 +177,9 @@ mod tests {
             lock_show_date: true,
             ..Default::default()
         };
-        assert!(config(&c, None).contains("text_align = center"));
+        assert!(config(&c).contains("text_align = center"));
         // Sans date : l'horloge native de Hyprlock, inchangée.
-        assert!(config(&ThemeCfg::default(), None).contains("text = $TIME"));
+        assert!(config(&ThemeCfg::default()).contains("text = $TIME"));
     }
 
     #[test]
@@ -208,10 +189,10 @@ mod tests {
             danger: "#d71921".into(),
             ..Default::default()
         };
-        let s = config(&t, None);
+        let s = config(&t);
         assert!(s.contains("date +'%A %-d %B'"));
         assert!(s.contains("fail_color = rgba(d71921ff)"));
-        assert!(!config(&ThemeCfg::default(), None).contains("date +"));
+        assert!(!config(&ThemeCfg::default()).contains("date +"));
     }
 
     #[test]
@@ -246,12 +227,9 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../themes");
         let mut n = 0;
         for e in std::fs::read_dir(dir).unwrap().flatten() {
-            if e.path().extension().is_none_or(|x| x != "toml") {
-                continue;
-            }
             let text = std::fs::read_to_string(e.path()).unwrap();
             let t = ThemeCfg::parse(&text).unwrap();
-            let s = config(&t, None);
+            let s = config(&t);
             let who = &t.name;
             assert_eq!(
                 s.matches('{').count(),

@@ -777,9 +777,6 @@ mod tests {
         let mut seen = 0;
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
-            if path.extension().is_none_or(|x| x != "toml") {
-                continue;
-            }
             let src = std::fs::read_to_string(path).unwrap();
             let t = ThemeCfg::parse(&src).unwrap();
             seen += 1;
