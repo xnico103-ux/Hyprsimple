@@ -317,6 +317,7 @@ pub fn parse_nvidia(out: &str) -> Vec<Gpu> {
 
 pub fn gpus() -> Vec<Gpu> {
     let mut out = Vec::new();
+    let mut nvidia = false;
     if let Ok(rd) = fs::read_dir("/sys/class/drm") {
         let mut cards: Vec<_> = rd
             .flatten()
@@ -328,7 +329,8 @@ pub fn gpus() -> Vec<Gpu> {
             let d = format!("/sys/class/drm/{c}/device");
             let vendor = fs::read_to_string(format!("{d}/vendor")).unwrap_or_default();
             if vendor.trim().eq_ignore_ascii_case("0x10de") {
-                continue; // NVIDIA : nvidia-smi ci-dessous (pas d'usage dans sysfs)
+                nvidia = true; // pas d'usage dans sysfs : nvidia-smi ci-dessous
+                continue;
             }
             let intel = vendor.trim().eq_ignore_ascii_case("0x8086");
             let usage = if intel {
@@ -351,15 +353,18 @@ pub fn gpus() -> Vec<Gpu> {
             });
         }
     }
-    if let Ok(o) = protocols::proc::output(
-        std::process::Command::new("nvidia-smi").args([
-            "--query-gpu=name,utilization.gpu,memory.used,memory.total",
-            "--format=csv,noheader,nounits",
-        ]),
-        std::time::Duration::from_secs(3),
-    ) {
-        if o.status.success() {
-            out.extend(parse_nvidia(&String::from_utf8_lossy(&o.stdout)));
+    // Sans carte NVIDIA, inutile de tenter de lancer nvidia-smi à chaque relevé.
+    if nvidia {
+        if let Ok(o) = protocols::proc::output(
+            std::process::Command::new("nvidia-smi").args([
+                "--query-gpu=name,utilization.gpu,memory.used,memory.total",
+                "--format=csv,noheader,nounits",
+            ]),
+            std::time::Duration::from_secs(3),
+        ) {
+            if o.status.success() {
+                out.extend(parse_nvidia(&String::from_utf8_lossy(&o.stdout)));
+            }
         }
     }
     out

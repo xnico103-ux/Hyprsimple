@@ -210,7 +210,7 @@ impl App {
         }
         self.ensure_gl();
         let name = self.output_name(&self.screens[i].output);
-        let src = self.cfg.for_output(&name).clone();
+        let src = self.cfg.for_output(&name);
         let hw = self.cfg.hw_decode;
         let env = Env {
             wake: Some(self.wake.clone()),
@@ -221,11 +221,15 @@ impl App {
         let s = &mut self.screens[i];
         let paused = self.paused || s.hold;
 
-        if s.content.is_none() || s.built_for.as_ref() != Some(&(src.clone(), hw)) {
+        let stale = s
+            .built_for
+            .as_ref()
+            .is_none_or(|(b, h)| b != src || *h != hw);
+        if s.content.is_none() || stale {
             if let Some(mut old) = s.content.take() {
                 old.destroy(gl);
             }
-            let mut c = source::load(gl, r, &src, &env);
+            let mut c = source::load(gl, r, src, &env);
             if paused {
                 c.set_paused(true, now);
             }
