@@ -14,7 +14,9 @@ permissions:
   contents: write
 jobs:
   release:
-    runs-on: ubuntu-latest
+    # Version fixée : les binaires demandent la glibc de la machine qui les construit (ici 2.39) ;
+    # « ubuntu-latest » exigerait une glibc que les distributions un peu anciennes n'ont pas.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - run: >
