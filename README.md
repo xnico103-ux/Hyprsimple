@@ -113,9 +113,10 @@ Configuration : `~/.config/hyprsimple/{core,wallpaper,theme,hyprland,bar}.toml`
 ### Thèmes
 
 Un thème est un seul fichier `theme.toml` qui habille tout : fenêtres Hyprland, barre Ironbar, widgets,
-écran de verrouillage Hyprlock et la fenêtre de réglages. Vingt-neuf sont fournis, aucun n'est choisi d'office
+écran de verrouillage Hyprlock et la fenêtre de réglages. Trente sont fournis, aucun n'est choisi d'office
 (le défaut reste `nuit`) : `nuit`, `clair`, `braise`, `foret`, `minimal`, `nothing`, `nothing-clair`,
-`industriel`, `naturel`, `android`, `android-clair`, `neon`, `papier`, `ocean`, `brutaliste`, `phosphore`, `hanko`, `verre`, `cyanotype` (bleu de Prusse et quadrillage de calque), `risographie` (rose et bleu en surimpression, ombres décalées), `deco` (noir et or, filets doubles), `jrpg` (menu bleu dégradé à cadre blanc), `ardoise` (craie sur ardoise), `etiqueteuse` (widgets en bandes d’étiquette), `metro` (plan de ligne, widgets en stations), `clavier` (touches en relief), `cassette` (bandes 70s, VU-mètres), `vitrail` (verres de couleur sertis) et `cockpit` (affichage tête haute à jauges).
+`industriel`, `naturel`, `android`, `android-clair`, `neon`, `papier`, `ocean`, `brutaliste`, `phosphore`, `hanko`, `verre`, `cyanotype` (bleu de Prusse et quadrillage de calque), `risographie` (rose et bleu en surimpression, ombres décalées), `deco` (noir et or, filets doubles), `jrpg` (menu bleu dégradé à cadre blanc), `ardoise` (craie sur ardoise), `etiqueteuse` (widgets en bandes d’étiquette), `metro` (plan de ligne, widgets en stations), `clavier` (touches en relief), `cassette` (bandes 70s, VU-mètres), `vitrail` (verres de couleur sertis) `cockpit` (affichage tête haute à jauges) et `cyberpunk` (ville-néon sous la pluie : coins coupés, cyan et magenta, avec son propre fond d’écran).
+`accent2` (bordure en dégradé) et `glow` (halo autour de la fenêtre active) sont facultatifs.
 Chacun est copié une seule fois dans `~/.config/hyprsimple/themes/` (les thèmes ajoutés par une mise à jour arrivent au démarrage suivant ; un thème supprimé ne revient pas) : on les supprime comme ses propres thèmes
 (page Thème de l'interface, ou `theme remove`). Polices recommandées, facultatives (repli automatique) :
 Space Grotesk, Space Mono, IBM Plex Mono, Roboto, JetBrains Mono, Archivo Black, Noto Serif, Inter.

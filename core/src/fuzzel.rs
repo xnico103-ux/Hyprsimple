@@ -46,10 +46,10 @@ pub fn config(t: &ThemeCfg) -> String {
     // (man fuzzel.ini, [colors]) et, laissés à zéro, prennent les gris de Solarized clair : illisibles
     // sur un fond sombre. Ils suivent donc le thème, comme le reste.
     let _ = writeln!(o, "input={}", rgba(&t.foreground, 1.0));
-    let _ = writeln!(o, "prompt={}", rgba(&t.accent, 1.0));
+    let _ = writeln!(o, "prompt={}", rgba(t.accent2_or_accent(), 1.0));
     let _ = writeln!(o, "placeholder={}", rgba(&t.muted, 1.0));
     let _ = writeln!(o, "counter={}", rgba(&t.muted, 1.0));
-    let _ = writeln!(o, "match={}", rgba(&t.accent, 1.0));
+    let _ = writeln!(o, "match={}", rgba(t.accent2_or_accent(), 1.0));
     // Ligne sélectionnée bien visible : aplat de la couleur d'accent, texte dans la couleur de fond
     // (contraste maximal dans les thèmes sombres comme clairs). La lettre trouvée reste lisible :
     // même couleur que le texte, sur l'aplat.

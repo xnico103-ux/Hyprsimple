@@ -2,7 +2,7 @@
 //! identifiants ; la traduction se fait seulement à l'entrée et à la sortie de l'interface.
 
 /// (identifiant, nom affiché). Un identifiant partagé par deux listes a le même nom dans les deux.
-const NAMES: [(&str, &str); 44] = [
+const NAMES: [(&str, &str); 45] = [
     ("auto", "Automatique"),
     ("image", "Image"),
     ("video", "Vidéo"),
@@ -35,6 +35,7 @@ const NAMES: [(&str, &str); 44] = [
     ("cassette", "Cassette"),
     ("glass", "Vitrail"),
     ("hud", "Cockpit"),
+    ("holo", "Holographique"),
     ("suspend", "Mettre en veille"),
     ("screen-off", "Éteindre l'écran"),
     ("lock", "Verrouiller"),

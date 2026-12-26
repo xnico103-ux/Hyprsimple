@@ -29,6 +29,7 @@ pub(super) fn preview_from(d: &Draft) -> Preview {
         bg: color(d.get("theme.background")),
         fg: color(d.get("theme.foreground")),
         accent: color(d.get("theme.accent")),
+        accent2: color(d.get("theme.accent2")),
         border: color(d.get("theme.border_inactive")),
         opacity: d
             .get("theme.opacity")

@@ -1,4 +1,4 @@
-import { Skin, Tile, Act, Ico, LookTile, LookLevel, LookAct, LookHeader } from "looks.slint";
+import { Skin, Tile, Act, Ico, Cut, LookTile, LookLevel, LookAct, LookHeader } from "looks.slint";
 export { Skin, Tile, Act }
 export struct Dev { id: string, name: string, sub: string, active: bool }
 
@@ -256,10 +256,13 @@ export component Panel inherits Window {
             reject
         }
         Rectangle {
-        background: skin.bg;
-        border-radius: skin.radius + 4px;
-        border-width: skin.style == 3 || skin.style == 5 ? 3px : skin.style == 6 ? 5px : 1px;
+        background: skin.style == 8 ? transparent : skin.bg;
+        border-radius: skin.style == 8 ? 0px : skin.radius + 4px;
+        border-width: skin.style == 8 ? 0px : skin.style == 3 || skin.style == 5 ? 3px : skin.style == 6 ? 5px : 1px;
         border-color: skin.style == 3 || skin.style == 5 ? skin.text : skin.style == 6 ? #000000 : skin.style == 7 ? skin.accent : skin.line;
+        // Holographique : le châssis biseauté et son double magenta décalé.
+        if skin.style == 8: Cut { x: 0px; y: 5px; width: parent.width - 5px; height: parent.height - 5px; cut: 26px; fill: skin.accent2; }
+        if skin.style == 8: Cut { x: 5px; y: 0px; width: parent.width - 5px; height: parent.height - 5px; cut: 26px; fill: skin.bg; stroke: skin.accent; stroke-width: 1.5px; }
         main := VerticalLayout {
             padding: 18px;
             spacing: 12px;
@@ -345,7 +348,10 @@ export component Panel inherits Window {
             }
             if volume >= 0: AnyLevel { title: "Volume"; value: volume; skin: root.skin; changed(v) => { root.set-volume(v); } }
             if brightness >= 0: AnyLevel { title: "Luminosité"; value: brightness; skin: root.skin; changed(v) => { root.set-brightness(v); } }
-            Rectangle { height: 1px; background: skin.line; }
+            Rectangle {
+                height: 1px;
+                background: skin.style == 8 ? @linear-gradient(90deg, skin.accent 0%, skin.line 50%, skin.accent2 100%) : skin.line;
+            }
             GridLayout {
                 spacing: 8px;
                 for a[i] in acts: AnyAct {

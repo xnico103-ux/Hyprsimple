@@ -206,8 +206,11 @@ impl Engine {
             &ironbar::css(&l.theme, l.bar.height),
         )
         .map_err(|e| format!("ironbar.css: {e}"))?;
-        store::write_atomic(&self.paths.hyprlock_config(), &hyprlock::config(&l.theme))
-            .map_err(|e| format!("hyprlock.conf: {e}"))?;
+        store::write_atomic(
+            &self.paths.hyprlock_config(),
+            &hyprlock::config(&l.theme, hyprlock::backdrop(&l.theme).as_deref()),
+        )
+        .map_err(|e| format!("hyprlock.conf: {e}"))?;
         store::write_atomic(&self.paths.fuzzel_config(), &fuzzel::config(&l.theme))
             .map_err(|e| format!("fuzzel.ini: {e}"))?;
         store::write_atomic(&self.paths.hypridle_config(), &idle::config(&l.core))

@@ -1,0 +1,54 @@
+name = "cyberpunk"
+description = "Cyberpunk : ville sous la pluie, verre noir, cyan et magenta, coins coupés au laser."
+background = "#0a0716"
+foreground = "#dcf8ff"
+accent = "#00f0ff"
+accent2 = "#ff2a7f"
+glow = true
+border_inactive = "#2c2456"
+surface = "#161030"
+muted = "#8b93c9"
+warn = "#ffd23f"
+danger = "#ff5638"
+opacity = 0.9
+rounding = 0
+border_size = 2
+gaps_in = 6
+gaps_out = 14
+blur = true
+font = "JetBrains Mono"
+font_mono = "JetBrains Mono"
+widget_style = "plain"
+panel_style = "holo"
+bar_margin = 8
+lock_layout = "left"
+lock_clock_size = 150
+lock_show_date = true
+widget_labels = "gauge"
+
+# Plaques noires biseautées, filet cyan → magenta, heure dédoublée comme un hologramme.
+extra_css = '''
+/* Balayage d'écran discret et filet bicolore sous la barre. */
+#bar { background-image: linear-gradient(90deg, #00f0ff, rgba(0, 240, 255, 0.15) 35%, rgba(255, 42, 127, 0.15) 65%, #ff2a7f), repeating-linear-gradient(to bottom, rgba(0, 240, 255, 0.05) 0px, rgba(0, 240, 255, 0.05) 1px, transparent 1px, transparent 3px); background-size: 100% 1px, 100% 100%; background-position: left bottom, left top; background-repeat: no-repeat, repeat; }
+/* Plaques aux coins coupés : haut-gauche et bas-droite. */
+#bar .label, #bar .clock { background-image: linear-gradient(135deg, transparent 6px, #1b1440 6px), linear-gradient(-45deg, transparent 6px, #1b1440 6px); background-size: 51% 100%, 50% 100%; background-position: left top, right top; background-repeat: no-repeat; padding: 0 13px; margin: 4px 3px; border-bottom: 2px solid #00f0ff; }
+#bar .clock { border-bottom-color: #ff2a7f; }
+#bar .clock .label { background: none; border: none; margin: 0; padding: 0; }
+/* Aberration chromatique sur l'heure. */
+#bar .clock .label, #bar #hs-clock { font-weight: 800; letter-spacing: 3px; text-shadow: -2px 0 rgba(255, 42, 127, 0.85), 2px 0 rgba(0, 240, 255, 0.75); }
+.workspaces .item { border-radius: 0; }
+.workspaces .item.focused { color: #0a0716; background-image: linear-gradient(135deg, transparent 5px, #00f0ff 5px, #00f0ff 60%, #ff2a7f); box-shadow: 0 0 8px rgba(0, 240, 255, 0.65); }
+.workspaces .item.focused label { font-weight: 800; }
+.workspaces .item.inactive { border-bottom-color: #2c2456; }
+.tray .item { border-radius: 0; }
+#hs-panel button { color: #00f0ff; text-shadow: 0 0 6px rgba(0, 240, 255, 0.8); }
+popover.background > contents { border: 1px solid #00f0ff; border-radius: 0; box-shadow: -3px 3px 0 rgba(255, 42, 127, 0.7); margin: 4px; }
+calendar > grid > label.today { border-radius: 0; background-image: linear-gradient(135deg, #00f0ff, #ff2a7f); }
+tooltip.background { border: 1px solid #ff2a7f; border-radius: 0; }
+'''
+
+[widget_colors]
+clock = "#ffffff"
+sysinfo = "#00f0ff"
+volume = "#ff77ad"
+battery = "#ffd23f"

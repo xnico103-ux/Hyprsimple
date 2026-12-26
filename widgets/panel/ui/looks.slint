@@ -1,8 +1,8 @@
 // Formes du panneau propres à certains thèmes (styles 3 et plus) :
-// 3 = métro, 4 = touches, 5 = cassette, 6 = vitrail, 7 = cockpit.
+// 3 = métro, 4 = touches, 5 = cassette, 6 = vitrail, 7 = cockpit, 8 = holographique.
 export struct Skin {
     bg: color, surface: color, text: color, muted: color, accent: color,
-    warn: color, danger: color, line: color, radius: length, font: string, font-mono: string,
+    warn: color, danger: color, line: color, accent2: color, radius: length, font: string, font-mono: string,
     // 0 = Android, 1 = Nothing, 2 = sobre, 3 et plus : voir en tête de fichier
     style: int,
 }
@@ -60,6 +60,23 @@ component Brackets inherits Rectangle {
     }
 }
 
+// Plaque aux coins coupés (haut-gauche et bas-droite) : la signature du style holographique.
+export component Cut inherits Path {
+    in property <length> cut: 12px;
+    property <float> w: self.width / 1px;
+    property <float> h: self.height / 1px;
+    property <float> c: self.cut / 1px;
+    viewbox-width: self.w;
+    viewbox-height: self.h;
+    MoveTo { x: root.c; y: 1; }
+    LineTo { x: root.w - 1; y: 1; }
+    LineTo { x: root.w - 1; y: root.h - root.c; }
+    LineTo { x: root.w - root.c; y: root.h - 1; }
+    LineTo { x: 1; y: root.h - 1; }
+    LineTo { x: 1; y: root.c; }
+    Close { }
+}
+
 // Fond d'une tuile ou d'un bouton : c'est lui qui donne sa matière à chaque style.
 component Face inherits Rectangle {
     in property <Skin> skin;
@@ -67,12 +84,14 @@ component Face inherits Rectangle {
     in property <bool> on;
     in property <bool> pressed;
     in property <bool> alarm;
+    in property <bool> hover;
     // Couleur du texte et des icônes posés sur ce fond.
     out property <color> fg: alarm ? skin.bg
         : skin.style == 3 ? (on ? skin.bg : skin.text)
         : skin.style == 4 ? skin.bg
         : skin.style == 5 ? (on ? skin.bg : skin.text)
         : skin.style == 6 ? (on ? #ffffff : #ffffffb0)
+        : skin.style == 8 ? (on ? skin.bg : skin.text)
         : (on ? skin.accent : skin.text);
     // Une touche enfoncée descend : le contenu la suit.
     out property <length> sink: skin.style == 4 ? (on || pressed ? 1px : -3px) : 0px;
@@ -126,6 +145,21 @@ component Face inherits Rectangle {
             border-color: #ffffff38;
         }
     }
+    // Holographique : plaque biseautée ; active, elle s'allume et laisse une ombre magenta décalée.
+    if skin.style == 8: Rectangle {
+        if root.on && !root.alarm: Cut { x: 4px; y: 4px; width: parent.width - 4px; height: parent.height - 4px; fill: root.skin.accent2; }
+        Cut {
+            x: 0px;
+            y: 0px;
+            width: parent.width - 4px;
+            height: parent.height - 4px;
+            fill: root.alarm ? root.skin.danger : root.on ? root.skin.accent : root.skin.surface;
+            stroke: root.hover ? root.skin.accent2 : root.alarm ? root.skin.danger : root.on ? root.skin.accent : root.skin.accent.with-alpha(0.4);
+            stroke-width: root.hover ? 2px : 1px;
+        }
+        // Repère d'angle, comme sur une pièce usinée.
+        Rectangle { x: parent.width - 22px; y: 5px; width: 12px; height: 2px; background: root.on || root.alarm ? root.skin.bg : root.skin.accent2; }
+    }
     // Cockpit : seuls les coins sont tracés.
     if skin.style == 7: Rectangle {
         background: root.alarm ? root.skin.danger : root.on ? root.skin.accent.with-alpha(0.16) : root.skin.surface.with-alpha(0.5);
@@ -139,9 +173,9 @@ export component LookTile inherits Rectangle {
     in property <Skin> skin;
     callback tapped;
     callback expand;
-    face := Face { skin: root.skin; index: root.index; on: t.on; pressed: ta.pressed; }
+    face := Face { skin: root.skin; index: root.index; on: t.on; pressed: ta.pressed; hover: ta.has-hover; }
     ta := TouchArea { clicked => { root.tapped(); } }
-    if ta.has-hover: Rectangle { background: face.fg.with-alpha(0.07); border-radius: root.skin.style == 3 ? self.height / 2 : 9px; }
+    if ta.has-hover && root.skin.style != 8: Rectangle { background: face.fg.with-alpha(0.07); border-radius: root.skin.style == 3 ? self.height / 2 : 9px; }
     HorizontalLayout {
         y: face.sink;
         padding-left: root.skin.style == 3 ? 22px : 16px;
@@ -158,7 +192,7 @@ export component LookTile inherits Rectangle {
     if t.list: Rectangle {
         x: parent.width - 44px;
         width: 44px;
-        Text { y: face.sink; text: "›"; color: face.fg; font-size: ca.has-hover ? 28px : 22px; horizontal-alignment: center; vertical-alignment: center; }
+        Text { y: face.sink; height: parent.height; text: "›"; color: face.fg; font-size: ca.has-hover ? 28px : 22px; horizontal-alignment: center; vertical-alignment: center; }
         ca := TouchArea { clicked => { root.expand(); } }
     }
 }
@@ -170,7 +204,7 @@ export component LookAct inherits Rectangle {
     in property <bool> armed;
     callback tapped;
     height: 46px;
-    face := Face { skin: root.skin; index: root.index + 2; on: false; pressed: ta.pressed; alarm: root.armed; }
+    face := Face { skin: root.skin; index: root.index + 2; on: false; pressed: ta.pressed; alarm: root.armed; hover: ta.has-hover; }
     property <color> fg: !armed && ta.has-hover && root.skin.style != 4 && root.skin.style != 6 ? (a.danger ? skin.danger : skin.accent) : face.fg.with-alpha(1);
     ta := TouchArea { clicked => { root.tapped(); } }
     HorizontalLayout {
@@ -198,7 +232,7 @@ export component LookLevel inherits VerticalLayout {
     in property <float> value;
     in property <Skin> skin;
     callback changed(float);
-    property <int> cells: skin.style == 4 ? 10 : skin.style == 5 ? 20 : skin.style == 6 ? 8 : 25;
+    property <int> cells: skin.style == 8 ? 28 : skin.style == 4 ? 10 : skin.style == 5 ? 20 : skin.style == 6 ? 8 : 25;
     property <float> level: Math.max(0, Math.min(value, 100)) / 100;
     spacing: 4px;
     HorizontalLayout {
@@ -231,7 +265,7 @@ export component LookLevel inherits VerticalLayout {
                 border-color: root.skin.text;
             }
         }
-        if root.skin.style != 3: Rectangle {
+        if root.skin.style != 3 && root.skin.style != 8: Rectangle {
             for i in root.cells: Rectangle {
                 property <bool> lit: i < Math.round(root.level * root.cells);
                 property <length> pitch: (parent.width + 3px) / root.cells;
@@ -248,6 +282,25 @@ export component LookLevel inherits VerticalLayout {
                     : root.skin.style == 6 ? Tints.jewel(i)
                     : root.skin.style == 5 ? (i >= root.cells * 0.85 ? root.skin.danger : i >= root.cells * 0.65 ? #e8a13a : root.skin.accent)
                     : root.skin.accent;
+            }
+        }
+        // Holographique : lames inclinées qui virent du cyan au magenta, et un curseur blanc.
+        if root.skin.style == 8: Rectangle {
+            for i in root.cells: Path {
+                property <float> t: i / (root.cells - 1);
+                x: i * (parent.width / root.cells);
+                width: parent.width / root.cells + 3px;
+                height: parent.height;
+                viewbox-width: 10;
+                viewbox-height: 24;
+                fill: i < Math.round(root.level * root.cells) ? root.skin.accent2.mix(root.skin.accent, self.t) : root.skin.line.with-alpha(0.7);
+                commands: "M 4 2 L 9 2 L 6 22 L 1 22 Z";
+            }
+            Rectangle {
+                x: (parent.width - self.width) * root.level;
+                width: 3px;
+                height: parent.height;
+                background: root.skin.text;
             }
         }
         TouchArea {
@@ -302,6 +355,30 @@ export component LookHeader inherits Rectangle {
     if skin.style == 6: HorizontalLayout {
         spacing: 3px;
         for i in 10: Rectangle { border-radius: 6px; border-width: 2px; border-color: #000000; background: Tints.jewel(i); }
+    }
+    // Holographique : un titre dédoublé cyan / magenta et des hachures de chantier.
+    if skin.style == 8: Rectangle {
+        for l in [{ dx: -2px, tint: root.skin.accent2 }, { dx: 2px, tint: root.skin.accent }, { dx: 0px, tint: root.skin.text }]: Text {
+            x: 2px + l.dx;
+            height: parent.height;
+            text: "NEURO//LINK";
+            color: l.tint;
+            font-family: root.skin.font-mono;
+            font-size: 16px;
+            font-weight: 800;
+            letter-spacing: 3px;
+            vertical-alignment: center;
+        }
+        for i in 7: Path {
+            x: parent.width - 92px + i * 13px;
+            y: 5px;
+            width: 12px;
+            height: 12px;
+            viewbox-width: 12;
+            viewbox-height: 12;
+            fill: i < 4 ? root.skin.accent : root.skin.accent2;
+            commands: "M 6 0 L 11 0 L 5 12 L 0 12 Z";
+        }
     }
     if skin.style == 7: HorizontalLayout {
         spacing: 10px;

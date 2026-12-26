@@ -32,6 +32,8 @@ pub(super) fn form_from(d: &Draft) -> Form {
         th_bg: g("theme.background"),
         th_fg: g("theme.foreground"),
         th_accent: g("theme.accent"),
+        th_accent2: g("theme.accent2"),
+        th_glow: b("theme.glow"),
         th_border: g("theme.border_inactive"),
         th_opacity: d
             .get("theme.opacity")

@@ -190,11 +190,17 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
     let _ = writeln!(w, "    gaps_in = {},", theme.gaps_in);
     let _ = writeln!(w, "    gaps_out = {},", theme.gaps_out);
     let _ = writeln!(w, "    border_size = {},", theme.border_size);
-    let _ = writeln!(
-        w,
-        "    [\"col.active_border\"] = {},",
+    // Avec une seconde couleur, la bordure active est un dégradé (syntaxe de l'exemple officiel).
+    let active = if theme.accent2.is_empty() {
         q(&color(&theme.accent))
-    );
+    } else {
+        format!(
+            "{{ colors = {{ {}, {} }}, angle = 45 }}",
+            q(&color(&theme.accent)),
+            q(&color(&theme.accent2))
+        )
+    };
+    let _ = writeln!(w, "    [\"col.active_border\"] = {active},");
     let _ = writeln!(
         w,
         "    [\"col.inactive_border\"] = {},",
@@ -229,7 +235,17 @@ pub fn generate(theme: &ThemeCfg, h: &HyprlandCfg, _bar: &BarCfg) -> String {
     );
     // Les ombres portées sont actives par défaut dans Hyprland (wiki, decoration.shadow) : un rendu
     // supplémentaire derrière chaque fenêtre, à chaque image. Purement décoratif, donc coupé.
-    let _ = writeln!(w, "    shadow = {{ enabled = false }},");
+    // Seule exception : le halo demandé par le thème, réservé à la fenêtre active.
+    if theme.glow {
+        let rgb = &theme.accent[..7];
+        let _ = writeln!(
+            w,
+            "    shadow = {{ enabled = true, range = 16, render_power = 3, color = {}, color_inactive = \"rgba(00000000)\" }},",
+            q(&color(&format!("{rgb}73")))
+        );
+    } else {
+        let _ = writeln!(w, "    shadow = {{ enabled = false }},");
+    }
     let _ = writeln!(w, "  }},");
     // Le fond d'écran est celui de `hyprsimple-wallpaper` : sans ces deux options, Hyprland affiche
     // son propre fond (logo, ou image aléatoire par défaut) tant que le service n'a pas démarré,
@@ -865,5 +881,19 @@ mod tests {
             .output()
             .map(|_| bin.to_string())
             .map_err(|_| ())
+    }
+
+    #[test]
+    fn a_second_accent_makes_a_gradient_and_glow_lights_only_the_active_window() {
+        let mut t = ThemeCfg::default();
+        let plain = generate(&t, &HyprlandCfg::default(), &BarCfg::default());
+        assert!(plain.contains("shadow = { enabled = false }"));
+        assert!(!plain.contains("angle = 45"));
+        t.accent2 = "#ff2a7f".into();
+        t.glow = true;
+        let lit = generate(&t, &HyprlandCfg::default(), &BarCfg::default());
+        assert!(lit.contains("angle = 45"));
+        assert!(lit.contains("shadow = { enabled = true"));
+        assert!(lit.contains(r#"color_inactive = "rgba(00000000)""#));
     }
 }

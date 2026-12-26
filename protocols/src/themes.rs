@@ -204,16 +204,25 @@ pub fn fonts_dir() -> PathBuf {
     .join("fonts/hyprsimple")
 }
 
-/// Fond d'écran livré par un pack, s'il y en a un.
+/// Fond d'écran d'un thème : `wallpaper.<ext>` d'un pack, ou `<nom>.<ext>` livré par le paquet à
+/// côté d'un thème fourni.
 pub fn pack_wallpaper(name: &str) -> Option<PathBuf> {
-    let e = list().remove(name)?;
-    if !e.pack {
-        return None;
-    }
-    let dir = e.path.parent()?;
-    WALLPAPER_EXT
-        .iter()
-        .map(|x| dir.join(format!("wallpaper.{x}")))
+    pack_wallpaper_in(&user_dir(), &bundled_dirs(), name)
+}
+
+fn pack_wallpaper_in(user: &Path, bundled: &[PathBuf], name: &str) -> Option<PathBuf> {
+    let e = list_in(user, bundled).remove(name)?;
+    let (dirs, stem) = if e.pack {
+        (vec![e.path.parent()?.to_path_buf()], "wallpaper")
+    } else {
+        (bundled.to_vec(), name)
+    };
+    dirs.iter()
+        .flat_map(|d| {
+            WALLPAPER_EXT
+                .iter()
+                .map(move |x| d.join(format!("{stem}.{x}")))
+        })
         .find(|p| p.is_file())
 }
 
@@ -592,6 +601,18 @@ mod tests {
             "« a » supprimé ne revient pas"
         );
         assert!(user.join("c.toml").exists() && !user.join("a.toml").exists());
+    }
+
+    #[test]
+    fn a_bundled_theme_keeps_its_wallpaper_after_being_copied() {
+        let d = tmp("wall");
+        let (user, b) = (d.join("user"), pkg(&d));
+        std::fs::write(b[0].join("a.webp"), "x").unwrap();
+        seed_in(&user, &b).unwrap();
+        assert_eq!(pack_wallpaper_in(&user, &b, "a"), Some(b[0].join("a.webp")));
+        assert_eq!(pack_wallpaper_in(&user, &b, "b"), None);
+        remove_in(&user, &b, "a").unwrap();
+        assert_eq!(pack_wallpaper_in(&user, &b, "a"), None);
     }
 
     #[test]

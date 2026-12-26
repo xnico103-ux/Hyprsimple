@@ -56,6 +56,8 @@ pub enum PanelStyle {
     Glass,
     /// Instruments de cockpit.
     Hud,
+    /// Plaques biseautées et jauges holographiques.
+    Holo,
 }
 
 /// Disposition de l'écran de verrouillage.
@@ -80,6 +82,10 @@ pub struct ThemeCfg {
     pub background: String,
     pub foreground: String,
     pub accent: String,
+    /// Seconde couleur d'accent (bordures en dégradé, panneau « holo ») ; vide = aucune.
+    pub accent2: String,
+    /// Halo lumineux autour de la fenêtre active et de l'horloge de verrouillage.
+    pub glow: bool,
     pub border_inactive: String,
     /// Opacité des fenêtres inactives et de la barre, 0.0..=1.0.
     pub opacity: f32,
@@ -155,6 +161,8 @@ impl Default for ThemeCfg {
             background: "#11111b".into(),
             foreground: "#cdd6f4".into(),
             accent: "#89b4fa".into(),
+            accent2: String::new(),
+            glow: false,
             border_inactive: "#45475a".into(),
             opacity: 0.95,
             rounding: 10,
@@ -200,6 +208,16 @@ impl ThemeCfg {
         }
     }
 }
+impl ThemeCfg {
+    /// Seconde couleur, ou l'accent quand le thème n'en a pas.
+    pub fn accent2_or_accent(&self) -> &str {
+        if self.accent2.is_empty() {
+            &self.accent
+        } else {
+            &self.accent2
+        }
+    }
+}
 impl Component for ThemeCfg {
     const FILE: &'static str = "theme";
     fn validate(&self) -> Result<(), String> {
@@ -216,6 +234,9 @@ impl Component for ThemeCfg {
             if !is_hex_color(c) {
                 return Err(format!("{n}: couleur #RRGGBB ou #RRGGBBAA attendue"));
             }
+        }
+        if !self.accent2.is_empty() && !is_hex_color(&self.accent2) {
+            return Err("accent2 : vide ou couleur #RRGGBB".into());
         }
         if !(0.0..=1.0).contains(&self.opacity) {
             return Err("opacity doit être entre 0 et 1".into());

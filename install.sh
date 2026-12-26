@@ -25,7 +25,7 @@ if [ "${1:-}" = "--from-source" ]; then
     mkdir -p "$DATA/applications"
     cp integrations/applications/*.desktop "$DATA/applications/"
     mkdir -p "$DATA/hyprsimple/themes"
-    cp themes/*.toml "$DATA/hyprsimple/themes/"
+    cp themes/*.toml themes/*.webp "$DATA/hyprsimple/themes/"
 else
     REPO="${HYPRSIMPLE_REPO:?définir HYPRSIMPLE_REPO=utilisateur/depot}"
     TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
@@ -60,7 +60,7 @@ else
     cp "$TMP"/systemd/* "$UNITS/"
     mkdir -p "$DATA/applications" "$DATA/hyprsimple/themes"
     cp "$TMP"/integrations/applications/*.desktop "$DATA/applications/"
-    cp "$TMP"/themes/*.toml "$DATA/hyprsimple/themes/"
+    cp "$TMP"/themes/*.toml "$TMP"/themes/*.webp "$DATA/hyprsimple/themes/"
 fi
 
 # Ancien nom des Réglages (renommés Hyprset) : on retire nos anciens fichiers, sinon deux entrées.

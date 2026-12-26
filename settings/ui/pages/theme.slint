@@ -169,6 +169,13 @@ export component ThemePage inherits HorizontalLayout {
                 edited(t) => { Backend.edit("theme.accent", t); }
             }
             Field {
+                label: "Seconde couleur (dégradé, vide = aucune)";
+                show-swatch: true;
+                swatch: Backend.preview.accent2;
+                text <=> Backend.form.th-accent2;
+                edited(t) => { Backend.edit("theme.accent2", t); }
+            }
+            Field {
                 label: "Bordure inactive";
                 show-swatch: true;
                 swatch: Backend.preview.border;
@@ -228,6 +235,11 @@ export component ThemePage inherits HorizontalLayout {
                     text <=> Backend.form.th-gaps-out;
                     edited(t) => { Backend.edit("theme.gaps_out", t); }
                 }
+            }
+            Toggle {
+                text: "Halo autour de la fenêtre active";
+                checked <=> Backend.form.th-glow;
+                flipped(c) => { Backend.edit("theme.glow", c ? "true" : "false"); }
             }
             Toggle {
                 text: "Flou d'arrière-plan";

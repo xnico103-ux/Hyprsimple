@@ -122,8 +122,8 @@ fn list(t: &str) -> Vec<String> {
 
 pub const WIDGET_STYLES: [&str; 4] = ["plain", "pill", "outline", "underline"];
 pub const WIDGET_LABELS: [&str; 4] = ["plain", "glyph", "tag", "gauge"];
-pub const PANEL_STYLES: [&str; 9] = [
-    "auto", "pill", "outline", "plain", "metro", "keys", "cassette", "glass", "hud",
+pub const PANEL_STYLES: [&str; 10] = [
+    "auto", "pill", "outline", "plain", "metro", "keys", "cassette", "glass", "hud", "holo",
 ];
 /// `clock=#ff7a1a, volume=#00ff88` ↔ table (champ caché : le formulaire le conserve tel quel).
 fn colors_text(m: &std::collections::BTreeMap<String, String>) -> String {
@@ -315,6 +315,8 @@ impl Draft {
         put("theme.foreground", t.foreground.clone());
         put("theme.accent", t.accent.clone());
         put("theme.border_inactive", t.border_inactive.clone());
+        put("theme.accent2", t.accent2.clone());
+        put("theme.glow", t.glow.to_string());
         put("theme.opacity", s(t.opacity));
         put("theme.rounding", s(t.rounding));
         put("theme.border_size", s(t.border_size));
@@ -496,6 +498,8 @@ impl Draft {
             background: self.get("theme.background").trim().to_string(),
             foreground: self.get("theme.foreground").trim().to_string(),
             accent: self.get("theme.accent").trim().to_string(),
+            accent2: self.get("theme.accent2").trim().to_string(),
+            glow: parse_bool(self.get("theme.glow")),
             border_inactive: self.get("theme.border_inactive").trim().to_string(),
             opacity: parse_f32("opacité", self.get("theme.opacity"))?,
             rounding: self.num("theme.rounding")?,
@@ -772,7 +776,11 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../themes");
         let mut seen = 0;
         for entry in std::fs::read_dir(dir).unwrap() {
-            let src = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|x| x != "toml") {
+                continue;
+            }
+            let src = std::fs::read_to_string(path).unwrap();
             let t = ThemeCfg::parse(&src).unwrap();
             seen += 1;
             let mut se = session();

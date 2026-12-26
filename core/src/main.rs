@@ -689,6 +689,9 @@ mod tests {
         let mut names = Vec::new();
         for e in std::fs::read_dir(dir).unwrap().flatten() {
             let path = e.path();
+            if path.extension().is_none_or(|x| x != "toml") {
+                continue;
+            }
             let t = std::fs::read_to_string(&path).unwrap();
             let th = ThemeCfg::parse(&t).unwrap_or_else(|er| panic!("{}: {er}", path.display()));
             let stem = path.file_stem().unwrap().to_str().unwrap().to_string();

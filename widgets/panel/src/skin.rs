@@ -15,6 +15,7 @@ pub(crate) fn skin(t: &ThemeCfg) -> Skin {
         text: color(&t.foreground),
         muted: color(&t.muted),
         accent: color(&t.accent),
+        accent2: color(t.accent2_or_accent()),
         warn: color(&t.warn),
         danger: color(&t.danger),
         line: color(&t.border_inactive),
@@ -30,6 +31,7 @@ pub(crate) fn skin(t: &ThemeCfg) -> Skin {
             PanelStyle::Cassette => 5,
             PanelStyle::Glass => 6,
             PanelStyle::Hud => 7,
+            PanelStyle::Holo => 8,
         },
     }
 }
