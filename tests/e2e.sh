@@ -40,6 +40,8 @@ done
 sleep 2
 px() { grim "$T/s.png"; python3 -c "
 from PIL import Image; im=Image.open('$T/s.png').convert('RGB'); print(im.getpixel(($1,$2)))"; }
+# La première image arrive après le chargement d'OpenGL, lent sur une machine sans GPU.
+for _ in $(seq 100); do [ "$(px 100 200)" = '(255, 0, 0)' ] && break; sleep 0.2; done
 
 check "génération du Lua"      "grep -q 'hl.bind' '$XDG_CONFIG_HOME/hypr/hyprsimple/generated.lua'"
 check "génération Ironbar"     "grep -q 'position' '$XDG_CONFIG_HOME/hyprsimple/generated/ironbar.toml'"
