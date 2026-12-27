@@ -2,7 +2,8 @@
 //!
 //! La piste son n'est jamais jouée : `skip_audio` l'arrête avant son décodeur.
 //! `videorate drop-only` : les images au-delà de la cadence affichée sont jetées avant d'être
-//! converties. `limit_size` : une vidéo plus grande que l'écran est réduite avant la conversion.
+//! converties. `limit_size` : sur les chemins qui copient les pixels, une vidéo plus grande que l'écran est réduite
+//! avant la copie (en DMA-BUF il n'y a pas de copie : réduire ajouterait des tampons en VRAM).
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
@@ -110,19 +111,19 @@ pub(super) fn build_pipeline(
     let desc = match path {
         Path::DmaBuf => {
             "uridecodebin name=src caps=video/x-raw(ANY) ! \
-             videorate name=rate drop-only=true ! vapostproc name=scale ! \
-             capsfilter name=size caps=video/x-raw(memory:DMABuf) ! appsink name=sink drop=true max-buffers=2 sync=true"
+             videorate name=rate drop-only=true ! vapostproc ! video/x-raw(memory:DMABuf) ! \
+             appsink name=sink drop=true max-buffers=1 enable-last-sample=false sync=true"
         }
         Path::GpuConvert => {
             "uridecodebin name=src caps=video/x-raw(ANY) ! \
              videorate name=rate drop-only=true ! vapostproc name=scale ! \
-             capsfilter name=size caps=video/x-raw,format=RGBA ! appsink name=sink drop=true max-buffers=1 sync=true"
+             capsfilter name=size caps=video/x-raw,format=RGBA ! appsink name=sink drop=true max-buffers=1 enable-last-sample=false sync=true"
         }
         Path::Software => {
             "uridecodebin name=src caps=video/x-raw ! \
              videorate name=rate drop-only=true ! videoscale name=scale ! \
              capsfilter name=size caps=video/x-raw ! videoconvert ! \
-             video/x-raw,format=RGBA ! appsink name=sink drop=true max-buffers=1 sync=true"
+             video/x-raw,format=RGBA ! appsink name=sink drop=true max-buffers=1 enable-last-sample=false sync=true"
         }
     };
     let pipeline = gst::parse::launch(desc)
@@ -214,7 +215,8 @@ pub(super) fn set_max_rate(pipeline: &gst::Pipeline, fps: u32) {
 
 /// Réduit la vidéo à ce qu'il faut pour couvrir `screen` (pixels natifs), seulement si cela divise
 /// au moins par deux le nombre de pixels : en dessous, la réduction coûte plus qu'elle ne rapporte
-/// (mesuré en logiciel : 1440p sur un écran 1080p). Jamais d'agrandissement. Le pipeline doit avoir fini son préroll.
+/// (mesuré en logiciel : 1440p sur un écran 1080p). Jamais d'agrandissement. Sans effet en DMA-BUF.
+/// Le pipeline doit avoir fini son préroll.
 pub(super) fn limit_size(pipeline: &gst::Pipeline, screen: (u32, u32)) {
     let (Some(scale), Some(filter)) = (pipeline.by_name("scale"), pipeline.by_name("size")) else {
         return;

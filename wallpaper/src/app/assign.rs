@@ -37,7 +37,7 @@ impl App {
             let s = &mut self.screens[i];
             s.player = Some(id);
             s.fit = src.fit;
-            s.fps = src.fps;
+            s.fps = src.max_fps();
             s.reassign = false;
             s.dirty = true;
         }

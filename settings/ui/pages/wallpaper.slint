@@ -31,9 +31,17 @@ export component WallpaperPage inherits VerticalLayout {
                 selected(v) => { Backend.edit("wallpaper.fit", v); }
             }
             Field {
-                label: "Images par seconde max (1 à 240)";
+                label: "Images par seconde max (0 = d'origine)";
                 text <=> Backend.form.wp-fps;
                 edited(t) => { Backend.edit("wallpaper.fps", t); }
+            }
+        }
+        Toggle {
+            text: "Lire la vidéo à sa cadence d'origine";
+            checked: Backend.form.wp-fps == "0";
+            flipped(c) => {
+                Backend.form.wp-fps = c ? "0" : "30";
+                Backend.edit("wallpaper.fps", Backend.form.wp-fps);
             }
         }
     }

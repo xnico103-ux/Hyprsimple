@@ -176,13 +176,16 @@ pub enum Fit {
     Stretch,
 }
 
+const MAX_FPS: u32 = 240;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Source {
     pub path: Option<String>,
     pub kind: Kind,
     pub fit: Fit,
-    /// Cadence maximale (animations, shaders, vidéos). 1..=240.
+    /// Cadence maximale (animations, shaders, vidéos). 0 = pas de plafond : la vidéo garde sa
+    /// cadence d'origine. 0..=240.
     pub fps: u32,
 }
 impl Default for Source {
@@ -196,6 +199,13 @@ impl Default for Source {
     }
 }
 impl Source {
+    /// Cadence à appliquer : `fps = 0` vaut le maximum accepté.
+    pub fn max_fps(&self) -> u32 {
+        match self.fps {
+            0 => MAX_FPS,
+            n => n,
+        }
+    }
     pub fn resolved_kind(&self) -> Option<Kind> {
         let path = self.path.as_deref()?;
         if self.kind != Kind::Auto {
@@ -245,8 +255,8 @@ impl Component for WallpaperCfg {
         for (n, s) in std::iter::once(("défaut", &self.default))
             .chain(self.outputs.iter().map(|(k, v)| (k.as_str(), v)))
         {
-            if !(1..=240).contains(&s.fps) {
-                return Err(format!("{n}: fps doit être entre 1 et 240"));
+            if s.fps > MAX_FPS {
+                return Err(format!("{n}: fps doit être entre 0 et {MAX_FPS}"));
             }
             if s.path.as_deref().is_some_and(str::is_empty) {
                 return Err(format!("{n}: path vide"));
@@ -909,7 +919,11 @@ mod tests {
     fn rejects_unknown_keys_and_bad_values() {
         assert!(ThemeCfg::parse("couleur = 1").is_err());
         assert!(ThemeCfg::parse("accent = 'rouge'").is_err());
-        assert!(WallpaperCfg::parse("fps = 0").is_err());
+        assert!(WallpaperCfg::parse("fps = 241").is_err());
+        assert_eq!(
+            WallpaperCfg::parse("fps = 0").unwrap().default.max_fps(),
+            240
+        );
         assert!(HyprlandCfg::parse("terminal = 'a\"b'").is_err());
         assert!(BarCfg::parse("height = 3").is_err());
     }

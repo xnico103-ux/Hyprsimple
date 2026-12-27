@@ -1,7 +1,7 @@
 # Image, vidéo (mp4/webm), WebP animé ou shader (.glsl / .frag).
 path = "/home/utilisateur/Images/fond.png"   # chemin absolu
 fit = "fill"                 # fill | contain | stretch
-fps = 30                     # plafond pour animations, vidéos, shaders
+fps = 30                     # plafond pour animations, vidéos, shaders ; 0 = cadence d'origine
 pause_on_fullscreen = true
 pause_when_screen_off = true
 hw_decode = true
