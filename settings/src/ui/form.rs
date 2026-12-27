@@ -28,6 +28,7 @@ pub(super) fn form_from(d: &Draft) -> Form {
         wp_pause_fs: b("wallpaper.pause_on_fullscreen"),
         wp_pause_off: b("wallpaper.pause_when_screen_off"),
         wp_hw: b("wallpaper.hw_decode"),
+        wp_direct: b("wallpaper.direct_video"),
         th_name: g("theme.name"),
         th_bg: g("theme.background"),
         th_fg: g("theme.foreground"),

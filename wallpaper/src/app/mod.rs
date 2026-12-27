@@ -1,15 +1,15 @@
 //! État du moteur. Chaque responsabilité a son fichier :
-//! `screen` (surfaces), `assign` (quel contenu où), `schedule` (quand dessiner),
+//! `screen` (écrans), `surface` (OpenGL ou direct), `assign` (quel contenu où), `schedule` (quand dessiner),
 //! `commands` (pause, rechargement), `handlers` (événements Wayland).
 mod assign;
 mod commands;
 mod handlers;
 mod schedule;
 mod screen;
+mod surface;
 
-use crate::egl::{DmabufImporter, Egl};
+use crate::direct::Direct;
 use crate::players::Players;
-use crate::render::Renderer;
 use protocols::config::{Component, WallpaperCfg};
 use screen::Screen;
 use smithay_client_toolkit::{
@@ -23,6 +23,7 @@ use smithay_client_toolkit::{
     registry::{RegistryState, SimpleGlobal},
     shell::wlr_layer::LayerShell,
 };
+use std::ffi::c_void;
 
 pub struct App {
     registry_state: RegistryState,
@@ -32,10 +33,10 @@ pub struct App {
     viewporter: SimpleGlobal<WpViewporter, 1>,
     qh: QueueHandle<App>,
     handle: LoopHandle<'static, App>,
-    egl: Egl,
-    dmabuf: Option<DmabufImporter>,
-    gl: Option<glow::Context>,
-    renderer: Option<Renderer>,
+    /// `wl_display` natif, pour EGL.
+    wl_display: *mut c_void,
+    graphics: Option<surface::Graphics>,
+    pub(crate) direct: Direct,
     cfg: WallpaperCfg,
     /// Chemin passé en argument : prioritaire sur wallpaper.toml.
     cli_path: Option<String>,
@@ -50,7 +51,7 @@ pub struct App {
 /// Ce que `main` a déjà ouvert et que `App` conserve.
 pub struct Setup {
     pub handle: LoopHandle<'static, App>,
-    pub egl: Egl,
+    pub wl_display: *mut c_void,
     pub cli_path: Option<String>,
     pub wake: Ping,
     pub stop: LoopSignal,
@@ -75,6 +76,7 @@ impl App {
         let layer_shell = LayerShell::bind(globals, &qh).map_err(|_| "layer-shell absent")?;
         let viewporter = SimpleGlobal::<WpViewporter, 1>::bind(globals, &qh)
             .map_err(|_| "wp_viewporter absent")?;
+        let direct = Direct::new(globals, &qh)?;
         Ok(Self {
             registry_state: RegistryState::new(globals),
             output_state: OutputState::new(globals, &qh),
@@ -83,10 +85,9 @@ impl App {
             viewporter,
             qh,
             handle: setup.handle,
-            egl: setup.egl,
-            dmabuf: None,
-            gl: None,
-            renderer: None,
+            wl_display: setup.wl_display,
+            graphics: None,
+            direct,
             cfg: load_cfg(&setup.cli_path),
             cli_path: setup.cli_path,
             wake: setup.wake,

@@ -123,6 +123,8 @@ pub struct Renderer {
     /// Programme `samplerExternalOES` (None si GL_OES_EGL_image_external manque).
     ext: Option<ExtProgram>,
     pub max_texture: u32,
+    /// Import zéro-copie DMA-BUF, si le pilote EGL le permet.
+    pub importer: Option<crate::egl::DmabufImporter>,
 }
 
 struct ExtProgram {
@@ -170,6 +172,7 @@ impl Renderer {
                 prog,
                 vbo,
                 ext,
+                importer: None,
             })
         }
     }

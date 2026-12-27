@@ -28,6 +28,7 @@ impl App {
         for s in &mut self.screens {
             s.reassign = true;
             s.dirty = true;
+            s.no_direct = false;
         }
         eprintln!("configuration rechargée");
         self.tick();

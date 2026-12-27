@@ -84,7 +84,8 @@ impl AnimContent {
 }
 
 impl Content for AnimContent {
-    fn update(&mut self, gl: &glow::Context, now: Instant) {
+    fn update(&mut self, gl: Option<&glow::Context>, now: Instant) {
+        let Some(gl) = gl else { return };
         if self.fresh || (!self.paused && self.deadline.is_some_and(|d| now >= d)) {
             self.fresh = false;
             self.advance(gl, now);
@@ -111,8 +112,10 @@ impl Content for AnimContent {
             self.deadline = Some(now);
         }
     }
-    fn destroy(&mut self, gl: &glow::Context) {
-        unsafe { gl.delete_texture(self.tex) };
+    fn destroy(&mut self, gl: Option<&glow::Context>) {
+        if let Some(gl) = gl {
+            unsafe { gl.delete_texture(self.tex) };
+        }
     }
 }
 

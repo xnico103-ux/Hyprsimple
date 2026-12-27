@@ -8,16 +8,17 @@
 //!   seule la copie finale passe par le CPU. Utilisé quand le DMA-BUF ne se négocie pas.
 //! * **Logiciel** (repli) : `videoconvert ! RGBA ! appsink`, copie CPU puis `glTexSubImage2D`.
 //!
+//! Les images sont ensuite remises soit au compositeur (`direct`), soit à OpenGL (`paint`).
+//!
 //! Le repli est automatique : plugin `va`/`vapostproc` absent, `hw_decode = false`, extensions EGL
 //! manquantes, preroll en échec, ou import refusé par le pilote (format/modificateur).
 mod frame;
 mod pipeline;
 
 use crate::content::{Content, Env};
-use crate::egl::DmabufImporter;
-use crate::render::{self, Renderer};
-use frame::new_external_texture;
-use glow::HasContext;
+use crate::frame::Frame;
+use crate::render::Renderer;
+use frame::{describe, Textures};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use pipeline::{apply_hw_policy, build_pipeline, start_segment_loop, Path, Shared};
@@ -31,31 +32,25 @@ pub struct VideoContent {
     path: Path,
     pipeline: gst::Pipeline,
     shared: Arc<Shared>,
-    /// Texture 2D (chemin logiciel).
-    tex: glow::Texture,
-    /// Texture externe (chemin DMA-BUF) ; `Some` seulement tant que ce chemin est actif.
-    ext_tex: Option<glow::Texture>,
-    importer: Option<DmabufImporter>,
-    /// Image DMA-BUF affichée : le tampon doit vivre tant que la texture l'utilise.
-    held: Option<gst::Sample>,
     uri: String,
     wake: Option<Ping>,
-    size: (u32, u32),
-    has_frame: bool,
+    /// Dernière image décodée.
+    latest: Option<gst::Sample>,
+    version: u64,
+    textures: Textures,
     paused: bool,
     max_fps: u32,
     /// Plus grande étendue des écrans qui l'affichent (pixels natifs).
     screen: (u32, u32),
-    version: u64,
 }
 
 /// Le chemin DMA-BUF est-il envisageable sur cette machine ?
 fn dmabuf_possible(env: &Env) -> bool {
-    env.hw_decode && env.dmabuf.is_some() && gst::ElementFactory::find("vapostproc").is_some()
+    env.hw_decode && env.zero_copy && gst::ElementFactory::find("vapostproc").is_some()
 }
 
 impl VideoContent {
-    pub fn new(gl: &glow::Context, path: &str, env: &Env) -> Result<Self, String> {
+    pub fn new(path: &str, env: &Env) -> Result<Self, String> {
         gst::init().map_err(|e| e.to_string())?;
         apply_hw_policy(env.hw_decode);
         let abs = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
@@ -65,7 +60,6 @@ impl VideoContent {
 
         let mut shared = Arc::new(Shared::default());
         let mut pipeline = None;
-        let mut importer = None;
         let mut path = Path::Software;
         let has_vapostproc = gst::ElementFactory::find("vapostproc").is_some();
         let mut tries = Vec::new();
@@ -91,9 +85,6 @@ impl VideoContent {
                     eprintln!("vidéo: chemin actif : {}", t.label());
                     pipeline = Some(p);
                     path = t;
-                    if t == Path::DmaBuf {
-                        importer = env.dmabuf;
-                    }
                     break;
                 }
                 Err(e) => {
@@ -119,39 +110,23 @@ impl VideoContent {
             path,
             pipeline,
             shared,
-            tex: render::new_texture(gl)?,
-            ext_tex: if importer.is_some() {
-                Some(new_external_texture(gl)?)
-            } else {
-                None
-            },
-            importer,
-            held: None,
             uri,
             wake: env.wake.clone(),
-            size: (0, 0),
-            has_frame: false,
+            latest: None,
+            version: 0,
+            textures: Textures::default(),
             paused: false,
             max_fps: u32::MAX,
             screen: (0, 0),
-            version: 0,
         })
     }
 
-    /// Abandonne le chemin DMA-BUF : nouveau pipeline logiciel (reprise au début).
-    fn fall_back_to_software(&mut self, gl: &glow::Context, why: &str) {
+    /// Abandonne le chemin matériel : nouveau pipeline logiciel (reprise au début).
+    fn fall_back_to_software(&mut self, why: &str) {
         eprintln!("vidéo: {why} — repli sur le décodage logiciel");
         let _ = self.pipeline.set_state(gst::State::Null);
-        if let Some(t) = self.ext_tex.take() {
-            unsafe { gl.delete_texture(t) };
-        }
-        self.importer = None;
         self.path = Path::Software;
-        self.held = None;
-        self.has_frame = false;
-        // La texture externe disparaît : la taille mémorisée de l'ancien chemin ne vaut plus rien.
-        // Sinon la première image logicielle de même taille serait envoyée à une texture jamais allouée.
-        self.size = (0, 0);
+        self.latest = None;
         self.shared = Arc::new(Shared::default());
         match build_pipeline(&self.uri, Path::Software, &self.shared, &self.wake) {
             Ok(p) => {
@@ -171,22 +146,54 @@ impl VideoContent {
 }
 
 impl Content for VideoContent {
-    fn update(&mut self, gl: &glow::Context, _: Instant) {
-        self.upload_latest(gl);
+    fn update(&mut self, _: Option<&glow::Context>, _: Instant) {
+        if self.shared.failed.load(Ordering::Acquire) && self.path != Path::Software {
+            return self.fall_back_to_software("erreur du pipeline matériel");
+        }
+        if !self.shared.new_frame.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        if let Some(sample) = self.shared.sample.lock().unwrap().take() {
+            self.latest = Some(sample);
+            self.version += 1;
+        }
     }
 
     fn version(&self) -> u64 {
         self.version
     }
 
-    fn paint(&mut self, gl: &glow::Context, r: &Renderer, view: (u32, u32), fit: Fit, _: Instant) {
-        if self.has_frame {
-            match self.ext_tex {
-                Some(t) => r.draw_external(gl, t, self.size, view, fit),
-                None => r.draw_texture(gl, self.tex, self.size, view, fit),
+    fn has_frames(&self) -> bool {
+        true
+    }
+
+    fn frame(&mut self) -> Option<Frame> {
+        match describe(self.latest.as_ref()?, self.path) {
+            Ok(frame) => Some(frame),
+            Err(e) => {
+                if self.path != Path::Software {
+                    self.fall_back_to_software(&e);
+                }
+                None
             }
-        } else {
-            r.clear(gl);
+        }
+    }
+
+    fn paint(&mut self, gl: &glow::Context, r: &Renderer, view: (u32, u32), fit: Fit, _: Instant) {
+        if self.textures.version != self.version {
+            if let Some(frame) = self.frame() {
+                if let Err(e) = self.textures.load(gl, r.importer, frame) {
+                    if self.path != Path::Software {
+                        self.fall_back_to_software(&e);
+                    }
+                }
+                self.textures.version = self.version;
+            }
+        }
+        match self.textures.current() {
+            Some((t, true)) => r.draw_external(gl, t, self.textures.size, view, fit),
+            Some((t, false)) => r.draw_texture(gl, t, self.textures.size, view, fit),
+            None => r.clear(gl),
         }
     }
 
@@ -243,14 +250,11 @@ impl Content for VideoContent {
         }
     }
 
-    fn destroy(&mut self, gl: &glow::Context) {
+    fn destroy(&mut self, gl: Option<&glow::Context>) {
         let _ = self.pipeline.set_state(gst::State::Null);
-        unsafe {
-            gl.delete_texture(self.tex);
-            if let Some(t) = self.ext_tex.take() {
-                gl.delete_texture(t);
-            }
+        if let Some(gl) = gl {
+            self.textures.destroy(gl);
         }
-        self.held = None;
+        self.latest = None;
     }
 }

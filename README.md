@@ -150,6 +150,7 @@ Voir `docs/ARCHITECTURE.md` (crates, fichiers, sockets, chemin d'un réglage app
 | Base Hyprland (Lua généré, systemd, Hypridle/Hyprlock) | fait, **non testé sur un vrai Hyprland** |
 | Fond d'écran : image, WebP animé, shader, MP4 (logiciel) | fait, testé sous sway headless |
 | Fond d'écran : décodage VA-API + import DMA-BUF zéro-copie (repli logiciel auto) | **implémenté, testé seulement en repli logiciel** (pas de GPU ici : à valider sur du vrai matériel) |
+| Fond d'écran : vidéo remise directement au compositeur, sans OpenGL (`direct_video`, repli automatique) | **implémenté** ; testé en décodage logiciel sous sway, **chemin DMA-BUF jamais exécuté sur du vrai matériel** |
 | Cœur, sauvegardes, rollback, profils | fait, testé |
 | Interface Slint | fait, rendu vérifié, clics non testés  ; sélecteur de fichier via zenity/kdialog/yad (non vu à l’écran) |
 | API et widgets | fait (widget clock) |

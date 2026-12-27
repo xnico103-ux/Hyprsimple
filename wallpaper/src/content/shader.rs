@@ -85,8 +85,10 @@ impl Content for ShaderContent {
             self.running_since = Some(now);
         }
     }
-    fn destroy(&mut self, gl: &glow::Context) {
-        unsafe { gl.delete_program(self.prog) };
+    fn destroy(&mut self, gl: Option<&glow::Context>) {
+        if let Some(gl) = gl {
+            unsafe { gl.delete_program(self.prog) };
+        }
     }
 }
 

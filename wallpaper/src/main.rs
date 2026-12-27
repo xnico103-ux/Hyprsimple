@@ -1,4 +1,5 @@
-//! Moteur de fond d'écran Wayland : layer-shell + EGL/OpenGL ES, une surface par écran.
+//! Moteur de fond d'écran Wayland : layer-shell, une surface par écran. La vidéo est remise telle
+//! quelle au compositeur ; images, WebP animés et shaders passent par EGL/OpenGL ES.
 //!
 //! Principe : *rien ne tourne sans raison*. La boucle (calloop) dort tant qu'aucun événement
 //! n'arrive. Chaque contenu annonce quand il change (`Content::next_change`) ; un seul timer est
@@ -7,14 +8,15 @@
 mod app;
 mod content;
 mod control;
+mod direct;
 mod egl;
+mod frame;
 mod players;
 mod render;
 #[cfg(feature = "video")]
 mod video;
 
 use app::{App, Setup};
-use egl::Egl;
 use protocols::WallpaperCmd;
 use smithay_client_toolkit::reexports::{
     calloop::{
@@ -60,7 +62,6 @@ fn main() {
     let (globals, queue) =
         registry_queue_init(&conn).unwrap_or_else(|e| fail(format!("registre Wayland: {e}")));
     let qh = queue.handle();
-    let egl = Egl::new(conn.backend().display_ptr().cast()).unwrap_or_else(|e| fail(e));
 
     let mut event_loop: EventLoop<'static, App> = EventLoop::try_new().unwrap_or_else(|e| fail(e));
     let handle = event_loop.handle();
@@ -86,7 +87,7 @@ fn main() {
 
     let setup = Setup {
         handle,
-        egl,
+        wl_display: conn.backend().display_ptr().cast(),
         cli_path,
         wake,
         stop: event_loop.get_signal(),

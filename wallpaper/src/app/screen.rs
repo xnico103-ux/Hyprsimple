@@ -1,12 +1,12 @@
 //! Un écran : sa surface de fond (layer-shell + EGL), sa géométrie, son cycle de vie.
-use super::App;
+use super::{surface::Surface, App};
 use crate::players;
 use protocols::config::{Fit, Source};
 use smithay_client_toolkit::{
     compositor::Region,
     output::OutputInfo,
     reexports::{
-        client::{protocol::wl_output, Proxy, QueueHandle},
+        client::{protocol::wl_output, QueueHandle},
         protocols::wp::viewporter::client::wp_viewport::WpViewport,
     },
     shell::{
@@ -15,15 +15,14 @@ use smithay_client_toolkit::{
     },
 };
 use std::time::Instant;
-use wayland_egl::WlEglSurface;
 
 pub(super) struct Screen {
     pub output: wl_output::WlOutput,
     pub layer: LayerSurface,
-    viewport: WpViewport,
-    /// Fenêtre EGL ; doit être détruite après la surface EGL.
-    wl_egl: Option<WlEglSurface>,
-    pub egl_surface: Option<khronos_egl::Surface>,
+    pub viewport: WpViewport,
+    pub surface: Surface,
+    /// L'affichage direct a échoué sur cet écran : OpenGL jusqu'au prochain rechargement.
+    pub no_direct: bool,
     /// Taille logique (compositeur) et taille native en pixels (tampon).
     pub logical: (u32, u32),
     pub native: (u32, u32),
@@ -51,8 +50,8 @@ impl Screen {
             output,
             layer,
             viewport,
-            wl_egl: None,
-            egl_surface: None,
+            surface: Surface::None,
+            no_direct: false,
             logical: (0, 0),
             native: (0, 0),
             player: None,
@@ -121,7 +120,7 @@ impl App {
         self.screens.push(Screen::new(output, layer, viewport));
     }
 
-    /// Ajuste fenêtre EGL, viewport et taille native à l'état courant de l'écran.
+    /// Ajuste la surface et le viewport à l'état courant de l'écran.
     pub(super) fn sync_geometry(&mut self, i: usize) {
         let native_info = self
             .output_state
@@ -134,26 +133,14 @@ impl App {
             return;
         }
         let native = native_info.unwrap_or((lw, lh));
-        match &s.wl_egl {
-            None => {
-                match WlEglSurface::new(s.layer.wl_surface().id(), native.0 as i32, native.1 as i32)
-                {
-                    Ok(w) => match self.egl.create_surface(w.ptr() as *mut _) {
-                        Ok(surf) => {
-                            s.egl_surface = Some(surf);
-                            s.wl_egl = Some(w);
-                        }
-                        Err(e) => return eprintln!("{e}"),
-                    },
-                    Err(e) => return eprintln!("wl_egl_window: {e}"),
-                }
-            }
-            Some(w) if s.native != native => w.resize(native.0 as i32, native.1 as i32, 0, 0),
-            Some(_) => {}
-        }
         let resized = s.native != native;
+        if let Surface::Gl { window, .. } = &s.surface {
+            if resized {
+                window.resize(native.0 as i32, native.1 as i32, 0, 0);
+            }
+            s.viewport.set_destination(lw as i32, lh as i32);
+        }
         s.native = native;
-        s.viewport.set_destination(lw as i32, lh as i32);
         s.dirty = true;
         if resized {
             self.sync_players();
@@ -161,21 +148,28 @@ impl App {
     }
 
     /// Libère les écrans désignés : les contenus devenus inutiles (tant qu'une surface permet
-    /// encore d'activer GL), puis la surface EGL et enfin la fenêtre wl_egl.
+    /// encore d'activer GL), puis leurs surfaces.
     pub(super) fn remove_screens(&mut self, pred: impl Fn(&Screen) -> bool) {
-        let (gone, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut self.screens)
+        let (mut gone, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut self.screens)
             .into_iter()
             .partition(pred);
         self.screens = keep;
-        let current = gone.iter().chain(&self.screens).find_map(|s| s.egl_surface);
-        if current.is_some_and(|c| self.egl.make_current(c).is_ok()) {
-            self.release_unused();
+        // Plus aucune autre surface OpenGL : on active celle d'un écran qui part.
+        let leaving = gone.iter().find_map(|s| match s.surface {
+            Surface::Gl { egl, .. } => Some(egl),
+            _ => None,
+        });
+        if let (Some(g), Some(egl)) = (self.graphics.as_mut(), leaving) {
+            let _ = g.egl.make_current(egl);
+            let remaining = &self.screens;
+            self.players.retain(g.gl.as_ref(), |id| {
+                remaining.iter().any(|s| s.player == Some(id))
+            });
         }
-        for mut s in gone {
-            if let Some(surf) = s.egl_surface.take() {
-                self.egl.destroy_surface(surf);
-            }
-            drop(s.wl_egl.take());
+        self.release_unused();
+        for s in &mut gone {
+            let surface = std::mem::replace(&mut s.surface, Surface::None);
+            self.drop_surface(surface);
             s.viewport.destroy();
         }
         self.sync_players();

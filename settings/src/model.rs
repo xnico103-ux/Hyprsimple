@@ -310,6 +310,7 @@ impl Draft {
             s(w.pause_when_screen_off),
         );
         put("wallpaper.hw_decode", s(w.hw_decode));
+        put("wallpaper.direct_video", s(w.direct_video));
         put("theme.name", t.name.clone());
         put("theme.background", t.background.clone());
         put("theme.foreground", t.foreground.clone());
@@ -487,6 +488,7 @@ impl Draft {
             pause_on_fullscreen: parse_bool(self.get("wallpaper.pause_on_fullscreen")),
             pause_when_screen_off: parse_bool(self.get("wallpaper.pause_when_screen_off")),
             hw_decode: parse_bool(self.get("wallpaper.hw_decode")),
+            direct_video: parse_bool(self.get("wallpaper.direct_video")),
         };
         cfg.validate()?;
         Ok(cfg)

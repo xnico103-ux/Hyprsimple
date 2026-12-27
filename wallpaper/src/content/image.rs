@@ -25,8 +25,10 @@ impl Content for ImageContent {
     fn next_change(&mut self, _: Instant) -> Option<Instant> {
         None
     }
-    fn destroy(&mut self, gl: &glow::Context) {
-        unsafe { gl.delete_texture(self.tex) };
+    fn destroy(&mut self, gl: Option<&glow::Context>) {
+        if let Some(gl) = gl {
+            unsafe { gl.delete_texture(self.tex) };
+        }
     }
 }
 

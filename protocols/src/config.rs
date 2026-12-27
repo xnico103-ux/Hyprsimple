@@ -231,6 +231,8 @@ pub struct WallpaperCfg {
     pub pause_when_screen_off: bool,
     /// Décodage matériel (VA-API) quand disponible.
     pub hw_decode: bool,
+    /// Vidéo remise directement au compositeur, sans OpenGL.
+    pub direct_video: bool,
 }
 impl Default for WallpaperCfg {
     fn default() -> Self {
@@ -240,6 +242,7 @@ impl Default for WallpaperCfg {
             pause_on_fullscreen: true,
             pause_when_screen_off: true,
             hw_decode: true,
+            direct_video: true,
         }
     }
 }

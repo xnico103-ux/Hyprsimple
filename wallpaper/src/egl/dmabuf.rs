@@ -1,14 +1,7 @@
 //! Import zéro-copie d'un tampon DMA-BUF dans une texture GL (extensions EGL).
+use crate::frame::{Color, Matrix, Plane};
 use khronos_egl as egl;
 use std::ffi::c_void;
-
-/// Un plan d'un tampon DMA-BUF.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Plane {
-    pub fd: i32,
-    pub offset: u32,
-    pub pitch: u32,
-}
 
 /// `DRM_FORMAT_MOD_INVALID` : le producteur n'a pas de modificateur explicite.
 pub const MOD_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
@@ -31,59 +24,6 @@ const PLANE_PITCH: [i32; 4] = [0x3274, 0x3277, 0x327A, 0x3442];
 const PLANE_MOD_LO: [i32; 4] = [0x3443, 0x3445, 0x3447, 0x3449];
 const PLANE_MOD_HI: [i32; 4] = [0x3444, 0x3446, 0x3448, 0x344A];
 pub const TEXTURE_EXTERNAL_OES: u32 = 0x8D65;
-
-/// Matrice et plage YUV d'un flux vidéo (valeurs `EGL_ITU_REC*` et `EGL_YUV_*_RANGE`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Color {
-    space: i32,
-    full_range: bool,
-}
-
-impl Default for Color {
-    /// BT.709 « limited » : le cas des décodeurs VA quand le flux ne précise rien.
-    fn default() -> Self {
-        Color {
-            space: ITU_REC709,
-            full_range: false,
-        }
-    }
-}
-
-impl Color {
-    /// Lit le champ `colorimetry` des caps GStreamer : nom (`bt709`, `bt601`, `bt2020`, `srgb`…)
-    /// ou forme canonique `plage:matrice:transfert:primaires`.
-    pub fn from_gst(s: &str) -> Color {
-        let d = Color::default();
-        match s {
-            "bt709" => d,
-            "bt601" => Color {
-                space: ITU_REC601,
-                ..d
-            },
-            "bt2020" | "bt2100-pq" => Color {
-                space: ITU_REC2020,
-                ..d
-            },
-            "srgb" => Color {
-                full_range: true,
-                ..d
-            },
-            _ => {
-                let mut f = s.split(':').map(|x| x.parse::<u32>().ok());
-                let range = f.next().flatten();
-                let matrix = f.next().flatten();
-                Color {
-                    space: match matrix {
-                        Some(4) => ITU_REC601,
-                        Some(6) => ITU_REC2020,
-                        _ => ITU_REC709,
-                    },
-                    full_range: range == Some(1),
-                }
-            }
-        }
-    }
-}
 
 /// Liste d'attributs `eglCreateImageKHR` pour un tampon DMA-BUF (fonction pure, testée).
 pub fn dmabuf_attribs(
@@ -123,7 +63,11 @@ pub fn dmabuf_attribs(
     // Le pilote fait la conversion YUV→RGB avec la matrice et la plage annoncées par le flux.
     a.extend([
         YUV_COLOR_SPACE_HINT,
-        color.space,
+        match color.matrix {
+            Matrix::Bt601 => ITU_REC601,
+            Matrix::Bt709 => ITU_REC709,
+            Matrix::Bt2020 => ITU_REC2020,
+        },
         SAMPLE_RANGE_HINT,
         if color.full_range {
             YUV_FULL_RANGE
@@ -251,16 +195,6 @@ mod tests {
         assert_eq!(&a[i..i + 4], &[PLANE_FD[1], 7, PLANE_OFFSET[1], 2_088_960]);
         let m = a.iter().position(|&x| x == PLANE_MOD_HI[1]).unwrap();
         assert_eq!(a[m + 1], 0x0100_0000);
-    }
-
-    #[test]
-    fn colorimetry_parsing() {
-        assert_eq!(Color::from_gst("bt709"), Color::default());
-        assert_eq!(Color::from_gst("bt601").space, ITU_REC601);
-        assert_eq!(Color::from_gst("bt2020").space, ITU_REC2020);
-        assert!(Color::from_gst("1:1:7:1").full_range);
-        assert_eq!(Color::from_gst("2:4:2:4").space, ITU_REC601);
-        assert_eq!(Color::from_gst("n'importe quoi"), Color::default());
     }
 
     #[test]

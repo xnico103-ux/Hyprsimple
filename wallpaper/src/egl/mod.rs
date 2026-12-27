@@ -1,7 +1,7 @@
 //! EGL minimal : un contexte OpenGL ES 2 partagé, une surface par écran.
 mod dmabuf;
 
-pub use dmabuf::{Color, DmabufImporter, Plane, TEXTURE_EXTERNAL_OES};
+pub use dmabuf::{DmabufImporter, TEXTURE_EXTERNAL_OES};
 use khronos_egl as egl;
 use std::ffi::c_void;
 

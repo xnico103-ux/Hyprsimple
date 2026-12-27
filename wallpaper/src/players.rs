@@ -1,7 +1,6 @@
 //! Contenus partagés : les écrans qui affichent la même source utilisent le même décodeur et les
 //! mêmes textures, au lieu d'un exemplaire chacun.
-use crate::content::{self, Content, Env};
-use crate::render::Renderer;
+use crate::content::{self, Content, Env, Gfx};
 use protocols::config::{Kind, Source};
 use std::time::Instant;
 
@@ -45,12 +44,12 @@ pub struct Players {
 
 impl Players {
     /// Contenu affichant `src` : celui qui existe déjà, sinon il est chargé.
-    pub fn acquire(&mut self, gl: &glow::Context, r: &Renderer, src: &Source, env: &Env) -> Id {
+    pub fn acquire(&mut self, gfx: Option<Gfx>, src: &Source, env: &Env) -> Id {
         let key = Key::new(src, env.hw_decode);
         if let Some(p) = self.list.iter().find(|p| !p.retired && p.key == key) {
             return p.id;
         }
-        let (content, loaded) = content::load(gl, r, src, env);
+        let (content, loaded) = content::load(gfx, src, env);
         self.next_id += 1;
         self.list.push(Player {
             id: self.next_id,
@@ -77,8 +76,8 @@ impl Players {
         }
     }
 
-    /// Libère les contenus qu'aucun écran n'affiche. Un contexte GL doit être actif.
-    pub fn retain(&mut self, gl: &glow::Context, used: impl Fn(Id) -> bool) {
+    /// Libère les contenus qu'aucun écran n'affiche. `gl` : le contexte actif, s'il y en a un.
+    pub fn retain(&mut self, gl: Option<&glow::Context>, used: impl Fn(Id) -> bool) {
         self.list.retain_mut(|p| {
             let keep = used(p.id);
             if !keep {

@@ -6,6 +6,7 @@ mod anim;
 mod image;
 mod shader;
 
+use crate::frame::Frame;
 use crate::render::Renderer;
 use ::image::codecs::webp::WebPDecoder;
 use protocols::config::{Fit, Kind, Source};
@@ -15,10 +16,18 @@ use std::time::Instant;
 
 pub trait Content {
     /// Avance au contenu le plus récent (frame d'animation, image vidéo décodée).
-    fn update(&mut self, _gl: &glow::Context, _now: Instant) {}
+    fn update(&mut self, _gl: Option<&glow::Context>, _now: Instant) {}
     /// Change à chaque nouvelle image : un écran qui en affiche une ancienne doit se redessiner.
     fn version(&self) -> u64 {
         0
+    }
+    /// Le contenu produit des images que le compositeur peut recevoir tel quel (vidéo).
+    fn has_frames(&self) -> bool {
+        false
+    }
+    /// L'image courante, pour l'affichage direct.
+    fn frame(&mut self) -> Option<Frame> {
+        None
     }
     /// Dessine l'état courant sur la surface active.
     fn paint(&mut self, gl: &glow::Context, r: &Renderer, view: (u32, u32), fit: Fit, now: Instant);
@@ -32,7 +41,7 @@ pub trait Content {
     /// Étendue (largeur, hauteur maximales) des écrans qui l'affichent, en pixels natifs.
     fn set_screen_size(&mut self, _size: (u32, u32)) {}
     /// Libère les ressources GL.
-    fn destroy(&mut self, _gl: &glow::Context) {}
+    fn destroy(&mut self, _gl: Option<&glow::Context>) {}
 }
 
 /// Ce dont les sources ont besoin de l'extérieur.
@@ -42,8 +51,15 @@ pub struct Env {
     /// Réveille la boucle d'événements (vidéo : nouvelle image prête).
     pub wake: Option<smithay_client_toolkit::reexports::calloop::ping::Ping>,
     pub hw_decode: bool,
-    /// Import DMA-BUF zéro-copie, si le pilote EGL le permet.
-    pub dmabuf: Option<crate::egl::DmabufImporter>,
+    /// Le compositeur ou le pilote EGL sait recevoir un tampon DMA-BUF.
+    pub zero_copy: bool,
+}
+
+/// OpenGL, quand il est chargé.
+#[derive(Clone, Copy)]
+pub struct Gfx<'a> {
+    pub gl: &'a glow::Context,
+    pub r: &'a Renderer,
 }
 
 /// Fond uni : couleur de repli quand il n'y a pas de source, ou qu'elle est illisible.
@@ -55,15 +71,17 @@ impl Content for Solid {
 }
 
 /// Construit la source ; toute erreur donne un fond uni (jamais de panique) et `false`.
-pub fn load(gl: &glow::Context, r: &Renderer, src: &Source, env: &Env) -> (Box<dyn Content>, bool) {
+/// Seule la vidéo se charge sans OpenGL.
+pub fn load(gfx: Option<Gfx>, src: &Source, env: &Env) -> (Box<dyn Content>, bool) {
     let Some(kind) = src.resolved_kind() else {
         return (Box::new(Solid), true);
     };
     let path = src.path.as_deref().unwrap_or_default();
-    let res: Result<Box<dyn Content>, String> = match kind {
-        Kind::Shader => shader::ShaderContent::new(gl, path).map(|c| Box::new(c) as _),
-        Kind::Video => load_video(gl, path, env),
-        _ => load_picture(gl, r, path),
+    let res: Result<Box<dyn Content>, String> = match (kind, gfx) {
+        (Kind::Video, _) => load_video(path, env),
+        (_, None) => Err("OpenGL indisponible".into()),
+        (Kind::Shader, Some(g)) => shader::ShaderContent::new(g.gl, path).map(|c| Box::new(c) as _),
+        (_, Some(g)) => load_picture(g, path),
     };
     match res {
         Ok(content) => (content, true),
@@ -75,22 +93,22 @@ pub fn load(gl: &glow::Context, r: &Renderer, src: &Source, env: &Env) -> (Box<d
 }
 
 /// Image fixe ou WebP animé.
-fn load_picture(gl: &glow::Context, r: &Renderer, path: &str) -> Result<Box<dyn Content>, String> {
+fn load_picture(g: Gfx, path: &str) -> Result<Box<dyn Content>, String> {
     if image::is_webp(path) {
         let bytes: Arc<[u8]> = std::fs::read(path).map_err(|e| e.to_string())?.into();
         let dec = WebPDecoder::new(Cursor::new(bytes.clone())).map_err(|e| e.to_string())?;
         if dec.has_animation() {
-            return anim::AnimContent::new(gl, bytes, r.max_texture).map(|c| Box::new(c) as _);
+            return anim::AnimContent::new(g.gl, bytes, g.r.max_texture).map(|c| Box::new(c) as _);
         }
     }
-    image::load(gl, r.max_texture, path).map(|c| Box::new(c) as _)
+    image::load(g.gl, g.r.max_texture, path).map(|c| Box::new(c) as _)
 }
 
 #[cfg(feature = "video")]
-fn load_video(gl: &glow::Context, path: &str, env: &Env) -> Result<Box<dyn Content>, String> {
-    crate::video::VideoContent::new(gl, path, env).map(|c| Box::new(c) as _)
+fn load_video(path: &str, env: &Env) -> Result<Box<dyn Content>, String> {
+    crate::video::VideoContent::new(path, env).map(|c| Box::new(c) as _)
 }
 #[cfg(not(feature = "video"))]
-fn load_video(_: &glow::Context, _: &str, _: &Env) -> Result<Box<dyn Content>, String> {
+fn load_video(_: &str, _: &Env) -> Result<Box<dyn Content>, String> {
     Err("compilé sans la feature « video »".into())
 }

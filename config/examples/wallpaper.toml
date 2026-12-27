@@ -5,6 +5,7 @@ fps = 30                     # plafond pour animations, vidéos, shaders ; 0 = c
 pause_on_fullscreen = true
 pause_when_screen_off = true
 hw_decode = true
+direct_video = true          # vidéo remise au compositeur sans OpenGL ; false = tout par OpenGL
 
 # Un autre fond pour un écran précis :
 # [outputs.DP-1]

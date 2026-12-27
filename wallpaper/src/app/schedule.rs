@@ -1,5 +1,5 @@
 //! Quand redessiner : un seul timer armé sur la prochaine échéance, jamais de boucle à vide.
-use super::App;
+use super::{surface::Surface, App};
 use glow::HasContext;
 use smithay_client_toolkit::{
     compositor::FrameCallbackData,
@@ -10,10 +10,18 @@ use std::time::{Duration, Instant};
 
 impl App {
     fn draw(&mut self, i: usize, now: Instant) {
-        let Some(surface) = self.screens[i].egl_surface else {
+        match self.screens[i].surface {
+            Surface::None => {}
+            Surface::Gl { egl, .. } => self.draw_gl(i, egl, now),
+            Surface::Direct { .. } => self.draw_direct(i, now),
+        }
+    }
+
+    fn draw_gl(&mut self, i: usize, surface: khronos_egl::Surface, now: Instant) {
+        let Some(g) = self.graphics.as_mut() else {
             return;
         };
-        if let Err(e) = self.egl.make_current(surface) {
+        if let Err(e) = g.egl.make_current(surface) {
             // Sans ceci l'écran resterait « à redessiner » et le timer se réarmerait sans fin.
             // Nouvel essai au prochain événement, au plus à la cadence `fps`.
             let s = &mut self.screens[i];
@@ -22,14 +30,14 @@ impl App {
             return eprintln!("{e}");
         }
         let s = &mut self.screens[i];
-        let (Some(gl), Some(r)) = (self.gl.as_ref(), self.renderer.as_ref()) else {
+        let (Some(gl), Some(r)) = (g.gl.as_ref(), g.renderer.as_ref()) else {
             return;
         };
         let Some(player) = s.player.and_then(|id| self.players.get_mut(id)) else {
             return;
         };
         let content = &mut player.content;
-        content.update(gl, now);
+        content.update(Some(gl), now);
         unsafe { gl.viewport(0, 0, s.native.0 as i32, s.native.1 as i32) };
         content.paint(gl, r, s.native, s.fit, now);
         s.drawn = content.version();
@@ -37,7 +45,7 @@ impl App {
         let wl = s.layer.wl_surface();
         wl.frame(&self.qh, FrameCallbackData(wl.clone()));
         s.frame_pending = true;
-        if let Err(e) = self.egl.swap(surface) {
+        if let Err(e) = g.egl.swap(surface) {
             eprintln!("{e}");
             s.frame_pending = false;
         }
@@ -49,7 +57,7 @@ impl App {
     fn due_at(&mut self, i: usize, now: Instant) -> Option<Instant> {
         let paused = self.paused;
         let s = &mut self.screens[i];
-        if s.egl_surface.is_none() || s.frame_pending || s.player.is_none() {
+        if matches!(s.surface, Surface::None) || s.frame_pending || s.player.is_none() {
             return None;
         }
         if s.dirty {
