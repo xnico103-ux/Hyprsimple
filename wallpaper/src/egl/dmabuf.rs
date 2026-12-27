@@ -1,4 +1,4 @@
-//! EGL minimal : un contexte OpenGL ES 2 partagé, une surface par écran.
+//! Import zéro-copie d'un tampon DMA-BUF dans une texture GL (extensions EGL).
 use khronos_egl as egl;
 use std::ffi::c_void;
 
@@ -152,6 +152,36 @@ pub struct DmabufImporter {
 }
 
 impl DmabufImporter {
+    /// `None` si une extension ou une fonction nécessaire manque.
+    pub(super) fn new(
+        display: *mut c_void,
+        extensions: &str,
+        load: impl Fn(&str) -> *const c_void,
+    ) -> Option<Self> {
+        let has = |n: &str| extensions.split_whitespace().any(|e| e == n);
+        if !(has("EGL_EXT_image_dma_buf_import") && has("EGL_KHR_image_base")) {
+            return None;
+        }
+        let (c, d, t) = (
+            load("eglCreateImageKHR"),
+            load("eglDestroyImageKHR"),
+            load("glEGLImageTargetTexture2DOES"),
+        );
+        if c.is_null() || d.is_null() || t.is_null() {
+            return None;
+        }
+        // SAFETY: signatures conformes aux spécifications des extensions correspondantes.
+        unsafe {
+            Some(Self {
+                display,
+                create: std::mem::transmute::<*const c_void, CreateImage>(c),
+                destroy: std::mem::transmute::<*const c_void, DestroyImage>(d),
+                target: std::mem::transmute::<*const c_void, TargetTexture>(t),
+                with_modifier: has("EGL_EXT_image_dma_buf_import_modifiers"),
+            })
+        }
+    }
+
     /// Importe le tampon et l'attache à la texture `GL_TEXTURE_EXTERNAL_OES` **déjà liée**.
     /// L'EGLImage est détruite aussitôt : la texture garde sa référence, mais le tampon
     /// GStreamer doit rester vivant tant que l'image est affichée.
@@ -184,140 +214,10 @@ impl DmabufImporter {
     }
 }
 
-pub struct Egl {
-    inst: egl::DynamicInstance<egl::EGL1_4>,
-    display: egl::Display,
-    config: egl::Config,
-    ctx: egl::Context,
-    /// Surfaces dont l'intervalle de swap est déjà à 0 (réglage propre à la surface courante).
-    swap_interval_set: Vec<egl::Surface>,
-}
-
-impl Egl {
-    /// `wl_display` : pointeur natif de la connexion Wayland.
-    pub fn new(wl_display: *mut c_void) -> Result<Self, String> {
-        // SAFETY: charge libEGL.so ; les symboles requis sont vérifiés par load_required.
-        let inst = unsafe { egl::DynamicInstance::<egl::EGL1_4>::load_required() }
-            .map_err(|e| format!("libEGL introuvable: {e}"))?;
-        // SAFETY: `wl_display` est un pointeur valide tant que la connexion Wayland vit.
-        let display = unsafe { inst.get_display(wl_display) }.ok_or("eglGetDisplay a échoué")?;
-        inst.initialize(display)
-            .map_err(|e| format!("eglInitialize: {e}"))?;
-        inst.bind_api(egl::OPENGL_ES_API)
-            .map_err(|e| e.to_string())?;
-        let config = inst
-            .choose_first_config(
-                display,
-                &[
-                    egl::SURFACE_TYPE,
-                    egl::WINDOW_BIT,
-                    egl::RENDERABLE_TYPE,
-                    egl::OPENGL_ES2_BIT,
-                    egl::RED_SIZE,
-                    8,
-                    egl::GREEN_SIZE,
-                    8,
-                    egl::BLUE_SIZE,
-                    8,
-                    egl::NONE,
-                ],
-            )
-            .map_err(|e| e.to_string())?
-            .ok_or("aucune configuration EGL ES2")?;
-        let ctx = inst
-            .create_context(
-                display,
-                config,
-                None,
-                &[egl::CONTEXT_CLIENT_VERSION, 2, egl::NONE],
-            )
-            .map_err(|e| format!("eglCreateContext: {e}"))?;
-        Ok(Self {
-            inst,
-            display,
-            config,
-            ctx,
-            swap_interval_set: Vec::new(),
-        })
-    }
-
-    pub fn create_surface(&self, wl_egl_window: *mut c_void) -> Result<egl::Surface, String> {
-        // SAFETY: la fenêtre wl_egl vit au moins aussi longtemps que la surface (voir main).
-        unsafe {
-            self.inst
-                .create_window_surface(self.display, self.config, wl_egl_window, None)
-        }
-        .map_err(|e| format!("eglCreateWindowSurface: {e}"))
-    }
-
-    pub fn make_current(&mut self, s: egl::Surface) -> Result<(), String> {
-        self.inst
-            .make_current(self.display, Some(s), Some(s), Some(self.ctx))
-            .map_err(|e| format!("eglMakeCurrent: {e}"))?;
-        if !self.swap_interval_set.contains(&s) {
-            // Pas de blocage dans eglSwapBuffers : la cadence vient des frame callbacks.
-            // eglSwapInterval agit sur la surface courante : à refaire pour chaque écran.
-            let _ = self.inst.swap_interval(self.display, 0);
-            self.swap_interval_set.push(s);
-        }
-        Ok(())
-    }
-
-    pub fn swap(&self, s: egl::Surface) -> Result<(), String> {
-        self.inst
-            .swap_buffers(self.display, s)
-            .map_err(|e| format!("eglSwapBuffers: {e}"))
-    }
-
-    pub fn destroy_surface(&mut self, s: egl::Surface) {
-        let _ = self.inst.make_current(self.display, None, None, None);
-        let _ = self.inst.destroy_surface(self.display, s);
-        self.swap_interval_set.retain(|x| *x != s);
-    }
-
-    /// Construit l'importeur DMA-BUF si le pilote expose les extensions requises.
-    pub fn dmabuf_importer(&self) -> Option<DmabufImporter> {
-        let exts = self
-            .inst
-            .query_string(Some(self.display), egl::EXTENSIONS)
-            .ok()?
-            .to_string_lossy()
-            .into_owned();
-        let has = |n: &str| exts.split_whitespace().any(|e| e == n);
-        if !(has("EGL_EXT_image_dma_buf_import") && has("EGL_KHR_image_base")) {
-            return None;
-        }
-        let load = |n: &str| self.proc_address(n);
-        let (c, d, t) = (
-            load("eglCreateImageKHR"),
-            load("eglDestroyImageKHR"),
-            load("glEGLImageTargetTexture2DOES"),
-        );
-        if c.is_null() || d.is_null() || t.is_null() {
-            return None;
-        }
-        // SAFETY: signatures conformes aux spécifications des extensions correspondantes.
-        unsafe {
-            Some(DmabufImporter {
-                display: self.display.as_ptr(),
-                create: std::mem::transmute::<*const c_void, CreateImage>(c),
-                destroy: std::mem::transmute::<*const c_void, DestroyImage>(d),
-                target: std::mem::transmute::<*const c_void, TargetTexture>(t),
-                with_modifier: has("EGL_EXT_image_dma_buf_import_modifiers"),
-            })
-        }
-    }
-
-    pub fn proc_address(&self, name: &str) -> *const c_void {
-        self.inst
-            .get_proc_address(name)
-            .map_or(std::ptr::null(), |p| p as *const c_void)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use khronos_egl as egl;
 
     #[test]
     fn nv12_attribs_with_modifier() {
