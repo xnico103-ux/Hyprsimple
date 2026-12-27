@@ -143,7 +143,7 @@ impl App {
             }
             Data::Dmabuf(d) => {
                 eprintln!(
-                    "le compositeur ne prend pas ce tampon : format {:#x}, modificateur {:#x}, {:?}",
+                    "le compositeur ne sait pas afficher ce tampon : format {:#x}, modificateur {:#x}, {:?}",
                     d.fourcc, d.modifier, d.color
                 );
                 self.direct_refused(&surface);

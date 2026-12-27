@@ -1,8 +1,9 @@
 //! Affichage direct : l'image vidéo est remise telle quelle au compositeur, qui la met à l'échelle
 //! (`wp_viewporter`). Ni OpenGL, ni contexte graphique, ni tampons d'affichage dans ce processus.
 //!
-//! * DMA-BUF (`zwp_linux_dmabuf_v1`) : le tampon du décodeur, sans copie. La matrice YUV est
-//!   annoncée par `wp_color_representation` ; sans elle, seul le BT.601 « limited » est sûr.
+//! * DMA-BUF (`zwp_linux_dmabuf_v1`) : le tampon du décodeur, sans copie. Le YUV n'est remis
+//!   qu'à un compositeur qui a `wp_color_representation` : on lui annonce la matrice, et les
+//!   versions d'Hyprland sans ce protocole (0.57) lisent le YUV comme du RGB (image rouge).
 //! * Pixels en mémoire (`wl_shm`) : une copie, pour le décodage logiciel.
 //!
 //! Tout ce que le compositeur ne sait pas afficher repasse par OpenGL (voir `app::surface`).
@@ -81,10 +82,6 @@ impl Direct {
     }
 
     fn takes_color(&self, c: Color) -> bool {
-        match self.color {
-            Some(_) => self.colors.contains(&(c.matrix, c.full_range)),
-            // Sans le protocole, le compositeur suppose du BT.601 « limited ».
-            None => c.matrix == Matrix::Bt601 && !c.full_range,
-        }
+        self.colors.contains(&(c.matrix, c.full_range))
     }
 }
