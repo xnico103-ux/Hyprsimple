@@ -29,6 +29,8 @@ pub trait Content {
     fn set_paused(&mut self, _paused: bool, _now: Instant) {}
     /// Cadence la plus élevée demandée par les écrans qui l'affichent.
     fn set_max_fps(&mut self, _fps: u32) {}
+    /// Étendue (largeur, hauteur maximales) des écrans qui l'affichent, en pixels natifs.
+    fn set_screen_size(&mut self, _size: (u32, u32)) {}
     /// Libère les ressources GL.
     fn destroy(&mut self, _gl: &glow::Context) {}
 }

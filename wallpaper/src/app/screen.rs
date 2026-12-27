@@ -151,9 +151,13 @@ impl App {
             Some(w) if s.native != native => w.resize(native.0 as i32, native.1 as i32, 0, 0),
             Some(_) => {}
         }
+        let resized = s.native != native;
         s.native = native;
         s.viewport.set_destination(lw as i32, lh as i32);
         s.dirty = true;
+        if resized {
+            self.sync_players();
+        }
     }
 
     /// Libère les écrans désignés : les contenus devenus inutiles (tant qu'une surface permet

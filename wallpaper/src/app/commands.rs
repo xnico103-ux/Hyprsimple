@@ -1,5 +1,6 @@
 //! Commandes reçues du cœur ou des signaux : pause, reprise, rechargement, arrêt.
 use super::{load_cfg, App};
+use crate::players::User;
 use protocols::WallpaperCmd;
 use std::time::Instant;
 
@@ -63,14 +64,18 @@ impl App {
         self.tick();
     }
 
-    /// Répercute pauses (globale ou par écran) et cadences sur les contenus.
+    /// Répercute pauses (globale ou par écran), cadences et tailles d'écran sur les contenus.
     pub(super) fn sync_players(&mut self) {
         let (global, screens) = (self.paused, &self.screens);
         self.players.sync(Instant::now(), |id| {
             screens
                 .iter()
                 .filter(move |s| s.player == Some(id))
-                .map(move |s| (global || s.hold, s.fps))
+                .map(move |s| User {
+                    paused: global || s.hold,
+                    fps: s.fps,
+                    size: s.native,
+                })
         });
     }
 }

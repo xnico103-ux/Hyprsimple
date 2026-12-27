@@ -88,16 +88,17 @@ impl Players {
         });
     }
 
-    /// Applique à chaque contenu la pause et la cadence voulues par ses écrans. `users` donne,
-    /// pour un contenu, `(en pause, cadence)` de chaque écran qui l'affiche : il ne s'arrête que
-    /// si tous sont en pause, et suit le plus rapide.
+    /// Applique à chaque contenu ce que veulent ses écrans. `users` donne, pour un contenu, un
+    /// `User` par écran qui l'affiche : il ne s'arrête que si tous sont en pause, suit le plus
+    /// rapide et garde assez de pixels pour le plus grand.
     pub fn sync<I>(&mut self, now: Instant, users: impl Fn(Id) -> I)
     where
-        I: Iterator<Item = (bool, u32)>,
+        I: Iterator<Item = User>,
     {
         for p in &mut self.list {
-            let (paused, fps) = combine(users(p.id));
+            let User { paused, fps, size } = combine(users(p.id));
             p.content.set_max_fps(fps);
+            p.content.set_screen_size(size);
             if paused != p.paused {
                 p.paused = paused;
                 p.content.set_paused(paused, now);
@@ -106,10 +107,26 @@ impl Players {
     }
 }
 
-/// `(tous en pause, cadence la plus élevée)`.
-fn combine(users: impl Iterator<Item = (bool, u32)>) -> (bool, u32) {
-    users.fold((true, 1), |(all, max), (paused, fps)| {
-        (all && paused, max.max(fps))
+/// Ce qu'un écran attend du contenu qu'il affiche.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct User {
+    pub paused: bool,
+    pub fps: u32,
+    /// Taille native en pixels.
+    pub size: (u32, u32),
+}
+
+/// Tous en pause, cadence la plus élevée, plus grandes largeur et hauteur.
+fn combine(users: impl Iterator<Item = User>) -> User {
+    let none = User {
+        paused: true,
+        fps: 1,
+        size: (0, 0),
+    };
+    users.fold(none, |all, u| User {
+        paused: all.paused && u.paused,
+        fps: all.fps.max(u.fps),
+        size: (all.size.0.max(u.size.0), all.size.1.max(u.size.1)),
     })
 }
 
@@ -117,10 +134,16 @@ fn combine(users: impl Iterator<Item = (bool, u32)>) -> (bool, u32) {
 mod tests {
     use super::*;
 
+    fn user(paused: bool, fps: u32, size: (u32, u32)) -> User {
+        User { paused, fps, size }
+    }
+
     #[test]
-    fn a_player_pauses_only_when_every_screen_does() {
-        assert_eq!(combine([(true, 30), (false, 60)].into_iter()), (false, 60));
-        assert_eq!(combine([(true, 30), (true, 24)].into_iter()), (true, 30));
+    fn a_shared_player_serves_its_most_demanding_screens() {
+        let a = user(true, 30, (1920, 1080));
+        let b = user(false, 60, (1080, 1920));
+        assert_eq!(combine([a, b].into_iter()), user(false, 60, (1920, 1920)));
+        assert!(combine([a, a].into_iter()).paused);
     }
 
     #[test]

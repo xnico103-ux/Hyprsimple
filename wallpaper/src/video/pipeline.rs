@@ -2,7 +2,7 @@
 //!
 //! La piste son n'est jamais jouée : `skip_audio` l'arrête avant son décodeur.
 //! `videorate drop-only` : les images au-delà de la cadence affichée sont jetées avant d'être
-//! converties.
+//! converties. `limit_size` : une vidéo plus grande que l'écran est réduite avant la conversion.
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
@@ -110,17 +110,18 @@ pub(super) fn build_pipeline(
     let desc = match path {
         Path::DmaBuf => {
             "uridecodebin name=src caps=video/x-raw(ANY) ! \
-             videorate name=rate drop-only=true ! vapostproc ! \
-             video/x-raw(memory:DMABuf) ! appsink name=sink drop=true max-buffers=2 sync=true"
+             videorate name=rate drop-only=true ! vapostproc name=scale ! \
+             capsfilter name=size caps=video/x-raw(memory:DMABuf) ! appsink name=sink drop=true max-buffers=2 sync=true"
         }
         Path::GpuConvert => {
             "uridecodebin name=src caps=video/x-raw(ANY) ! \
-             videorate name=rate drop-only=true ! vapostproc ! \
-             video/x-raw,format=RGBA ! appsink name=sink drop=true max-buffers=1 sync=true"
+             videorate name=rate drop-only=true ! vapostproc name=scale ! \
+             capsfilter name=size caps=video/x-raw,format=RGBA ! appsink name=sink drop=true max-buffers=1 sync=true"
         }
         Path::Software => {
             "uridecodebin name=src caps=video/x-raw ! \
-             videorate name=rate drop-only=true ! videoconvert ! \
+             videorate name=rate drop-only=true ! videoscale name=scale ! \
+             capsfilter name=size caps=video/x-raw ! videoconvert ! \
              video/x-raw,format=RGBA ! appsink name=sink drop=true max-buffers=1 sync=true"
         }
     };
@@ -208,5 +209,82 @@ fn skip_audio(src: &gst::Element) {
 pub(super) fn set_max_rate(pipeline: &gst::Pipeline, fps: u32) {
     if let Some(rate) = pipeline.by_name("rate") {
         rate.set_property("max-rate", i32::try_from(fps.max(1)).unwrap_or(i32::MAX));
+    }
+}
+
+/// Réduit la vidéo à ce qu'il faut pour couvrir `screen` (pixels natifs), seulement si cela divise
+/// au moins par deux le nombre de pixels : en dessous, la réduction coûte plus qu'elle ne rapporte
+/// (mesuré en logiciel : 1440p sur un écran 1080p). Jamais d'agrandissement. Le pipeline doit avoir fini son préroll.
+pub(super) fn limit_size(pipeline: &gst::Pipeline, screen: (u32, u32)) {
+    let (Some(scale), Some(filter)) = (pipeline.by_name("scale"), pipeline.by_name("size")) else {
+        return;
+    };
+    let Some(source) = scale
+        .static_pad("sink")
+        .and_then(|p| p.current_caps())
+        .and_then(|c| {
+            let s = c.structure(0)?;
+            let (w, h) = (s.get::<i32>("width").ok()?, s.get::<i32>("height").ok()?);
+            Some((u32::try_from(w).ok()?, u32::try_from(h).ok()?))
+        })
+    else {
+        return;
+    };
+    let target = scaled_size(source, screen);
+    let mut caps = filter.property::<gst::Caps>("caps");
+    for s in caps.make_mut().iter_mut() {
+        if target == source {
+            s.remove_field("width");
+            s.remove_field("height");
+        } else {
+            s.set("width", target.0 as i32);
+            s.set("height", target.1 as i32);
+        }
+    }
+    filter.set_property("caps", &caps);
+    if target != source {
+        eprintln!(
+            "vidéo: {}x{} réduite en {}x{} pour l'écran",
+            source.0, source.1, target.0, target.1
+        );
+    }
+}
+
+/// Plus petite taille, aux proportions de `source`, qui couvre `screen` ; `source` si le gain est
+/// trop faible (voir `limit_size`). Dimensions paires (exigées par les formats YUV).
+fn scaled_size(source: (u32, u32), screen: (u32, u32)) -> (u32, u32) {
+    if screen.0 == 0 || screen.1 == 0 {
+        return source;
+    }
+    let k =
+        (f64::from(screen.0) / f64::from(source.0)).max(f64::from(screen.1) / f64::from(source.1));
+    if k * k > 0.5 {
+        return source;
+    }
+    // La marge évite qu'une erreur d'arrondi ajoute deux pixels (1920.0000001 → 1922).
+    let even = |v: u32| (f64::from(v) * k / 2.0 - 1e-6).ceil() as u32 * 2;
+    (even(source.0), even(source.1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scaled_size;
+
+    #[test]
+    fn a_large_video_is_reduced_to_cover_the_screen() {
+        assert_eq!(scaled_size((3840, 2160), (1920, 1080)), (1920, 1080));
+        assert_eq!(scaled_size((3840, 2160), (2560, 1440)), (2560, 1440));
+        // Écran plus large que la vidéo : la largeur commande.
+        assert_eq!(scaled_size((3840, 2160), (2560, 1080)), (2560, 1440));
+        // Écran vertical : la hauteur commande.
+        assert_eq!(scaled_size((3840, 2160), (720, 1280)), (2276, 1280));
+    }
+
+    #[test]
+    fn a_video_close_to_the_screen_size_is_left_alone() {
+        assert_eq!(scaled_size((1280, 720), (1920, 1080)), (1280, 720));
+        assert_eq!(scaled_size((1920, 1080), (1920, 1080)), (1920, 1080));
+        assert_eq!(scaled_size((2560, 1440), (1920, 1080)), (2560, 1440));
+        assert_eq!(scaled_size((1920, 1080), (0, 0)), (1920, 1080));
     }
 }

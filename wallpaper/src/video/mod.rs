@@ -44,6 +44,8 @@ pub struct VideoContent {
     has_frame: bool,
     paused: bool,
     max_fps: u32,
+    /// Plus grande étendue des écrans qui l'affichent (pixels natifs).
+    screen: (u32, u32),
     version: u64,
 }
 
@@ -131,6 +133,7 @@ impl VideoContent {
             has_frame: false,
             paused: false,
             max_fps: u32::MAX,
+            screen: (0, 0),
             version: 0,
         })
     }
@@ -159,6 +162,7 @@ impl VideoContent {
                     let _ = p.set_state(gst::State::Playing);
                 }
                 pipeline::set_max_rate(&p, self.max_fps);
+                pipeline::limit_size(&p, self.screen);
                 self.pipeline = p;
             }
             Err(e) => eprintln!("vidéo: repli impossible: {e}"),
@@ -230,6 +234,13 @@ impl Content for VideoContent {
     fn set_max_fps(&mut self, fps: u32) {
         self.max_fps = fps;
         pipeline::set_max_rate(&self.pipeline, fps);
+    }
+
+    fn set_screen_size(&mut self, screen: (u32, u32)) {
+        if self.screen != screen {
+            self.screen = screen;
+            pipeline::limit_size(&self.pipeline, screen);
+        }
     }
 
     fn destroy(&mut self, gl: &glow::Context) {
