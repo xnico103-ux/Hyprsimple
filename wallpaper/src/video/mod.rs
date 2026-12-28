@@ -121,14 +121,19 @@ impl VideoContent {
         })
     }
 
-    /// Abandonne le chemin matériel : nouveau pipeline logiciel (reprise au début).
-    fn fall_back_to_software(&mut self, why: &str) {
-        eprintln!("vidéo: {why} — repli sur le décodage logiciel");
+    /// Passe au chemin suivant, moins économe (reprise au début) : DMA-BUF, puis conversion GPU,
+    /// puis logiciel.
+    fn fall_back(&mut self, why: &str) {
+        let next = match self.path {
+            Path::DmaBuf => Path::GpuConvert,
+            _ => Path::Software,
+        };
+        eprintln!("vidéo: {why} — repli : {}", next.label());
         let _ = self.pipeline.set_state(gst::State::Null);
-        self.path = Path::Software;
+        self.path = next;
         self.latest = None;
         self.shared = Arc::new(Shared::default());
-        match build_pipeline(&self.uri, Path::Software, &self.shared, &self.wake) {
+        match build_pipeline(&self.uri, next, &self.shared, &self.wake) {
             Ok(p) => {
                 // Préroll, puis boucle sans coupure (sinon un seek avec vidage à chaque tour).
                 let _ = p.set_state(gst::State::Paused);
@@ -148,7 +153,7 @@ impl VideoContent {
 impl Content for VideoContent {
     fn update(&mut self, _: Option<&glow::Context>, _: Instant) {
         if self.shared.failed.load(Ordering::Acquire) && self.path != Path::Software {
-            return self.fall_back_to_software("erreur du pipeline matériel");
+            return self.fall_back("erreur du pipeline matériel");
         }
         if !self.shared.new_frame.swap(false, Ordering::AcqRel) {
             return;
@@ -172,7 +177,7 @@ impl Content for VideoContent {
             Ok(frame) => Some(frame),
             Err(e) => {
                 if self.path != Path::Software {
-                    self.fall_back_to_software(&e);
+                    self.fall_back(&e);
                 }
                 None
             }
@@ -184,7 +189,7 @@ impl Content for VideoContent {
             if let Some(frame) = self.frame() {
                 if let Err(e) = self.textures.load(gl, r.importer, frame) {
                     if self.path != Path::Software {
-                        self.fall_back_to_software(&e);
+                        self.fall_back(&e);
                     }
                 }
                 self.textures.version = self.version;
@@ -220,7 +225,7 @@ impl Content for VideoContent {
             }
         }
         // Un pipeline matériel en erreur ne produit plus d'image : il faut quand même repasser
-        // par `update` pour basculer sur le logiciel.
+        // par `update` pour passer au chemin suivant.
         let broken = self.path != Path::Software && self.shared.failed.load(Ordering::Acquire);
         (broken || self.shared.new_frame.load(Ordering::Acquire)).then_some(now)
     }

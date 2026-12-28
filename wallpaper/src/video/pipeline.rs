@@ -7,6 +7,7 @@
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
+use gstreamer_video as gst_video;
 use smithay_client_toolkit::reexports::calloop::ping::Ping;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -139,8 +140,12 @@ pub(super) fn build_pipeline(
         .ok_or("appsink absent")?;
 
     let (s2, w2) = (shared.clone(), wake.clone());
+    let mut callbacks = gst_app::AppSinkCallbacks::builder();
+    if path == Path::DmaBuf {
+        callbacks = callbacks.propose_allocation(accept_video_meta);
+    }
     sink.set_callbacks(
-        gst_app::AppSinkCallbacks::builder()
+        callbacks
             .new_sample(move |sink| {
                 if let Ok(sample) = sink.pull_sample() {
                     // Plus de 150 ms entre deux images d'une vidéo en lecture = à-coup visible :
@@ -189,6 +194,14 @@ pub(super) fn build_pipeline(
             gst::BusSyncReply::Drop
         });
     Ok(pipeline)
+}
+
+/// Annonce que le récepteur sait lire `VideoMeta` (positions et pas des plans) : sans cela les
+/// éléments VA refusent de négocier un DMA-BUF. Les chemins qui lisent les pixels ne l'annoncent
+/// pas : ils attendent des lignes sans remplissage particulier.
+fn accept_video_meta(_: &gst_app::AppSink, query: &mut gst::query::Allocation) -> bool {
+    query.add_allocation_meta::<gst_video::VideoMeta>(None);
+    true
 }
 
 /// Arrête le décodage automatique sur les pistes son : le flux compressé est exposé tel quel,
@@ -270,7 +283,7 @@ fn scaled_size(source: (u32, u32), screen: (u32, u32)) -> (u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::scaled_size;
+    use super::*;
 
     #[test]
     fn a_large_video_is_reduced_to_cover_the_screen() {
@@ -288,5 +301,22 @@ mod tests {
         assert_eq!(scaled_size((1920, 1080), (1920, 1080)), (1920, 1080));
         assert_eq!(scaled_size((2560, 1440), (1920, 1080)), (2560, 1440));
         assert_eq!(scaled_size((1920, 1080), (0, 0)), (1920, 1080));
+    }
+
+    #[test]
+    fn the_dmabuf_sink_accepts_video_meta() {
+        gst::init().unwrap();
+        let sink = gst_app::AppSink::builder().build();
+        sink.set_callbacks(
+            gst_app::AppSinkCallbacks::builder()
+                .propose_allocation(accept_video_meta)
+                .build(),
+        );
+        let caps = gst::Caps::builder("video/x-raw").build();
+        let mut query = gst::query::Allocation::new(Some(&caps), true);
+        sink.static_pad("sink").unwrap().query(&mut query);
+        assert!(query
+            .find_allocation_meta::<gst_video::VideoMeta>()
+            .is_some());
     }
 }
