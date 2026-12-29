@@ -23,6 +23,7 @@ mod push;
 mod state;
 mod system;
 mod themes;
+mod wallpaper;
 use form::*;
 use preview::{opaque, preview_from, skin_from};
 use push::*;
@@ -106,6 +107,7 @@ pub fn run(args: Args, env: Env) -> Result<(), slint::PlatformError> {
     profiles::bind(&ui, &state);
     themes::bind(&ui, &state);
     monitor::bind(&ui);
+    wallpaper::bind(&ui);
     system::bind(&ui, &state);
 
     ui.run()

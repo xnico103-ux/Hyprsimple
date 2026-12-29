@@ -1,6 +1,6 @@
 //! Client du gestionnaire central : une requête JSON par connexion. Une consultation abandonne
 //! après 2 s ; une modification attend que le cœur ait fini (rechargement, redémarrage de la barre).
-use protocols::{Request, Response, MAX_LINE};
+use protocols::{Request, Response, WallpaperCmd, WallpaperStatus, MAX_LINE};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -52,6 +52,21 @@ pub fn request_at(sock: &Path, req: &Request) -> Result<Response, ClientError> {
         .map_err(failed)?;
     serde_json::from_str(answer.trim())
         .map_err(|e| ClientError::Failed(format!("réponse illisible: {e}")))
+}
+
+/// Ce que le moteur de fond d'écran affiche ; `None` s'il n'est pas lancé ou ne répond pas.
+pub fn wallpaper_status_at(sock: &Path) -> Option<WallpaperStatus> {
+    let mut s = UnixStream::connect(sock).ok()?;
+    s.set_read_timeout(Some(Duration::from_millis(500))).ok()?;
+    s.set_write_timeout(Some(QUICK)).ok()?;
+    let mut line = serde_json::to_string(&WallpaperCmd::Status).ok()?;
+    line.push('\n');
+    s.write_all(line.as_bytes()).ok()?;
+    let mut answer = String::new();
+    BufReader::new(s.take(MAX_LINE as u64 * 4))
+        .read_line(&mut answer)
+        .ok()?;
+    serde_json::from_str(answer.trim()).ok()
 }
 
 #[cfg(test)]

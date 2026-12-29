@@ -3,6 +3,7 @@ use super::Content;
 use crate::render::{self, Renderer};
 use glow::HasContext;
 use protocols::config::Fit;
+use protocols::Media;
 use std::time::{Duration, Instant};
 
 /// Complète le source utilisateur (GLSL ES 1.00).
@@ -60,6 +61,12 @@ impl ShaderContent {
 }
 
 impl Content for ShaderContent {
+    fn info(&self) -> Media {
+        Media {
+            route: Some("shader calculé à la résolution de l'écran".into()),
+            ..Media::default()
+        }
+    }
     fn paint(&mut self, gl: &glow::Context, r: &Renderer, view: (u32, u32), _: Fit, now: Instant) {
         if !self.paused {
             self.running_since.get_or_insert(now);

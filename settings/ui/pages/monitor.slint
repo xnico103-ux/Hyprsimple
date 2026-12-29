@@ -30,7 +30,6 @@ component Meter inherits Rectangle {
                 height: parent.height;
                 border-radius: 3px;
                 background: root.fill;
-                animate width { duration: 250ms; easing: ease-out; }
             }
             // Graduations 25 / 50 / 75 % : repères de lecture, comme sur un instrument.
             for q in [1, 2, 3]: Rectangle {

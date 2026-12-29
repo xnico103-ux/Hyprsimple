@@ -118,6 +118,41 @@ pub enum WallpaperCmd {
     Reload,
     /// Arrêt propre (libère les ressources GL et le socket).
     Quit,
+    /// Demande ce qui est affiché : une ligne `WallpaperStatus` répond sur la même connexion.
+    Status,
+}
+
+/// Moteur de fond d'écran → interface : ce qui est affiché sur chaque écran.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct WallpaperStatus {
+    pub screens: Vec<ScreenMedia>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ScreenMedia {
+    pub output: String,
+    /// Fichier affiché ; vide pour le fond uni.
+    pub path: String,
+    /// `false` : fichier illisible, remplacé par le fond uni.
+    pub readable: bool,
+    pub media: Media,
+}
+
+/// Ce que le moteur sait de la source chargée.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Media {
+    /// Résolution du fichier en pixels (pas celle de l'écran).
+    pub size: Option<(u32, u32)>,
+    /// Vidéo seulement : le décodeur réellement utilisé.
+    pub decoder: Option<Decoder>,
+    /// Précision sur la façon d'afficher (chemin des images vidéo, shader).
+    pub route: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Decoder {
+    pub name: String,
+    pub hardware: bool,
 }
 
 /// Dossier des sockets Hyprsimple (créé en 0700 par le premier qui en a besoin).

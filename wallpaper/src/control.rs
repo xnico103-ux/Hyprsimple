@@ -6,6 +6,12 @@ use std::io::{BufRead, BufReader, Read};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 
+/// Ce que la boucle principale reçoit : une commande, ou une question avec où répondre.
+pub enum Msg {
+    Cmd(WallpaperCmd),
+    Status(UnixStream),
+}
+
 pub fn parse_cmd(line: &str) -> Result<WallpaperCmd, String> {
     serde_json::from_str(line.trim()).map_err(|e| e.to_string())
 }
@@ -27,14 +33,24 @@ fn read_line_limited<R: BufRead>(r: &mut R, buf: &mut String) -> Result<Option<(
     Ok(Some(()))
 }
 
-fn serve(stream: UnixStream, tx: &Sender<WallpaperCmd>) {
+fn serve(stream: UnixStream, tx: &Sender<Msg>) {
     let mut r = BufReader::new(stream);
     let mut line = String::new();
     loop {
         match read_line_limited(&mut r, &mut line) {
             Ok(Some(())) => match parse_cmd(&line) {
                 Ok(cmd) => {
-                    if tx.send(cmd).is_err() {
+                    let msg = match cmd {
+                        WallpaperCmd::Status => match r.get_ref().try_clone() {
+                            Ok(reply) => Msg::Status(reply),
+                            Err(e) => {
+                                eprintln!("état non transmis: {e}");
+                                continue;
+                            }
+                        },
+                        cmd => Msg::Cmd(cmd),
+                    };
+                    if tx.send(msg).is_err() {
                         return;
                     }
                 }
@@ -50,7 +66,7 @@ fn serve(stream: UnixStream, tx: &Sender<WallpaperCmd>) {
 }
 
 /// Démarre l'écoute. Échoue si un autre moteur répond déjà sur ce socket.
-pub fn spawn(path: &Path, tx: Sender<WallpaperCmd>) -> Result<(), String> {
+pub fn spawn(path: &Path, tx: Sender<Msg>) -> Result<(), String> {
     protocols::ensure_runtime_dir().map_err(|e| e.to_string())?;
     if UnixStream::connect(path).is_ok() {
         return Err(format!(

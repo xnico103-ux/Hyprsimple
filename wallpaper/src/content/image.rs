@@ -3,24 +3,37 @@ use super::Content;
 use crate::render::{self, Renderer};
 use glow::HasContext;
 use protocols::config::Fit;
+use protocols::Media;
 use std::time::Instant;
 
 pub struct ImageContent {
     tex: glow::Texture,
     size: (u32, u32),
+    /// Résolution du fichier, avant une éventuelle réduction à la limite du GPU.
+    source: (u32, u32),
 }
 
 impl ImageContent {
     fn from_rgba(gl: &glow::Context, w: u32, h: u32, rgba: &[u8]) -> Result<Self, String> {
         let tex = render::new_texture(gl)?;
         render::upload(gl, tex, (0, 0), (w, h), rgba);
-        Ok(Self { tex, size: (w, h) })
+        Ok(Self {
+            tex,
+            size: (w, h),
+            source: (w, h),
+        })
     }
 }
 
 impl Content for ImageContent {
     fn paint(&mut self, gl: &glow::Context, r: &Renderer, view: (u32, u32), fit: Fit, _: Instant) {
         r.draw_texture(gl, self.tex, self.size, view, fit);
+    }
+    fn info(&self) -> Media {
+        Media {
+            size: Some(self.source),
+            ..Media::default()
+        }
     }
     fn next_change(&mut self, _: Instant) -> Option<Instant> {
         None
@@ -70,8 +83,11 @@ fn open_oriented(path: &str) -> Result<image::DynamicImage, String> {
 }
 
 pub fn load(gl: &glow::Context, max_texture: u32, path: &str) -> Result<ImageContent, String> {
-    let img = clamp_size(open_oriented(path)?.into_rgba8(), max_texture);
+    let full = open_oriented(path)?.into_rgba8();
+    let source = full.dimensions();
+    let img = clamp_size(full, max_texture);
     let (w, h) = img.dimensions();
     // Les pixels CPU sont libérés dès l'envoi à la carte graphique.
-    ImageContent::from_rgba(gl, w, h, img.as_raw())
+    let content = ImageContent::from_rgba(gl, w, h, img.as_raw())?;
+    Ok(ImageContent { source, ..content })
 }

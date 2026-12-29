@@ -5,6 +5,7 @@ use crate::render::{self, Renderer};
 use glow::HasContext;
 use image::{codecs::webp::WebPDecoder, AnimationDecoder};
 use protocols::config::Fit;
+use protocols::Media;
 use std::io::Cursor;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -89,6 +90,12 @@ impl Content for AnimContent {
         if self.fresh || (!self.paused && self.deadline.is_some_and(|d| now >= d)) {
             self.fresh = false;
             self.advance(gl, now);
+        }
+    }
+    fn info(&self) -> Media {
+        Media {
+            size: (self.size != (0, 0)).then_some(self.size),
+            ..Media::default()
         }
     }
     fn version(&self) -> u64 {

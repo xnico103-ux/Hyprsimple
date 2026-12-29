@@ -1,8 +1,10 @@
 //! Commandes reçues du cœur ou des signaux : pause, reprise, rechargement, arrêt.
 use super::{load_cfg, App};
 use crate::players::User;
-use protocols::WallpaperCmd;
-use std::time::Instant;
+use protocols::{ScreenMedia, WallpaperCmd, WallpaperStatus};
+use std::io::Write;
+use std::os::unix::net::UnixStream;
+use std::time::{Duration, Instant};
 
 impl App {
     pub(crate) fn command(&mut self, cmd: WallpaperCmd) {
@@ -16,6 +18,35 @@ impl App {
                 self.stop.stop();
             }
             WallpaperCmd::Reload => self.reload(),
+            // Demande une réponse : `control` la remet avec sa connexion (voir `report`).
+            WallpaperCmd::Status => {}
+        }
+    }
+
+    /// Répond à `WallpaperCmd::Status` : ce que chaque écran affiche.
+    pub(crate) fn report(&self, mut to: UnixStream) {
+        let screens = self
+            .screens
+            .iter()
+            .filter_map(|s| {
+                let (path, readable, media) = self.players.describe(s.player?)?;
+                Some(ScreenMedia {
+                    output: self.output_name(&s.output),
+                    path: path.into(),
+                    readable,
+                    media,
+                })
+            })
+            .collect();
+        let sent = serde_json::to_string(&WallpaperStatus { screens })
+            .map_err(std::io::Error::from)
+            .and_then(|line| {
+                // Un demandeur qui ne lit pas ne doit pas bloquer le rendu.
+                to.set_write_timeout(Some(Duration::from_millis(100)))?;
+                writeln!(to, "{line}")
+            });
+        if let Err(e) = sent {
+            eprintln!("état non transmis: {e}");
         }
     }
 

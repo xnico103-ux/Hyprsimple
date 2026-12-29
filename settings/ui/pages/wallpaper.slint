@@ -1,5 +1,5 @@
 import { LineEdit } from "std-widgets.slint";
-import { Backend, Card, Field, Choice, Toggle, Btn } from "../common.slint";
+import { Backend, Pal, Card, Field, Choice, Toggle, Btn } from "../common.slint";
 import { Hint, ColHead } from "widgets.slint";
 
 export component WallpaperPage inherits VerticalLayout {
@@ -43,6 +43,14 @@ export component WallpaperPage inherits VerticalLayout {
                 Backend.form.wp-fps = c ? "0" : "30";
                 Backend.edit("wallpaper.fps", Backend.form.wp-fps);
             }
+        }
+    }
+    Card {
+        title: "En cours d'affichage";
+        for r in Backend.wp-media: HorizontalLayout {
+            spacing: 12px;
+            Text { text: r.label; color: Pal.muted; width: 110px; }
+            Text { text: r.value; color: Pal.text; wrap: word-wrap; horizontal-stretch: 1; }
         }
     }
     Card {

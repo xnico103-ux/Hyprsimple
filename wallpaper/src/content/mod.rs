@@ -10,6 +10,7 @@ use crate::frame::Frame;
 use crate::render::Renderer;
 use ::image::codecs::webp::WebPDecoder;
 use protocols::config::{Fit, Kind, Source};
+use protocols::Media;
 use std::io::Cursor;
 use std::sync::Arc;
 use std::time::Instant;
@@ -31,6 +32,10 @@ pub trait Content {
     }
     /// Dessine l'état courant sur la surface active.
     fn paint(&mut self, gl: &glow::Context, r: &Renderer, view: (u32, u32), fit: Fit, now: Instant);
+    /// Résolution et décodage, pour l'interface de réglages.
+    fn info(&self) -> Media {
+        Media::default()
+    }
     /// Prochain instant où un nouveau rendu est utile ; `None` = rien à faire.
     fn next_change(&mut self, _now: Instant) -> Option<Instant> {
         None

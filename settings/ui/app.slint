@@ -78,6 +78,13 @@ export component App inherits Window {
     property <[string]> groups: ["APPARENCE", "APPARENCE", "APPARENCE", "ENTRÉES", "BUREAU", "BUREAU", "SYSTÈME", "MAINTENANCE", "MAINTENANCE", "SYSTÈME", "MAINTENANCE", "BUREAU", "ENTRÉES", "BUREAU"];
     property <int> comp: root.comps[root.page];
 
+    // Interroge le moteur de fond d'écran uniquement tant que sa page est affichée.
+    Timer {
+        running: root.page == 0;
+        interval: 2s;
+        triggered => { Backend.wallpaper-refresh(); }
+    }
+
     // Mesure uniquement tant que la page « Moniteur » est affichée.
     Timer {
         running: root.page == 10;

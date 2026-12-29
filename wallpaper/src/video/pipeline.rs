@@ -8,6 +8,7 @@ use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 use gstreamer_video as gst_video;
+use protocols::Decoder;
 use smithay_client_toolkit::reexports::calloop::ping::Ping;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -234,15 +235,7 @@ pub(super) fn limit_size(pipeline: &gst::Pipeline, screen: (u32, u32)) {
     let (Some(scale), Some(filter)) = (pipeline.by_name("scale"), pipeline.by_name("size")) else {
         return;
     };
-    let Some(source) = scale
-        .static_pad("sink")
-        .and_then(|p| p.current_caps())
-        .and_then(|c| {
-            let s = c.structure(0)?;
-            let (w, h) = (s.get::<i32>("width").ok()?, s.get::<i32>("height").ok()?);
-            Some((u32::try_from(w).ok()?, u32::try_from(h).ok()?))
-        })
-    else {
+    let Some(source) = scale.static_pad("sink").and_then(|p| pad_size(&p)) else {
         return;
     };
     let target = scaled_size(source, screen);
@@ -263,6 +256,37 @@ pub(super) fn limit_size(pipeline: &gst::Pipeline, screen: (u32, u32)) {
             source.0, source.1, target.0, target.1
         );
     }
+}
+
+/// Largeur et hauteur négociées sur un connecteur.
+fn pad_size(pad: &gst::Pad) -> Option<(u32, u32)> {
+    let caps = pad.current_caps()?;
+    let s = caps.structure(0)?;
+    let (w, h) = (s.get::<i32>("width").ok()?, s.get::<i32>("height").ok()?);
+    Some((u32::try_from(w).ok()?, u32::try_from(h).ok()?))
+}
+
+/// Le décodeur vidéo que `uridecodebin` a choisi, et la résolution qu'il sort. Le chemin des images
+/// ne suffit pas à le savoir : le décodeur peut être logiciel même quand le GPU convertit.
+/// Le pipeline doit avoir fini son préroll.
+pub(super) fn decoder(pipeline: &gst::Pipeline) -> Option<(Decoder, Option<(u32, u32)>)> {
+    pipeline
+        .iterate_recurse()
+        .into_iter()
+        .flatten()
+        .find_map(|element| {
+            let factory = element.factory()?;
+            let hardware = video_decoder(factory.metadata(gst::ELEMENT_METADATA_KLASS)?)?;
+            let name = factory.name().to_string();
+            let size = element.static_pad("src").and_then(|p| pad_size(&p));
+            Some((Decoder { name, hardware }, size))
+        })
+}
+
+/// `klass` GStreamer d'un décodeur vidéo → est-il matériel ? `None` : ce n'est pas un décodeur.
+fn video_decoder(klass: &str) -> Option<bool> {
+    let has = |word| klass.split('/').any(|k| k == word);
+    (has("Decoder") && has("Video")).then(|| has("Hardware"))
 }
 
 /// Plus petite taille, aux proportions de `source`, qui couvre `screen` ; `source` si le gain est
@@ -301,6 +325,14 @@ mod tests {
         assert_eq!(scaled_size((1920, 1080), (1920, 1080)), (1920, 1080));
         assert_eq!(scaled_size((2560, 1440), (1920, 1080)), (2560, 1440));
         assert_eq!(scaled_size((1920, 1080), (0, 0)), (1920, 1080));
+    }
+
+    #[test]
+    fn decoders_are_told_apart_by_their_class() {
+        assert_eq!(video_decoder("Codec/Decoder/Video/Hardware"), Some(true));
+        assert_eq!(video_decoder("Codec/Decoder/Video"), Some(false));
+        assert_eq!(video_decoder("Generic/Bin/Decoder"), None);
+        assert_eq!(video_decoder("Filter/Converter/Video/Hardware"), None);
     }
 
     #[test]

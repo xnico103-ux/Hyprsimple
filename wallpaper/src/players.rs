@@ -2,6 +2,7 @@
 //! mêmes textures, au lieu d'un exemplaire chacun.
 use crate::content::{self, Content, Env, Gfx};
 use protocols::config::{Kind, Source};
+use protocols::Media;
 use std::time::Instant;
 
 /// Ce qui distingue deux contenus. Ajustement et cadence sont propres à l'écran : ils n'en
@@ -63,6 +64,13 @@ impl Players {
         // dans le tas de glibc (plusieurs dizaines de Mo pour un fond 4K).
         unsafe { libc::malloc_trim(0) };
         self.next_id
+    }
+
+    /// Fichier, lisibilité et caractéristiques du contenu `id`.
+    pub fn describe(&self, id: Id) -> Option<(&str, bool, Media)> {
+        let p = self.list.iter().find(|p| p.id == id)?;
+        let path = p.key.path.as_deref().unwrap_or_default();
+        Some((path, !p.failed, p.content.info()))
     }
 
     pub fn get_mut(&mut self, id: Id) -> Option<&mut Player> {

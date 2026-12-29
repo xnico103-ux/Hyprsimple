@@ -17,6 +17,7 @@ mod render;
 mod video;
 
 use app::{App, Setup};
+use control::Msg;
 use protocols::WallpaperCmd;
 use smithay_client_toolkit::reexports::{
     calloop::{
@@ -34,7 +35,7 @@ fn fail(msg: impl std::fmt::Display) -> ! {
 }
 
 /// SIGTERM/SIGINT → arrêt propre ; SIGHUP → rechargement de la configuration.
-fn forward_signals(tx: Sender<WallpaperCmd>) {
+fn forward_signals(tx: Sender<Msg>) {
     use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
     match signal_hook::iterator::Signals::new([SIGTERM, SIGINT, SIGHUP]) {
         Ok(mut sigs) => {
@@ -45,7 +46,7 @@ fn forward_signals(tx: Sender<WallpaperCmd>) {
                     } else {
                         WallpaperCmd::Quit
                     };
-                    if tx.send(cmd).is_err() {
+                    if tx.send(Msg::Cmd(cmd)).is_err() {
                         break;
                     }
                 }
@@ -74,12 +75,12 @@ fn main() {
         .insert_source(wake_src, |_, _, app: &mut App| app.tick())
         .unwrap_or_else(|e| fail(e.error));
 
-    let (tx, rx) = channel::channel::<WallpaperCmd>();
+    let (tx, rx) = channel::channel::<Msg>();
     handle
-        .insert_source(rx, |ev, _, app: &mut App| {
-            if let ChannelEvent::Msg(cmd) = ev {
-                app.command(cmd);
-            }
+        .insert_source(rx, |ev, _, app: &mut App| match ev {
+            ChannelEvent::Msg(Msg::Cmd(cmd)) => app.command(cmd),
+            ChannelEvent::Msg(Msg::Status(reply)) => app.report(reply),
+            ChannelEvent::Closed => {}
         })
         .unwrap_or_else(|e| fail(e.error));
     forward_signals(tx.clone());

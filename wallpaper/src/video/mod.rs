@@ -23,6 +23,7 @@ use gstreamer as gst;
 use gstreamer::prelude::*;
 use pipeline::{apply_hw_policy, build_pipeline, start_segment_loop, Path, Shared};
 use protocols::config::Fit;
+use protocols::Media;
 use smithay_client_toolkit::reexports::calloop::ping::Ping;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -161,6 +162,15 @@ impl Content for VideoContent {
         if let Some(sample) = self.shared.sample.lock().unwrap().take() {
             self.latest = Some(sample);
             self.version += 1;
+        }
+    }
+
+    fn info(&self) -> Media {
+        let (decoder, size) = pipeline::decoder(&self.pipeline).unzip();
+        Media {
+            size: size.flatten(),
+            decoder,
+            route: Some(self.path.label().into()),
         }
     }
 
