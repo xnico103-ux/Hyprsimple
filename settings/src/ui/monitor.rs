@@ -1,6 +1,7 @@
 //! Page « Moniteur » : relevés et affichage.
 
 use super::*;
+use hyprsimple_monitor::refresh;
 
 pub(super) fn meter(title: &str, detail: String, value: f32, known: bool) -> MeterRow {
     MeterRow {
@@ -35,17 +36,20 @@ pub(super) fn sample_monitor() -> MonData {
 
 pub(super) fn push_monitor(b: &Backend, prev: &mut Option<(u64, u64)>, d: MonData) {
     use hyprsimple_monitor::probe as p;
-    let rows = |v: Vec<MeterRow>| ModelRc::new(VecModel::from(v));
     let pct = (*prev).zip(d.cpu).map(|(a, c)| p::cpu_percent(a, c));
     *prev = d.cpu;
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    b.set_mon_cpu(rows(vec![meter(
-        "Utilisation",
-        format!("{threads} threads"),
-        pct.unwrap_or(0) as f32,
-        pct.is_some(),
-    )]));
-    b.set_mon_mem(rows(
+    b.set_mon_cpu(refresh(
+        b.get_mon_cpu(),
+        vec![meter(
+            "Utilisation",
+            format!("{threads} threads"),
+            pct.unwrap_or(0) as f32,
+            pct.is_some(),
+        )],
+    ));
+    b.set_mon_mem(refresh(
+        b.get_mon_mem(),
         d.mem
             .map(|(used, total)| {
                 meter(
@@ -58,7 +62,8 @@ pub(super) fn push_monitor(b: &Backend, prev: &mut Option<(u64, u64)>, d: MonDat
             .into_iter()
             .collect(),
     ));
-    b.set_mon_gpus(rows(
+    b.set_mon_gpus(refresh(
+        b.get_mon_gpus(),
         d.gpus
             .into_iter()
             .map(|g| {
@@ -72,7 +77,8 @@ pub(super) fn push_monitor(b: &Backend, prev: &mut Option<(u64, u64)>, d: MonDat
             })
             .collect(),
     ));
-    b.set_mon_disks(rows(
+    b.set_mon_disks(refresh(
+        b.get_mon_disks(),
         d.disks
             .into_iter()
             .map(|d| {

@@ -1,9 +1,9 @@
 //! Moniteur système de Hyprsimple : CPU, mémoire, GPU, stockage. Fenêtre Slint habillée par le
 //! thème ; elle ne mesure que lorsqu'elle est ouverte (une mesure par seconde).
-use hyprsimple_monitor::probe;
+use hyprsimple_monitor::{probe, refresh};
 
 use protocols::config::{Component, ThemeCfg};
-use slint::{Color, ModelRc, SharedString, VecModel};
+use slint::{Color, SharedString};
 use std::time::Duration;
 
 slint::include_modules!();
@@ -30,21 +30,15 @@ fn skin(t: &ThemeCfg) -> Skin {
     }
 }
 
-fn row(title: &str, detail: String, value: f32, known: bool) -> Row {
-    Row {
-        title: title.into(),
-        detail: detail.into(),
-        value,
-        known,
-    }
-}
-
-fn model(v: Vec<RowData>) -> ModelRc<Row> {
-    ModelRc::new(VecModel::from(
-        v.into_iter()
-            .map(|(t, d, value, known)| row(&t, d, value, known))
-            .collect::<Vec<_>>(),
-    ))
+fn rows(data: Vec<RowData>) -> Vec<Row> {
+    data.into_iter()
+        .map(|(title, detail, value, known)| Row {
+            title: title.into(),
+            detail: detail.into(),
+            value,
+            known,
+        })
+        .collect()
 }
 
 /// Une ligne à afficher, sans type Slint : transmissible entre fils.
@@ -148,10 +142,10 @@ fn main() {
             let snap = snapshot(pct);
             if weak
                 .upgrade_in_event_loop(move |ui| {
-                    ui.set_cpu(model(snap.cpu));
-                    ui.set_memory(model(snap.memory));
-                    ui.set_gpus(model(snap.gpus));
-                    ui.set_disks(model(snap.disks));
+                    ui.set_cpu(refresh(ui.get_cpu(), rows(snap.cpu)));
+                    ui.set_memory(refresh(ui.get_memory(), rows(snap.memory)));
+                    ui.set_gpus(refresh(ui.get_gpus(), rows(snap.gpus)));
+                    ui.set_disks(refresh(ui.get_disks(), rows(snap.disks)));
                 })
                 .is_err()
             {
