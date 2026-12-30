@@ -3,7 +3,7 @@ use super::Content;
 use crate::render::{self, Renderer};
 use glow::HasContext;
 use protocols::config::Fit;
-use protocols::Media;
+use protocols::{Health, Media};
 use std::time::{Duration, Instant};
 
 /// Complète le source utilisateur (GLSL ES 1.00).
@@ -63,7 +63,8 @@ impl ShaderContent {
 impl Content for ShaderContent {
     fn info(&self) -> Media {
         Media {
-            route: Some("shader calculé à la résolution de l'écran".into()),
+            route: Some("Shader calculé par la carte graphique".into()),
+            health: Some(Health::Hardware),
             ..Media::default()
         }
     }

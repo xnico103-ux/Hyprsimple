@@ -2,7 +2,7 @@
 //! mêmes textures, au lieu d'un exemplaire chacun.
 use crate::content::{self, Content, Env, Gfx};
 use protocols::config::{Kind, Source};
-use protocols::Media;
+use protocols::{Health, Media};
 use std::time::Instant;
 
 /// Ce qui distingue deux contenus. Ajustement et cadence sont propres à l'écran : ils n'en
@@ -70,7 +70,12 @@ impl Players {
     pub fn describe(&self, id: Id) -> Option<(&str, bool, Media)> {
         let p = self.list.iter().find(|p| p.id == id)?;
         let path = p.key.path.as_deref().unwrap_or_default();
-        Some((path, !p.failed, p.content.info()))
+        let mut media = p.content.info();
+        // Le fond uni de remplacement ne sait rien : la vidéo ou le shader attendu est en panne.
+        if p.failed && matches!(p.key.kind, Some(Kind::Video | Kind::Shader)) {
+            media.health = Some(Health::Broken);
+        }
+        Some((path, !p.failed, media))
     }
 
     pub fn get_mut(&mut self, id: Id) -> Option<&mut Player> {

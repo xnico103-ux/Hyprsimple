@@ -5,7 +5,7 @@ use crate::render::{self, Renderer};
 use glow::HasContext;
 use image::{codecs::webp::WebPDecoder, AnimationDecoder};
 use protocols::config::Fit;
-use protocols::Media;
+use protocols::{Health, Media};
 use std::io::Cursor;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -95,6 +95,8 @@ impl Content for AnimContent {
     fn info(&self) -> Media {
         Media {
             size: (self.size != (0, 0)).then_some(self.size),
+            // Les images WebP sont décodées par le processeur.
+            health: Some(Health::Software),
             ..Media::default()
         }
     }

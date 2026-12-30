@@ -23,7 +23,7 @@ use gstreamer as gst;
 use gstreamer::prelude::*;
 use pipeline::{apply_hw_policy, build_pipeline, start_segment_loop, Path, Shared};
 use protocols::config::Fit;
-use protocols::Media;
+use protocols::{Health, Media};
 use smithay_client_toolkit::reexports::calloop::ping::Ping;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -167,10 +167,19 @@ impl Content for VideoContent {
 
     fn info(&self) -> Media {
         let (decoder, size) = pipeline::decoder(&self.pipeline).unzip();
+        // Erreur sans chemin de repli restant, ou aucun décodeur pour ce fichier.
+        let broken = self.path == Path::Software && self.shared.failed.load(Ordering::Acquire);
+        let health = match &decoder {
+            _ if broken => Health::Broken,
+            None => Health::Broken,
+            Some(d) if d.hardware && self.path != Path::Software => Health::Hardware,
+            Some(_) => Health::Software,
+        };
         Media {
             size: size.flatten(),
             decoder,
             route: Some(self.path.label().into()),
+            health: Some(health),
         }
     }
 

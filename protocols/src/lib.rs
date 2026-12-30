@@ -147,6 +147,19 @@ pub struct Media {
     pub decoder: Option<Decoder>,
     /// Précision sur la façon d'afficher (chemin des images vidéo, shader).
     pub route: Option<String>,
+    /// Fond dynamique seulement : couleur du voyant des réglages.
+    pub health: Option<Health>,
+}
+
+/// État d'un fond dynamique, du meilleur au pire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Health {
+    /// Le travail est fait par la carte graphique.
+    Hardware,
+    /// Le processeur décode ou recopie les images.
+    Software,
+    Broken,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

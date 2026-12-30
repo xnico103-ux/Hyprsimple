@@ -50,6 +50,8 @@ export struct BootTheme { id: string, name: string, description: string, module:
 export struct CursorRow { id: string, name: string, has-preview: bool, preview: image, active: bool }
 export struct SessionRow { name: string, comment: string, exec: string, kind: string }
 export struct MeterRow { title: string, detail: string, value: float, known: bool }
+/// Voyant d'un fond d'écran : 0 éteint, 1 matériel, 2 logiciel, 3 panne.
+export struct Light { state: int, detail: string }
 export struct StatusRow { label: string, value: string }
 
 /// Pont avec le Rust : l'interface ne contient aucune logique métier.
@@ -120,7 +122,8 @@ export global Backend {
     in property <[MeterRow]> mon-gpus;
     in property <[MeterRow]> mon-disks;
     callback monitor-refresh();
-    in property <[StatusRow]> wp-media;
+    in property <Light> wp-light;
+    in property <[Light]> wp-row-lights;
     callback wallpaper-refresh();
     callback monitors-best();
     callback boot-set(string);
@@ -247,6 +250,19 @@ export component Btn inherits Rectangle {
     }
 }
 
+/// Pastille verte, orange ou rouge ; couleurs fixes pour rester lisibles quel que soit le thème.
+export component Lamp inherits Rectangle {
+    in property <int> state;
+    width: 14px;
+    Rectangle {
+        visible: root.state > 0;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: root.state == 1 ? #2fbf5b : root.state == 2 ? #ff9f1a : #e5404f;
+    }
+}
+
 export component Field inherits VerticalLayout {
     in property <string> label;
     in property <string> hint;
@@ -255,6 +271,7 @@ export component Field inherits VerticalLayout {
     in property <bool> show-swatch: false;
     in-out property <string> text;
     in property <bool> show-browse: false;
+    in property <Light> light;
     callback edited(string);
     callback browse();
     spacing: 4px;
@@ -274,10 +291,17 @@ export component Field inherits VerticalLayout {
             placeholder-text: root.placeholder;
             edited(t) => { root.edited(t); }
         }
+        if root.light.state > 0: Lamp { state: root.light.state; }
         if root.show-browse: Btn {
             text: "Parcourir…";
             clicked => { root.browse(); }
         }
+    }
+    if root.light.detail != "": Text {
+        text: root.light.detail;
+        color: Pal.text;
+        font-size: 12px;
+        wrap: word-wrap;
     }
     if root.hint != "": Text {
         text: root.hint;
